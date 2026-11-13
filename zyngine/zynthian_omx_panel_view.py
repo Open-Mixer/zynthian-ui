@@ -119,6 +119,12 @@ def _declare(lib):
             ("omx_panel_word_name", S, [ctypes.c_int])):
         f = getattr(lib, name)
         f.restype, f.argtypes = res, args
+    # a time_response's taps (omx_panel_view_set_stems, omx-panel 0.13.8): a renderer without it draws no tap, nothing
+    # else changes
+    stems = getattr(lib, "omx_panel_view_set_stems", None)
+    if stems is not None:
+        stems.restype = B
+        stems.argtypes = [P, U, DP, DP, DP, S, U]
 
 
 def word_name(word):
@@ -178,6 +184,16 @@ class View:
         xs = (ctypes.c_double * n)(*(p[0] for p in points))
         ys = (ctypes.c_double * n)(*(p[1] for p in points))
         return self.lib.omx_panel_view_set_curve(self.view, display, xs, ys, n)
+
+    def set_stems(self, display, stems):
+        """The taps of a time_response display, curve_stems()'s (time ms, level dB, shade, letter); none clears them.
+        False for a renderer with no stems, or stems it refuses."""
+        set_stems = getattr(self.lib, "omx_panel_view_set_stems", None)
+        if set_stems is None:
+            return False
+        n = len(stems)
+        ts, dbs, shades = ((ctypes.c_double * n)(*(s[k] for s in stems)) for k in range(3))
+        return set_stems(self.view, display, ts, dbs, shades, "".join(s[3] for s in stems).encode(), n)
 
     def set_surface(self, width, height, scale=1.0):
         self.size = (width, height)
@@ -270,6 +286,23 @@ def curve_words(root=None):
     return _curve_words[root]
 
 
+_curve_legs = {}  # contract directory => leg words
+
+
+def curve_legs(root=None):
+    """The leg words a delay's tap lands on, omx-dsp's CURVE_LEGS of the curve.json curve_words reads, in their order
+    (the first is the dry tap's, on both legs); () when the declaration cannot be read, said once per directory."""
+    root = root or (os.environ.get("OMX_CONTRACT_PATH") or CONTRACT_PATH).split(":")[0]
+    if root not in _curve_legs:
+        try:
+            with open(os.path.join(root, "omx-dsp", "primitives", "curve.json")) as f:
+                _curve_legs[root] = tuple(json.load(f)["CURVE_LEGS"]["ids"])
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logging.warning("omx-dsp's curve.json declares no readable CURVE_LEGS (%s): no tap is drawn", e)
+            _curve_legs[root] = ()
+    return _curve_legs[root]
+
+
 def curve_bind_line(instance, index, description):
     """The curve_bind line of display `index` of a description (`omx-panel describe`'s): its kind, the family and a
     term per role, <role>[.<index>]=<symbol>:<unit>[@<shape>|...], the symbols as the daemon sets them. None for a
@@ -293,16 +326,46 @@ def curve_bind_line(instance, index, description):
 
 
 def curve_points(reply):
-    """The points of a curve_points reply ('<count> <x>,<y> ...'), ascending in x; [] for a reply that is not one."""
+    """The points of a curve_points reply, ascending in x; [] for a reply that is not one. The reply is
+    '<count> <marks> <x>,<y> ...' (plugin-hostd-protocol's curve-points-reply): the marks are one word after the count,
+    '-' when none, each band a feedback corrector planted otherwise; a delay's taps follow the points ('stems ...').
+    Neither is a point: the marks and the taps are not drawn here."""
     words = reply.split()
     try:
         n = int(words[0])
-        points = [tuple(float(v) for v in w.split(",")) for w in words[1:n + 1]]
+        if len(words) < 2 or words[1].count(",") == 1:
+            return []  # no marks word: a reply of another grammar
+        points = [tuple(float(v) for v in w.split(",")) for w in words[2:n + 2]]
     except (IndexError, ValueError):
         return []
     if len(points) != n or any(len(p) != 2 or not all(math.isfinite(v) for v in p) for p in points):
         return []
     return points
+
+
+def curve_stems(reply):
+    """The taps of a curve_points reply, each (time ms, level dB, shade 0..1, letter) as omx-panel's renderer takes a
+    stem (omx_panel_view_set_stems); None for a reply with no taps or a malformed one. A delay's time_response answers
+    them after the points, 'stems <count> <t>,<dB>,<shade>,<leg> ...' (plugin-hostd-protocol's curve-points-reply).
+    The letter is the leg's, as CURVE_LEGS says it (curve_legs): none for the first, the dry tap's on both legs, else
+    the leg word's initial; a leg word it does not hold refuses the reply."""
+    words = reply.split()
+    if "stems" not in words:
+        return None
+    at = words.index("stems")
+    legs = curve_legs()
+    try:
+        int(words[0])
+        n = int(words[at + 1])
+        stems = []
+        for w in words[at + 2:]:
+            t, db, shade, leg = w.split(",")
+            stems.append((float(t), float(db), float(shade), " " if leg == legs[0] else leg[0].upper()))
+            if leg not in legs or not all(math.isfinite(v) for v in stems[-1][:3]):
+                return None
+    except (IndexError, ValueError):
+        return None
+    return stems if len(stems) == n else None
 
 
 def output_set(line, verb):
