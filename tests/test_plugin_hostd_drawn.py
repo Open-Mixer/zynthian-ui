@@ -25,7 +25,7 @@ PANEL_FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtu
 
 class drawn_view(plugin_hostd_case):
 
-    def drawn_plugin(self, layout=True):
+    def drawn_plugin(self, layout=True, panel=None):
         """urn:test:big (parameters p0..p9) described as a compressor: its description binds threshold to p0 and ratio
         to p1 for a transfer curve, and its layout (omx-comp's) has that curve and the meters."""
         base = os.path.join(self.tmp, "comp")
@@ -44,8 +44,143 @@ class drawn_view(plugin_hostd_case):
         if layout:
             with open(base + ".layout.json", "w") as f:
                 json.dump(comp["layout"], f)
-        fake = self.serve(descriptors={"urn:test:big": base + ".descriptor.json"})
+        panels = {}
+        if panel is not None:  # the document plugin-hostd-probe panel wrote, filed beside the descriptor
+            panels["urn:test:big"] = os.path.join(self.tmp, "panels", "comp.json")
+            os.makedirs(os.path.dirname(panels["urn:test:big"]), exist_ok=True)
+            with open(panels["urn:test:big"], "w") as f:
+                json.dump(panel, f)
+        self.describes = os.path.join(self.tmp, "omx-panel.log")
+        os.environ["OMX_PANEL_STUB_LOG"] = self.describes
+        self.addCleanup(os.environ.pop, "OMX_PANEL_STUB_LOG", None)
+        fake = self.serve(descriptors={"urn:test:big": base + ".descriptor.json"}, panels=panels)
         return fake, self.add(self.chain(), "PH/Big")
+
+    def describe_lines(self):
+        with open(self.describes) as f:
+            return [line.split() for line in f if line.startswith("describe")]
+
+    def test_the_plugins_own_panel_is_given_to_describe(self):
+        # plugin-hostd files the plugin's own panel (panel_get): its family, roles and displays are the plugin's, and
+        # omx-panel lays them out only when describe is given them with --panel
+        declared = {"family": "dynamics", "sections": [{"key": "comp", "label": "Comp"}], "controls": [],
+                    "roles": [{"role": "threshold", "index": 0, "paramId": 0}],
+                    "displays": [{"kind": "transfer_curve", "section": 0, "source": "family"}]}
+        self.drawn_plugin(panel={"plugin": {"format": "lv2", "id": "urn:test:big"}, "panel": declared})
+        lines = self.describe_lines()
+        self.assertTrue(lines, "omx-panel was run")
+        for words in lines:
+            self.assertIn("--panel", words, f"describe is given the plugin's panel: {' '.join(words)}")
+            with open(words[words.index("--panel") + 1]) as f:
+                self.assertEqual(json.load(f), declared, "the panel itself, as omx-panel's --panel reads it")
+
+    def gr_bar(self, layout):
+        """The meters the gain-reduction bar of a drawn layout reads, by symbol: its ids index the layout's meters."""
+        bar = [d for d in layout["displays"] if d["kind"] == "gain_reduction_bar"][0]
+        return [layout["meters"][k]["symbol"] if k is not None else None for k in bar["meters"]]
+
+    def test_the_gr_bar_reads_meter_0_of_describes_meters_while_the_panel_carries_none(self):
+        declared = {"family": "dynamics", "sections": [{"key": "comp", "label": "Comp"}], "controls": [], "roles": [],
+                    "displays": [{"kind": "gain_reduction_bar", "section": 0, "source": "meters", "meterIds": [0, None]}]}
+        _, proc = self.drawn_plugin(panel={"plugin": {"format": "lv2", "id": "urn:test:big"}, "panel": declared})
+        layout = proc.engine.drawn[0]
+        self.assertEqual([m["symbol"] for m in layout["meters"]], ["compGr", "compIn", "compOut", "compKey"])
+        self.assertEqual(self.gr_bar(layout), ["compGr", None])
+
+    def test_the_meters_the_panel_reply_carries_are_the_ones_drawn(self):
+        # plugin-hostd's panel reply carries the plugin's meters (clap.meters/1) with its displays' meter ids: those
+        # are the meters drawn, the GR bar's meter 0 the panel's own first, each with describe's facts of it
+        declared = {"family": "dynamics", "sections": [{"key": "comp", "label": "Comp"}], "controls": [], "roles": [],
+                    "displays": [{"kind": "gain_reduction_bar", "section": 0, "source": "meters", "meterIds": [0, None]}],
+                    "meters": [{"symbol": "compGr", "kind": "gain-reduction"}, {"symbol": "compOut", "kind": "level"}]}
+        _, proc = self.drawn_plugin(panel={"plugin": {"format": "lv2", "id": "urn:test:big"}, "panel": declared})
+        layout = proc.engine.drawn[0]
+        self.assertEqual([m["symbol"] for m in layout["meters"]], ["compGr", "compOut"])
+        self.assertEqual(layout["meters"][0]["unit"], "dB", "describe's facts of the meter kept")
+        self.assertEqual(self.gr_bar(layout), ["compGr", None])
+
+    def test_a_panel_meter_id_beyond_its_meters_draws_no_bar_meter(self):
+        declared = {"family": "dynamics", "sections": [{"key": "comp", "label": "Comp"}], "controls": [], "roles": [],
+                    "displays": [{"kind": "gain_reduction_bar", "section": 0, "source": "meters", "meterIds": [3, None]}],
+                    "meters": [{"symbol": "compGr", "kind": "gain-reduction"}]}
+        with self.assertLogs(level="WARNING") as logs:
+            _, proc = self.drawn_plugin(panel={"plugin": {"format": "lv2", "id": "urn:test:big"}, "panel": declared})
+        self.assertEqual(self.gr_bar(proc.engine.drawn[0]), [None, None])
+        self.assertTrue([m for m in logs.output if "meter 3" in m])
+
+    def coded_panel(self, root=os.path.join(PANEL_FIXTURES, "contract.d")):
+        """omx-comp 0.21.1's own panel as plugin-hostd files it from omx-clap-scan 0.35.1, which prints each display's
+        kind as its code (omx-clap-core keeps no panel words): the transfer curve is kind 1 and reads meters 1 and 2,
+        the gain-reduction bar is kind 0 and reads meter 0. The codes are read through the panel domain of the contract
+        directory `root` (the fixture is omx-panel's contract.d/panel/panel.json, its two display items). Each drawn
+        display's meters by symbol."""
+        patch = mock.patch.dict(os.environ, {"OMX_CONTRACT_PATH": root})
+        patch.start()
+        self.addCleanup(patch.stop)
+        with open(os.path.join(PANEL_FIXTURES, "omx-comp-0.21.1.panel.json")) as f:
+            filed = json.load(f)
+        self.assertEqual([d["kind"] for d in filed["panel"]["displays"]], [1, 0], "the fixture is in the scan's shape")
+        _, proc = self.drawn_plugin(panel=dict(filed, plugin={"format": "lv2", "id": "urn:test:big"}))
+        layout = proc.engine.drawn[0]
+        return {d["kind"]: [layout["meters"][k]["symbol"] if k is not None else None for k in d["meters"]]
+                for d in layout["displays"]}
+
+    def test_a_panel_that_gives_its_display_kinds_as_codes_gives_each_display_its_meters(self):
+        self.assertEqual(self.coded_panel(),
+                         {"transfer_curve": ["compIn", "compOut"], "gain_reduction_bar": ["compGr", None]})
+
+    def test_a_display_kinds_code_is_the_one_the_panel_domain_declares(self):
+        # the domain decides, not a table of this tree: with the codes of transfer_curve and gain_reduction_bar
+        # swapped, kind 1 is the bar's
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        with open(os.path.join(PANEL_FIXTURES, "contract.d", "panel", "panel.json")) as f:
+            doc = json.load(f)
+        for w in doc["components"]["schemas"]["PANEL_DISPLAY_KINDS"]["oneOf"]:
+            w["x-code"] = {0: 1, 1: 0}.get(w["x-code"], w["x-code"])
+        os.makedirs(os.path.join(root, "panel"))
+        with open(os.path.join(root, "panel", "panel.json"), "w") as f:
+            json.dump(doc, f)
+        self.assertEqual(self.coded_panel(root),
+                         {"transfer_curve": ["compGr", None], "gain_reduction_bar": ["compIn", "compOut"]})
+
+    def refused_panel(self, how):
+        os.environ["OMX_PANEL_STUB_PANEL_REFUSED"] = how
+        self.addCleanup(os.environ.pop, "OMX_PANEL_STUB_PANEL_REFUSED", None)
+        declared = {"family": "dynamics", "sections": [{"key": "comp", "label": "Comp"}], "controls": [], "roles": [],
+                    "displays": [{"kind": "transfer_curve", "section": 0, "source": "family"}]}
+        with self.assertLogs(level="WARNING") as logs:
+            _, proc = self.drawn_plugin(panel={"plugin": {"format": "lv2", "id": "urn:test:big"}, "panel": declared})
+            self.pages = proc.engine.pages()
+        return proc, logs.output
+
+    def test_a_panel_whose_family_describe_does_not_keep_is_described_without_it(self):
+        # eq8's CLAP: describe alone infers family eq and its curve; given eq8's own panel over a scan whose meanings
+        # are unknown it keeps family none. The plugin keeps what it had: described again without its panel, said once
+        proc, logs = self.refused_panel("none")
+        layout = proc.engine.drawn[0]
+        self.assertEqual([d["kind"] for d in layout["displays"]], ["transfer_curve", "gain_reduction_bar"],
+                         "the layout of the descriptor alone")
+        self.assertEqual(os.path.basename(proc.engine.custom_gui_fpath), "zynthian_widget_omx_panel.py")
+        self.assertEqual(sum("own panel" in m for m in logs), 1, logs)
+        self.assertTrue(self.pages, "the controller pages of the descriptor alone")
+
+    def test_a_panel_describe_refuses_to_lay_out_is_described_without_it(self):
+        # omx-panel refusing the panel outright (exit 1, as with a widget the scan does not back)
+        proc, logs = self.refused_panel("exit")
+        self.assertEqual([d["kind"] for d in proc.engine.drawn[0]["displays"]], ["transfer_curve", "gain_reduction_bar"])
+        self.assertTrue(self.pages)
+        self.assertTrue([m for m in logs if "own panel" in m], logs)
+
+    def test_a_plugin_with_no_panel_of_its_own_is_described_from_its_descriptor(self):
+        self.drawn_plugin()
+        self.assertTrue(self.describe_lines())
+        self.assertFalse([w for w in self.describe_lines() if "--panel" in w])
+
+    def test_a_panel_document_holding_no_panel_gives_describe_none(self):
+        # plugin-hostd-probe panel answers "panel": null for a plugin that declares none (eq8)
+        self.drawn_plugin(panel={"plugin": {"format": "lv2", "id": "urn:test:big"}, "panel": None})
+        self.assertFalse([w for w in self.describe_lines() if "--panel" in w])
 
     def test_a_panel_with_a_curve_or_a_meter_gets_its_own_screen(self):
         _, proc = self.drawn_plugin()
