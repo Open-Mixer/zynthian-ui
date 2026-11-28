@@ -1,0 +1,552 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+# ******************************************************************************
+# ZYNTHIAN PROJECT: an OpenMixer plugin panel drawn with Tk and PIL (docs/ui-look-tk-widgets.md, zynthian-ui#93 stage 2)
+#
+# The part of a panel a screen shows (zynthian_omx_panel_view.screen_part of `omx-panel describe --layout`), drawn by
+# Zynthian's own toolkit: the layout is read as DATA, never as pixels, and nothing of omx-panel's renderer is asked.
+# The view answers what zynthian_widget_omx_panel gives a view (set_value, set_choice, set_curve, set_stems,
+# set_meter, set_spectrum, symbols, meters), so the widget's refresh is the renderer's; what differs is that every
+# value moves canvas items (coords, itemconfig) and makes no image.
+#
+#   sections  a title and the controls of each section, laid out in Zynthian's own numbers (rows of cells in the
+#             screen's width); a section with `bars` is its bar group, one column per bar
+#   controls  knob, switch or selector by the gesture table's rule (zynthian_panel_gestures.widget_of), the same
+#             drawing as the controller's (zynthian_gui_controller_tk: the PIL face under vintage, the arc under stock)
+#   displays  a curve's frame on top, its axis the description's `axis` word (log-frequency, linear, time; owner
+#             ruling Q7: read, never inferred from the kind), the points as one polyline, a delay's taps as stems,
+#             the measured spectrum (the RTA) as bars under a log-frequency curve
+#   meters    a column at the right, the fill and the peak marker from omx-dsp's view law through its door
+#             (zynthian_meter_view, owner ruling Q6); without the door the meter is not drawn, said once
+#
+# Input: pointer, wheel and keys reach the controls through zynthian_panel_gestures (Gestures per control, BarGroup per
+# bar group), the gesture table omx-panel declares; no renderer call.
+#
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+#
+# This program is free software; you can redistribute it and/or modify it under the terms
+# of the GNU General Public License as published by the Free Software Foundation; either
+# version 2 of the License, or any later version. See the LICENSE.txt file.
+# ******************************************************************************
+
+import logging
+import math
+
+from zyngine import zynthian_meter_view as meter_view
+from zyngine import zynthian_omx_panel_view as panel_view  # the panel's DATA helpers only: curve_words
+from zyngine import zynthian_panel_gestures as gestures
+from zyngui import zynthian_gui_config
+from zyngui import zynthian_gui_controller_tk as tk_look
+
+# omx-panel's PANEL_DISPLAY_AXES (the panel domain of the contract directory), by their declared codes: the words are
+# read, never written here; an unreadable declaration leaves every display without an axis, refused by name
+AXIS_LINEAR, AXIS_LOG_FREQUENCY, AXIS_TIME = 0, 1, 2
+
+
+def axes():
+    """{code: word} of the axes the panel domain declares."""
+    return panel_view.panel_words("PANEL_DISPLAY_AXES")
+_said = set()
+
+
+def say_once(key, msg, *args):
+    if key not in _said:
+        _said.add(key)
+        logging.warning(msg, *args)
+
+
+def vintage():
+    """The controls are drawn as the controller is: the PIL face under the vintage look (its tokens are all set, or
+    the config refused the preset and the look is stock), the arc under stock."""
+    return getattr(zynthian_gui_config, "ui_look", "stock") == "vintage" and getattr(zynthian_gui_config, "tk_geometry", None)
+
+
+class Box:
+    __slots__ = ("x", "y", "w", "h")
+
+    def __init__(self, x, y, w, h):
+        self.x, self.y, self.w, self.h = x, y, w, h
+
+    def rect(self):
+        return self.x, self.y, self.x + self.w, self.y + self.h
+
+
+class TkPanel:
+    """One screen's part of a panel on <canvas>, <width> x <height>. <zctrls> {layout key: controller} gives each
+    control its controller (the widget's engine_key), for its kind, its travel and its gestures."""
+
+    MARGIN = 6
+    GAP = 4
+
+    def __init__(self, canvas, part, width, height, zctrls, on_word=None):
+        self.c, self.part, self.width, self.height = canvas, part, width, height
+        self.on_word = on_word or (lambda zctrl, word: None)
+        self.controls = part.get("controls") or []
+        self.symbols = [str(c["symbol"]) for c in self.controls]
+        self.meters = [m["symbol"] for m in part.get("meters") or []]
+        self.zctrls = {k: z for k, z in zctrls.items() if k in self.symbols}
+        self.items = []          # every canvas item of the panel, for close()
+        self.cells = {}          # control index -> {kind, box, items...}
+        self.curves = {}         # display index -> {box, axis, line, stems, spectrum, ...}
+        self.meter_parts = {}    # meter index -> {box, fill, marker, view}
+        self.bar_groups = []     # (BarGroup, [(control index, bar box)])
+        self.gestures = []       # (Gestures, control index)
+        self.pressed = None
+        self.photos = []
+        try:
+            self.table = gestures.load_table()
+        except gestures.GestureTableAbsent as e:
+            say_once(("gestures", str(e)), "%s: the panel is drawn and nothing on it moves", e)
+            self.table = None
+        self.lay_out()
+
+    # ---- the layout: Zynthian's own numbers, from the screen's size
+
+    def lay_out(self):
+        m, gap = self.MARGIN, self.GAP
+        W, H = self.width, self.height
+        kinds = panel_view.curve_words()[0]
+        displays = self.part.get("displays") or []
+        curve_ds = [k for k, d in enumerate(displays) if d.get("kind") in kinds]
+        meter_ds = [k for k, d in enumerate(displays) if d.get("kind") not in kinds]
+        meter_w = 12 * len(self.meters) + (gap * (len(self.meters) - 1) if self.meters else 0)
+        right = W - m - (meter_w + gap if self.meters else 0)
+        top = m
+        if curve_ds:  # a curve's section is above every page: the top of the screen
+            ch = int((H - 2 * m) * 0.45)
+            cw = (right - m - gap * (len(curve_ds) - 1)) / len(curve_ds)
+            for n, k in enumerate(curve_ds):
+                self.build_curve(k, displays[k], Box(m + n * (cw + gap), top, cw, ch))
+            top += ch + gap
+        if self.meters:
+            self.build_meters(Box(right + gap, m, meter_w, H - 2 * m))
+        for k in meter_ds:
+            say_once(("display", displays[k].get("kind")), "the %s display is drawn by its meters", displays[k].get("kind"))
+        sections = self.part.get("sections") or []
+        by_section = {}
+        for i, c in enumerate(self.controls):
+            by_section.setdefault(c.get("section"), []).append(i)
+        shown = [s for s in range(len(sections)) if by_section.get(s)]
+        if not shown:
+            return
+        sh = (H - m - top - gap * (len(shown) - 1)) / len(shown)
+        for n, s in enumerate(shown):
+            box = Box(m, top + n * (sh + gap), right - m, sh)
+            self.build_section(sections[s], by_section[s], box)
+
+    def add(self, item):
+        self.items.append(item)
+        return item
+
+    def text(self, x, y, text, colour, anchor="nw", size=None):
+        font = (zynthian_gui_config.font_family, size or max(7, int(zynthian_gui_config.font_size * 0.7)))
+        return self.add(self.c.create_text(x, y, anchor=anchor, text=text, fill=colour, font=font))
+
+    def build_section(self, section, indices, box):
+        cfg = zynthian_gui_config
+        self.add(self.c.create_rectangle(*box.rect(), outline=cfg.color_panel_hl, width=1))
+        th = max(10, int(cfg.font_size * 0.9))
+        self.text(box.x + 4, box.y + 2, section.get("label") or section.get("key") or "", cfg.color_tx_off)
+        inner = Box(box.x + 4, box.y + th + 2, box.w - 8, box.h - th - 6)
+        bars = section.get("bars") or []
+        keys = [str(k) for group in bars for k in group.get("controls") or []]
+        rest = [i for i in indices if self.symbols[i] not in keys]
+        if bars:  # the bar groups take the section, or its top two thirds when it has other controls too
+            area = Box(inner.x, inner.y, inner.w, inner.h * (2 / 3 if rest else 1))
+            gh = area.h / len(bars)
+            for n, group in enumerate(bars):
+                members = [self.symbols.index(str(k)) for k in group.get("controls") or [] if str(k) in self.symbols]
+                self.build_bars(members, group.get("labels") or [], Box(area.x, area.y + n * gh, area.w, gh - 2))
+            inner = Box(inner.x, inner.y + area.h, inner.w, inner.h - area.h)
+        if not rest:
+            return
+        matrix = section.get("matrix")
+        if matrix and matrix.get("cells"):
+            self.build_matrix(matrix, rest, inner)
+            return
+        per_row = max(1, min(len(rest), int(inner.w // 72)))
+        rows = math.ceil(len(rest) / per_row)
+        cw, ch = inner.w / per_row, inner.h / rows
+        for n, i in enumerate(rest):
+            r, k = divmod(n, per_row)
+            self.build_control(i, Box(inner.x + k * cw, inner.y + r * ch, cw, ch))
+
+    def build_matrix(self, matrix, indices, box):
+        """A section laid out as its matrix: a column per head, a row per row, each cell the control the layout names
+        there (none for a null); the heads above, the rows' labels at the left. A control of the section the matrix
+        does not place is drawn after it, in a row of its own."""
+        cfg = zynthian_gui_config
+        cells = matrix["cells"]
+        heads, rows = matrix.get("heads") or [], matrix.get("rows") or []
+        ncols = max(len(r) for r in cells)
+        lw = min(64, box.w * 0.12)
+        hh = max(10, int(cfg.font_size * 0.8))
+        placed = {str(k) for r in cells for k in r if k is not None}
+        extra = [i for i in indices if self.symbols[i] not in placed]
+        nrows = len(cells) + (1 if extra else 0)
+        cw, ch = (box.w - lw) / ncols, (box.h - hh) / nrows
+        for k, head in enumerate(heads[:ncols]):
+            self.text(box.x + lw + (k + 0.5) * cw, box.y, head.get("label") or "", cfg.color_tx, anchor="n")
+        for r, row in enumerate(cells):
+            label = rows[r].get("label") if r < len(rows) else ""
+            self.text(box.x, box.y + hh + (r + 0.5) * ch, label or "", cfg.color_tx_off, anchor="w")
+            for k, symbol in enumerate(row):
+                if symbol is not None and str(symbol) in self.symbols:
+                    self.build_control(self.symbols.index(str(symbol)),
+                                       Box(box.x + lw + k * cw, box.y + hh + r * ch, cw, ch), labelled=False)
+        for n, i in enumerate(extra):
+            self.build_control(i, Box(box.x + lw + n * cw, box.y + hh + len(cells) * ch, cw, ch))
+
+    # ---- a control: knob, switch or selector, the controller's drawing at the cell's size
+
+    def build_control(self, i, box, labelled=True):
+        """<labelled>: the control's label above it; a matrix's cell is named by its head and its row instead."""
+        cfg = zynthian_gui_config
+        z = self.zctrls.get(self.symbols[i])
+        label = self.controls[i].get("label") or self.symbols[i]
+        cell = {"box": box}
+        if labelled:
+            cell["label"] = self.text(box.x + box.w / 2, box.y + 1, label, cfg.color_tx_off, anchor="n")
+        self.cells[i] = cell
+        if z is None:  # a control no controller answers: its label alone
+            cell["kind"] = None
+            return
+        kind = {"switch": "switch", "selector": "selector", "fader": "knob"}[gestures.widget_of(z)]
+        cell["kind"] = kind
+        th = max(10, int(cfg.font_size * 0.8))
+        top = th + 2 if labelled else 1
+        size = int(max(8, min(box.w - 4, box.h - top - th - 2)))
+        cx, cy = box.x + box.w / 2, box.y + top + size / 2
+        cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s")
+        if kind == "knob":
+            r = size / 2
+            cell["centre"] = (cx, cy, r)
+            if vintage():
+                face = tk_look.knob_face(int(2 * r), tk_look.tokens(), tk_look.geometry())
+                cell["face"] = self.image(face, cx - int(r), cy - int(r))
+                width = max(2, round(r * tk_look.G("KNOB_POINTER_WIDTH")))
+                cell["pointer"] = self.add(self.c.create_line(cx, cy, cx, cy, fill=cfg.color_knob_pointer, width=width,
+                                                              capstyle="round"))
+            else:  # stock: upstream's arc, its ring in the off colour and the value in the on colour
+                aw = max(2, int(r / 4))
+                ring = (cx - r + aw / 2, cy - r + aw / 2, cx + r - aw / 2, cy + r - aw / 2)
+                self.add(self.c.create_arc(*ring, start=-45, extent=270, style="arc", outline=cfg.color_off, width=aw))
+                cell["arc"] = self.add(self.c.create_arc(*ring, start=225, extent=0, style="arc", outline=cfg.color_on,
+                                                         width=aw))
+        elif kind == "switch":
+            h = max(8, int(size * 0.35))
+            w = 2 * h
+            l, t = cx - w / 2, cy - h / 2
+            cell["pill"] = (l, t, l + w, t + h)
+            track = getattr(cfg, "color_switch_track", None) or cfg.color_off
+            cell["track"] = [self.add(self.c.create_oval(l, t, l + h, t + h, fill=track, width=0)),
+                             self.add(self.c.create_oval(l + w - h, t, l + w, t + h, fill=track, width=0)),
+                             self.add(self.c.create_rectangle(l + h / 2, t, l + w - h / 2, t + h, fill=track, width=0))]
+            thumb = getattr(cfg, "color_switch_thumb", None) or cfg.color_tx
+            cell["thumb"] = self.add(self.c.create_oval(l + 2, t + 2, l + h - 2, t + h - 2, fill=thumb, width=0))
+        else:  # selector: a strip, the chosen segment in the on colour
+            h = max(8, int(size * 0.3))
+            l, t, rgt = box.x + 4, cy - h / 2, box.x + box.w - 4
+            cell["strip"] = (l, t, rgt, t + h)
+            self.add(self.c.create_rectangle(l, t, rgt, t + h, fill=cfg.color_panel_hl, outline=cfg.color_off))
+            cell["chosen"] = self.add(self.c.create_rectangle(l, t, l, t + h, fill=cfg.color_on, width=0))
+        if self.table is None:
+            return
+        travel = gestures.Travel.of(z, self.table["thresholds"])
+        g = gestures.Gestures(kind, travel, lambda z=z: z.value, lambda v, z=z: z.set_value(v),
+                              (box.x, box.y, box.w, box.h), orientation="vertical", travel_px=max(1, box.h),
+                              on_word=lambda word, z=z: self.on_word(z, word), readonly=bool(z.readonly),
+                              table=self.table)
+        self.gestures.append((g, i))
+
+    def photo_of(self, pil):
+        """The Tk photo of a PIL image: the one call that needs a display."""
+        from PIL import ImageTk
+        return ImageTk.PhotoImage(pil)
+
+    def image(self, pil, x, y):
+        photo = self.photo_of(pil)
+        self.photos.append(photo)  # Tk keeps no reference to the photo
+        return self.add(self.c.create_image(x, y, anchor="nw", image=photo))
+
+    # ---- a bar group: a column per bar, the fill moved by coords
+
+    def build_bars(self, members, labels, box):
+        cfg = zynthian_gui_config
+        if not members:
+            return
+        lh = max(9, int(cfg.font_size * 0.6))
+        bw = box.w / len(members)
+        bars, columns = [], []
+        for n, i in enumerate(members):
+            b = Box(box.x + n * bw + 1, box.y, max(2, bw - 2), box.h - lh - 2)
+            self.add(self.c.create_rectangle(*b.rect(), fill=cfg.color_off, width=0))
+            fill = self.add(self.c.create_rectangle(b.x, b.y + b.h, b.x + b.w, b.y + b.h, fill=cfg.color_on, width=0))
+            if n < len(labels) and (len(members) <= 16 or n % 2 == 0):
+                self.text(b.x + b.w / 2, box.y + box.h, labels[n], cfg.color_tx_off, anchor="s", size=max(6, lh - 2))
+            self.cells[i] = {"kind": "bar", "box": b, "fill": fill}
+            z = self.zctrls.get(self.symbols[i])
+            if z is not None and self.table is not None:
+                bars.append((gestures.Travel.of(z, self.table["thresholds"]), lambda z=z: z.value, lambda v, z=z: z.set_value(v),
+                             (b.x, b.y, b.w, b.h)))
+                columns.append(i)
+        if bars:
+            group = gestures.BarGroup(bars, on_word=lambda word, column=None, cols=columns:
+                                      self.on_word(self.zctrls.get(self.symbols[cols[column or 0]]), word),
+                                      table=self.table)
+            self.bar_groups.append((group, columns))
+
+    # ---- a curve display
+
+    def build_curve(self, k, display, box):
+        cfg = zynthian_gui_config
+        words = axes()
+        axis = next((code for code, word in words.items() if word == display.get("axis")), None)
+        curve = {"box": box, "axis": axis, "points": None}
+        self.curves[k] = curve
+        self.add(self.c.create_rectangle(*box.rect(), fill=cfg.color_off, outline=cfg.color_panel_hl))
+        if axis is None:  # Q7: the axis is the description's, never inferred: a display without one is refused
+            say_once(("axis", display.get("axis")), "a %s display has the axis %r, none of %s: it is not drawn",
+                     display.get("kind"), display.get("axis"), ", ".join(words[k] for k in sorted(words)))
+            self.text(box.x + 4, box.y + 4, "no axis", cfg.color_tx_off)
+            curve["refused"] = True
+            return
+        inner = Box(box.x + 4, box.y + 4, box.w - 8, box.h - 8 - max(9, int(cfg.font_size * 0.6)))
+        curve["inner"] = inner
+        curve["guide"] = self.add(self.c.create_line(inner.x, inner.y, inner.x, inner.y, fill=cfg.color_panel_hl))
+        curve["spectrum"] = []  # bars, made when the first frame comes
+        curve["line"] = self.add(self.c.create_line(inner.x, inner.y, inner.x, inner.y, fill=cfg.color_on, width=2))
+        curve["stems"] = []
+        self.text(box.x + 4, box.y + box.h - 2, display.get("basis") or "", cfg.color_tx_off, anchor="sw")
+
+    def set_curve(self, k, points):
+        curve = self.curves.get(k)
+        if not curve or curve.get("refused") or len(points) < 2:
+            return
+        inner, axis = curve["inner"], curve["axis"]
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        if axis == AXIS_LOG_FREQUENCY:
+            if not all(x > 0 for x in xs):
+                return
+            hi = max(6.0, max(abs(y) for y in ys))
+            hi = math.ceil(hi / 6) * 6
+            lo = -hi
+            x0, x1 = math.log10(xs[0]), math.log10(xs[-1])
+            fx = lambda x: math.log10(x)  # noqa: E731
+            self.c.coords(curve["guide"], inner.x, inner.y + inner.h / 2, inner.x + inner.w, inner.y + inner.h / 2)
+        else:  # linear: input and output on one span, the unity line; time: from 0 to the last point
+            lo, hi = min(min(xs), min(ys)), max(max(xs), max(ys))
+            x0, x1 = (lo, hi) if axis == AXIS_LINEAR else (0.0, max(xs))
+            fx = lambda x: x  # noqa: E731
+            if axis == AXIS_LINEAR:
+                self.c.coords(curve["guide"], inner.x, inner.y + inner.h, inner.x + inner.w, inner.y)
+        if not (x1 > x0 and hi > lo):
+            return
+        curve["frame"] = (x0, x1, lo, hi)
+        xy = []
+        for x, y in points:
+            xy += [inner.x + (fx(x) - x0) / (x1 - x0) * inner.w, inner.y + inner.h - (y - lo) / (hi - lo) * inner.h]
+        self.c.coords(curve["line"], *xy)
+
+    def set_stems(self, k, stems):
+        """A delay's taps on its time axis: a line per tap from the floor to its level, shaded by its own shade."""
+        curve = self.curves.get(k)
+        if not curve or curve.get("refused") or curve["axis"] != AXIS_TIME:
+            return
+        cfg = zynthian_gui_config
+        inner = curve["inner"]
+        for item in curve["stems"]:
+            self.c.delete(item)
+        curve["stems"] = []
+        if not stems:
+            return
+        t1 = max(1.0, max(s[0] for s in stems)) * 1.1
+        lo = min(-60.0, min(s[1] for s in stems))
+        for t, db, shade, letter in stems:
+            x = inner.x + t / t1 * inner.w
+            y = inner.y + inner.h - (db - lo) / (0.0 - lo) * inner.h
+            colour = tk_look._hex(tk_look._mix(tk_look._rgb(cfg.color_off), tk_look._rgb(cfg.color_on), shade))
+            curve["stems"].append(self.c.create_line(x, inner.y + inner.h, x, y, fill=colour, width=3))
+            if letter.strip():
+                curve["stems"].append(self.c.create_text(x, y - 2, anchor="s", text=letter, fill=cfg.color_tx_off))
+
+    def set_spectrum(self, k, frame, mode, delta, window):
+        """The measured spectrum under a log-frequency curve: True when this display takes one (the widget asks with
+        no frame first), False on any other display. A frame's bands are bars in the level window omx-dsp declares."""
+        curve = self.curves.get(k)
+        if not curve or curve.get("refused") or curve["axis"] != AXIS_LOG_FREQUENCY or not window:
+            return False
+        if frame is None:
+            for item in curve["spectrum"]:
+                self.c.itemconfig(item, state="hidden")
+            return True
+        cfg = zynthian_gui_config
+        inner = curve["inner"]
+        db_min, db_max, _ = window
+        hz = frame["hz"]
+        tap = frame.get("diff") if delta and frame.get("diff") is not None else None
+        levels = tap or (frame.get("post") or frame.get("pre") or ((), ()))[0]
+        if len(curve["spectrum"]) != len(hz):
+            for item in curve["spectrum"]:
+                self.c.delete(item)
+            curve["spectrum"] = [self.c.create_rectangle(0, 0, 0, 0, fill=cfg.color_low_on, width=0) for _ in hz]
+            for item in curve["spectrum"]:
+                self.c.tag_lower(item, curve["line"])
+        x0, x1 = math.log10(20.0), math.log10(20000.0)
+        if curve.get("frame"):
+            x0, x1 = curve["frame"][:2]
+        edges = [math.log10(hz[0]) - (math.log10(hz[1]) - math.log10(hz[0])) / 2]
+        edges += [(math.log10(a) + math.log10(b)) / 2 for a, b in zip(hz, hz[1:])]
+        edges += [math.log10(hz[-1]) + (math.log10(hz[-1]) - math.log10(hz[-2])) / 2]
+        for n, item in enumerate(curve["spectrum"]):
+            db = levels[n] if n < len(levels) else float("-inf")
+            u = (min(db_max, max(db_min, db)) - db_min) / (db_max - db_min) if math.isfinite(db) else 0.0
+            if tap is not None:  # the delta about the window's middle
+                u = 0.5 + max(-0.5, min(0.5, db / (db_max - db_min)))
+            l = inner.x + (edges[n] - x0) / (x1 - x0) * inner.w
+            r = inner.x + (edges[n + 1] - x0) / (x1 - x0) * inner.w
+            l, r = max(inner.x, l), min(inner.x + inner.w, r - 1)
+            bottom = inner.y + inner.h if tap is None else inner.y + inner.h / 2
+            self.c.coords(item, l, bottom, r, inner.y + inner.h - u * inner.h)
+            self.c.itemconfig(item, state="normal" if r > l else "hidden")
+        return True
+
+    # ---- the meters: omx-dsp's view law through its door
+
+    def build_meters(self, box):
+        cfg = zynthian_gui_config
+        lh = max(9, int(cfg.font_size * 0.6))
+        for n, m in enumerate(self.part.get("meters") or []):
+            b = Box(box.x + n * 16, box.y, 12, box.h - lh - 2)
+            self.add(self.c.create_rectangle(*b.rect(), fill=cfg.color_off, width=0))
+            label = (m.get("label") or m["symbol"])[:1]
+            self.text(b.x + b.w / 2, box.y + box.h, label, cfg.color_tx_off, anchor="s", size=max(6, lh - 2))
+            part = {"box": b}
+            try:
+                part["view"] = meter_view.Meter(m.get("min", -60), m.get("max", 0))
+            except meter_view.Absent as e:
+                say_once(("meter", str(e)), "%s: the panel's meters are not drawn", e)
+                self.meter_parts[n] = part
+                continue
+            part["fill"] = self.add(self.c.create_rectangle(b.x, b.y + b.h, b.x + b.w, b.y + b.h, fill=cfg.color_on, width=0))
+            part["marker"] = self.add(self.c.create_line(b.x, b.y + b.h, b.x + b.w, b.y + b.h, fill=cfg.color_hl, width=2))
+            self.meter_parts[n] = part
+
+    def set_meter(self, i, value, elapsed):
+        part = self.meter_parts.get(i)
+        if not part or "view" not in part:
+            return
+        fill, marker = part["view"].tick(value, elapsed)
+        b = part["box"]
+        self.c.coords(part["fill"], b.x, b.y + b.h * (1 - fill), b.x + b.w, b.y + b.h)
+        y = b.y + b.h * (1 - marker)
+        self.c.coords(part["marker"], b.x, y, b.x + b.w, y)
+
+    # ---- values: items move, no image
+
+    def set_title(self, brand, name):
+        pass  # the screen's title bar names the processor
+
+    def set_surface(self, width, height, scale=1.0):
+        pass  # laid out at construction for its size: the widget builds a new view on a resize
+
+    def set_travel(self, *args):
+        pass  # the travel is the controller's own (Travel.of), read by the gestures
+
+    def set_value(self, i, fraction, text):
+        cell = self.cells.get(i)
+        if not cell:
+            return
+        f = min(1.0, max(0.0, fraction))
+        kind = cell.get("kind")
+        if "value" in cell:
+            self.c.itemconfig(cell["value"], text=text)
+        if kind == "knob":
+            cx, cy, r = cell["centre"]
+            if "pointer" in cell:
+                travel = tk_look.G("KNOB_TRAVEL")
+                a = math.radians(-travel / 2 + travel * f)
+                r0, r1 = tk_look.G("KNOB_POINTER_FROM") * r, tk_look.G("KNOB_POINTER_TO") * r
+                self.c.coords(cell["pointer"], cx + math.sin(a) * r0, cy - math.cos(a) * r0, cx + math.sin(a) * r1,
+                              cy - math.cos(a) * r1)
+            else:
+                self.c.itemconfig(cell["arc"], start=225, extent=-270 * f)
+        elif kind == "switch":
+            l, t, r, b = cell["pill"]
+            h = b - t
+            on = f >= 0.5
+            x = (r - h + 2) if on else (l + 2)
+            self.c.coords(cell["thumb"], x, t + 2, x + h - 4, b - 2)
+            cfg = zynthian_gui_config
+            colour = cfg.color_on if on else (getattr(cfg, "color_switch_track", None) or cfg.color_off)
+            for item in cell["track"]:
+                self.c.itemconfig(item, fill=colour)
+        elif kind == "bar":
+            b = cell["box"]
+            self.c.coords(cell["fill"], b.x, b.y + b.h * (1 - f), b.x + b.w, b.y + b.h)
+
+    def set_choice(self, i, at, count, text):
+        cell = self.cells.get(i)
+        if not cell:
+            return
+        if "value" in cell:
+            self.c.itemconfig(cell["value"], text=text)
+        if cell.get("kind") == "selector":
+            l, t, r, b = cell["strip"]
+            seg = (r - l) / max(1, count)
+            self.c.coords(cell["chosen"], l + seg * at, t + 2, l + seg * (at + 1), b - 2)
+        elif cell.get("kind") in ("knob", "switch", "bar"):
+            self.set_value(i, at / max(1, count - 1), text)
+
+    def draw(self, width=None, height=None, scale=1.0):
+        """Nothing to convert: every value already moved its items. (None, None): no pixels, no dirty rectangles."""
+        return None, None
+
+    def close(self):
+        for item in self.items:
+            self.c.delete(item)
+        for curve in self.curves.values():
+            for item in curve.get("stems", []) + curve.get("spectrum", []):
+                self.c.delete(item)
+        self.items, self.photos, self.cells, self.curves, self.meter_parts = [], [], {}, {}, {}
+
+    # ---- input: the gesture table's words, through zynthian_panel_gestures
+
+    def target(self, x, y):
+        for group, _ in self.bar_groups:
+            if group.column(x, y) is not None:
+                return group
+        for g, _ in self.gestures:
+            if g.inside(x, y):
+                return g
+        return None
+
+    def press(self, x, y, t, pid="mouse1", ptype="mouse"):
+        self.pressed = self.target(x, y)
+        if self.pressed:
+            self.pressed.press(x, y, t, pid, ptype)
+
+    def motion(self, x, y, t, pid="mouse1", fine=False):
+        if self.pressed:
+            self.pressed.motion(x, y, t, pid, fine)
+
+    def release(self, x, y, t, pid="mouse1"):
+        if self.pressed:
+            self.pressed.release(x, y, t, pid)
+            self.pressed = None
+
+    def step(self, x, y, n, t, coarse=False):
+        g = self.target(x, y)
+        if g:
+            g.step(n, t, coarse=coarse, source="wheel")
+
+    def key(self, name, t, shift=False, selected=None):
+        g = next((g for g, i in self.gestures if self.zctrls.get(self.symbols[i]) is selected), None) if selected else None
+        if g:
+            g.key(name, t, shift=shift)
+
+    def tick(self, t):
+        for g, _ in self.gestures:
+            g.tick(t)
+        for group, _ in self.bar_groups:
+            group.tick(t)

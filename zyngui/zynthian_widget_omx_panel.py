@@ -30,6 +30,7 @@
 # ******************************************************************************
 
 import logging
+import os
 import time
 import tkinter
 
@@ -42,10 +43,17 @@ from zyngine import zynthian_touch_layer as touch
 from zyngine import zynthian_ui_look as ui_look
 from zyngui import zynthian_gui_config
 from zyngui import zynthian_gui_omx_panel_image as panel_image
+from zyngui import zynthian_omx_panel_tk as panel_tk
 from zyngui.zynthian_widget_base import zynthian_widget_base
 
 MARGIN = 10
 _said = set()
+
+
+def draws_with():
+    """How the panel is drawn: "tk", Zynthian's own drawing (zynthian_omx_panel_tk), unless ZYNTHIAN_OMX_PANEL_DRAW is
+    "image", omx-panel's renderer, kept only until zynthian-ui#93 stage 3 removes it (the reference pictures)."""
+    return "image" if os.environ.get("ZYNTHIAN_OMX_PANEL_DRAW") == "image" else "tk"
 
 
 def log_once(key, msg, *args):
@@ -170,6 +178,11 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             return False
         keys = self.page_keys()
         part, self.display_map = panel_view.screen_part(drawn[0], set(keys))
+        by_param = layout_keys(drawn[0])
+        all_zctrls = {engine_key(str(sym), by_param): z for sym, z in engine.zctrls.items()}
+        if draws_with() == "tk":
+            view = panel_tk.TkPanel(self.widget_canvas, part, self.width, self.height, all_zctrls, on_word=self.on_word)
+            return self.opened(view, all_zctrls, keys)
         try:
             look = ui_look.look_for(zynthian_gui_config, panel_view.tools_dir())
             view = panel_view.View(part, look=look)
@@ -183,9 +196,11 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             return False
         view.set_title("", engine.name)
         view.set_surface(self.width, self.height)
+        return self.opened(view, all_zctrls, keys)
+
+    def opened(self, view, all_zctrls, keys):
+        """The view is the screen's: its controls by index, its travels, the spectrum when shown."""
         self.controls = []  # (view index, controller)
-        by_param = layout_keys(drawn[0])
-        all_zctrls = {engine_key(str(sym), by_param): z for sym, z in engine.zctrls.items()}
         for i, key in enumerate(view.symbols):
             z = all_zctrls.get(key)
             if z is None:
@@ -301,7 +316,10 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def paint(self, view):
         """The draw on the canvas: only what it changed is converted and blitted, the renderer's own rectangles when it
-        gives them (omx-panel#78), else the rows that differ from the draw before."""
+        gives them (omx-panel#78), else the rows that differ from the draw before. The Tk panel has nothing to blit:
+        its values moved its items."""
+        if isinstance(view, panel_tk.TkPanel):
+            return
         w, h = self.width, self.height
         if self.panel_image is None:
             self.panel_image = panel_image.PanelImage(zynthian_gui_config.color_bg, self.widget_canvas)
@@ -332,8 +350,15 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     # ---- Pointer, wheel and keys ----
 
+    def tk_view(self):
+        return self.drawn if isinstance(self.drawn, panel_tk.TkPanel) else None
+
     def on_press(self, e):
         self.widget_canvas.focus_set()
+        if self.tk_view():
+            self.drawn.press(e.x, e.y, time.monotonic() * 1000.0)
+            self.refresh_gui()
+            return
         if self.drawn:
             self.drawn_input(panel_view.EVENT_DOWN, e)
             return
@@ -342,6 +367,10 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.refresh_gui()
 
     def on_motion(self, e):
+        if self.tk_view():
+            self.drawn.motion(e.x, e.y, time.monotonic() * 1000.0, fine=bool(e.state & 0x1))
+            self.refresh_gui()
+            return
         if self.drawn:
             self.drawn_input(panel_view.EVENT_MOVE, e, fine=bool(e.state & 0x1))
             return
@@ -350,6 +379,10 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.refresh_gui()
 
     def on_release(self, e):
+        if self.tk_view():
+            self.drawn.release(e.x, e.y, time.monotonic() * 1000.0)
+            self.refresh_gui()
+            return
         if self.drawn:
             self.drawn_input(panel_view.EVENT_UP, e)
             return
@@ -358,6 +391,11 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.refresh_gui()
 
     def on_wheel(self, e):
+        if self.tk_view():
+            n = 1 if getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0 else -1
+            self.drawn.step(e.x, e.y, n, time.monotonic() * 1000.0, coarse=bool(e.state & 0x1))
+            self.refresh_gui()
+            return
         if self.drawn:
             n = 1 if getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0 else -1
             self.drawn_input(panel_view.EVENT_WHEEL, e, n=n, coarse=bool(e.state & 0x1))
@@ -370,6 +408,11 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
     def on_key(self, e):
         keys = {"BackSpace": panel_view.KEY_BACKSPACE, "Up": panel_view.KEY_UP, "Down": panel_view.KEY_DOWN,
                 "Left": panel_view.KEY_LEFT, "Right": panel_view.KEY_RIGHT}
+        if self.tk_view():
+            selected = next((z for z in self.zctrls() if z is not None and z.symbol == self.selected), None)
+            self.drawn.key(e.keysym, time.monotonic() * 1000.0, shift=bool(e.state & 0x1), selected=selected)
+            self.refresh_gui()
+            return
         if self.drawn:
             if e.keysym in keys:
                 self.drawn_input(panel_view.EVENT_KEY, key=keys[e.keysym], shift=bool(e.state & 0x1))
