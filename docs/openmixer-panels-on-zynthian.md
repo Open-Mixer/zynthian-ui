@@ -312,8 +312,6 @@ Taken first on 2026-11-28 with six faults, each fixed where it was caused and th
 
 - **`Ratio ratio`.** The contract's symbol for the unit `ratio` (omx-contract-data's param domain, PARAM_UNITS
   `ratio`, `x-symbol` "ratio") is the word itself; the contract declares no `:1` form, so the title shows the word.
-- **The RTA mode cannot be chosen on the Zynthian.** The panel shows post; pre, both and delta are reached only by
-  a caller of `set_rta_mode`, as the screenshot tool does.
 - **omx-comp's compIn and compOut meters stay empty** with pink noise playing into it, while compKey and compGr
   move (the omx-comp pictures above). Not chased here.
 - **With the knobs at the right side a tall panel does not use the width.** omx-panel's renderer lays a panel's
