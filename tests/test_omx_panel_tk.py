@@ -176,7 +176,7 @@ class ValuesMoveItems(TkPanelCase):
 
     def test_a_value_moves_the_pointer_and_makes_no_image(self):
         view, c, zctrls, _ = self.panel("omx-comp")
-        i = next(i for i, cell in view.cells.items() if cell["kind"] == "knob")
+        i = next(i for i, cell in view.cells.items() if cell["kind"] == "knob" and "value" in cell)
         before = list(self.images)
         pointer = view.cells[i]["pointer"]
         view.set_value(i, 0.0, "-12 dB")

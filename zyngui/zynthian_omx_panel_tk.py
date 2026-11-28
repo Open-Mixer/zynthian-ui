@@ -112,8 +112,8 @@ class TkPanel:
         meter_w = 12 * len(self.meters) + (gap * (len(self.meters) - 1) if self.meters else 0)
         right = W - m - (meter_w + gap if self.meters else 0)
         top = m
-        if curve_ds:  # a curve's section is above every page: the top of the screen
-            ch = int((H - 2 * m) * 0.45)
+        if curve_ds:  # a curve's section is above every page: the top of the screen, less of it on a small one
+            ch = int((H - 2 * m) * (0.45 if H >= 360 else 0.35))
             cw = (right - m - gap * (len(curve_ds) - 1)) / len(curve_ds)
             for n, k in enumerate(curve_ds):
                 self.build_curve(k, displays[k], Box(m + n * (cw + gap), top, cw, ch))
@@ -218,6 +218,12 @@ class TkPanel:
         label = self.controls[i].get("label") or self.symbols[i]
         cell = {"box": box}
         label_px = self.fit(box.w - 2, len(label)) if labelled else 0
+        value_px = self.fit(box.w - 2, 7)
+        # a cell too short for its texts drops the value first, then the label: texts never overlap a control
+        if box.h < label_px + value_px + 14:
+            value_px = 0
+        if box.h < label_px + 12:
+            labelled, label_px = False, 0
         if labelled:
             cell["label"] = self.text(box.x + box.w / 2, box.y + 1, label, cfg.color_tx_off, anchor="n", size=label_px)
         self.cells[i] = cell
@@ -226,11 +232,11 @@ class TkPanel:
             return
         kind = {"switch": "switch", "selector": "selector", "fader": "knob"}[gestures.widget_of(z)]
         cell["kind"] = kind
-        value_px = self.fit(box.w - 2, 7)
         top = label_px + 3 if labelled else 1  # the label above, the value below: the control between, never over them
         size = int(max(8, min(box.w - 4, box.h - top - value_px - 3)))
         cx, cy = box.x + box.w / 2, box.y + top + size / 2
-        cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s", size=value_px)
+        if value_px:
+            cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s", size=value_px)
         if kind == "knob":
             r = size / 2
             cell["centre"] = (cx, cy, r)
