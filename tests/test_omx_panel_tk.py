@@ -312,6 +312,54 @@ class Input(TkPanelCase):
         self.assertGreater(z.value, 0.0)
 
 
+class Handles(TkPanelCase):
+
+    def eq8(self):
+        from zyngine import zynthian_omx_panel_view as panel_view
+        layout = recorded("omx-eq8")
+        zctrls = zctrls_of(layout)
+        for k in range(1, 9):
+            zctrls[f"b{k}_freq"].__dict__.update(value_min=20.0, value_max=20000.0, value=40.0 * 2 ** k)
+            zctrls[f"b{k}_q"].__dict__.update(value_min=0.1, value_max=10.0, value=1.0)
+        for z in zctrls.values():
+            z.value_range = z.value_max - z.value_min
+        part, _ = panel_view.screen_part(layout, set(zctrls))
+        canvas = TkCanvas()
+        view = self.module.TkPanel(canvas, part, self.W, self.H, zctrls)
+        view.set_curve(0, [(20.0, 0.0), (20000.0, 0.0)])
+        return view, canvas, zctrls
+
+    def test_a_handle_per_band_at_its_frequency_on_the_log_axis(self):
+        view, c, zctrls = self.eq8()
+        handles = view.curves[0]["handles"]
+        self.assertEqual(len(handles), 8, "one per band whose frequency a role binds")
+        inner = view.curves[0]["inner"]
+        xs = [sum(c.items[h["item"]]["coords"][0::2]) / 2 for h in handles]
+        steps = [b - a for a, b in zip(xs, xs[1:])]
+        self.assertTrue(all(abs(st - steps[0]) < 1e-6 for st in steps), "an octave apart each: equal steps on a log axis")
+        self.assertAlmostEqual(xs[0], inner.x + (np_log(80.0) - np_log(20.0)) / (np_log(20000.0) - np_log(20.0)) * inner.w)
+
+    def test_a_drag_moves_the_bands_frequency_and_the_wheel_its_q(self):
+        view, c, zctrls = self.eq8()
+        h = view.curves[0]["handles"][3]
+        x, y = (sum(c.items[h["item"]]["coords"][0::2]) / 2, sum(c.items[h["item"]]["coords"][1::2]) / 2)
+        f0, q0 = zctrls["b4_freq"].value, zctrls["b4_q"].value
+        view.press(x, y, 0.0)
+        for k in range(1, 15):
+            view.motion(x + 5 * k, y, 10.0 * k)
+        view.release(x + 70, y, 200.0)
+        self.assertGreater(zctrls["b4_freq"].value, f0, "dragged right: a higher frequency, through the handle gesture")
+        view.set_curve(0, [(20.0, 0.0), (20000.0, 0.0)])  # the refresh places it again
+        x, y = (sum(c.items[h["item"]]["coords"][0::2]) / 2, sum(c.items[h["item"]]["coords"][1::2]) / 2)
+        view.step(x, y, 1, 1000.0)
+        self.assertNotEqual(zctrls["b4_q"].value, q0, "the wheel is the handle's second: the band's Q")
+
+
+def np_log(x):
+    import math
+    return math.log10(x)
+
+
 class TheBoundary(unittest.TestCase):
 
     def imports(self, path):
