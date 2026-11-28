@@ -46,6 +46,16 @@ URIS = os.environ.get("PHD_URIS", "clap:/usr/lib/clap/omx-strip.clap#org.openmix
 # a snapshot (.zss) whose PH processors are taken instead of PHD_URIS, each set to the snapshot's controller values
 SNAPSHOT = os.environ.get("SNAPSHOT")
 SETTLE = float(os.environ.get("SETTLE", "1.5"))
+# VALUES='{"omx-eq8": {"symbol": value, ...}, ...}': the controller values set on a plugin (by its file's stem) through
+# the engine before its pages are taken, read back from the daemon, as a snapshot's are; DUMP=1 prints its symbols
+VALUES = json.loads(os.environ.get("VALUES") or "{}")
+# RTA=pre|post|both (RTA_DELTA=1 for the delta): the curve panels' measured spectrum, the panel's omx-rta-read child
+# reading the taps the mode shows while a signal plays into the plugin; the screen refreshes as the UI's loop would
+# (plot_zctrls), so the newest frame is drawn. Pictures are named ...-rta-<mode>[-delta]-<page>; RTA_PAGES takes
+# only the first n pages (a curve's section is above every page).
+RTA = os.environ.get("RTA")
+RTA_DELTA = os.environ.get("RTA_DELTA") == "1"
+RTA_PAGES = int(os.environ.get("RTA_PAGES", "0"))
 
 # the UI's settings, after tests.bootstrap dropped every inherited ZYNTHIAN_* variable
 os.environ.update(DISPLAY_WIDTH=str(W), DISPLAY_HEIGHT=str(H), ZYNTHIAN_WIRING_LAYOUT=os.environ.get("WIRING", "V4"),
@@ -77,6 +87,11 @@ class Screens(plugin_hostd_case):
         ph.daemon = ph.plugin_hostd_daemon(PORT)
         ph.daemon.start_script = os.path.join(self.tmp, "not-installed")
         os.makedirs(OUT, exist_ok=True)
+        if RTA:  # the RTA's taps are the plugin's ports in the jackd the daemon runs on, as zynautoconnect reads them
+            import jack
+            self.jack = jack.Client("panel-screens", no_start_server=True)
+            sys.modules["zynautoconnect"].get_ports.side_effect = (  # zynautoconnect.get_ports, on this client
+                lambda name, is_input=None: self.jack.get_ports(name, is_input=is_input))
 
     def add_real(self, uri, n):
         """The plugin as the UI's catalogue has it from omx-clap-scan of its directory (its name, its features)."""
@@ -108,11 +123,13 @@ class Screens(plugin_hostd_case):
         screen.chain_manager, screen.state_manager = zyngui.chain_manager, sm
         return screen
 
-    def take(self, name):
+    def take(self, name, screen=None):
         top = cfg.top
         end = time.monotonic() + SETTLE
         while time.monotonic() < end:  # the widget builds on Tk's idle time and the renderer draws from it
             top.update()
+            if RTA and screen is not None:
+                screen.plot_zctrls()  # the UI's refresh: the widget hands the newest spectrum frame to the view
             time.sleep(0.02)
         path = os.path.join(OUT, name + ".png")
         subprocess.run(["import", "-window", "root", "-crop", f"{W}x{H}+0+0", "+repage", path], check=True)
@@ -133,10 +150,14 @@ class Screens(plugin_hostd_case):
         return out
 
     def test_every_page_of_each_plugin(self):
-        plugins = self.snapshot_plugins() if SNAPSHOT else [(uri, {}) for uri in URIS]
+        plugins = self.snapshot_plugins() if SNAPSHOT else [
+            (uri, VALUES.get(uri.rpartition("/")[2].split(".")[0], {})) for uri in URIS]
         for n, (uri, values) in enumerate(plugins, 1):
             proc = self.add_real(uri, n)
             engine = proc.engine
+            if os.environ.get("DUMP") == "1":
+                for symbol, z in engine.zctrls.items():
+                    print(f"  zctrl {uri.rpartition('/')[2].split('.')[0]} {symbol} {z.name!r} = {z.value} [{z.value_min}, {z.value_max}] {z.labels or ''}", flush=True)
             for symbol, value in values.items():  # what loading the snapshot sets, through the engine to the daemon
                 self.assertIn(symbol, engine.zctrls, f"{uri}: the snapshot sets {symbol}, a control the engine has not")
                 engine.zctrls[symbol].set_value(value)
@@ -155,11 +176,23 @@ class Screens(plugin_hostd_case):
                   f"{os.path.basename(engine.custom_gui_fpath or '-')}, displays "
                   f"{[d.get('kind') for d in layout.get('displays') or []]}, meters {len(layout.get('meters') or [])}",
                   flush=True)
+            if os.environ.get("DUMP") == "1" and engine.drawn:  # each display's reply, as plugin-hostd answers it
+                eph = sys.modules["zyngine.zynthian_engine_plugin_hostd"]
+                for k, _ in enumerate(layout.get("displays") or []):
+                    engine.curve_drawing(k)
+                    try:
+                        print(f"  curve_points {k}: {eph.daemon.call(eph.command('curve_points', engine.instance, k, 96))[1]!r}"[:400],
+                              flush=True)
+                    except Exception as e:
+                        print(f"  curve_points {k}: {e!r}", flush=True)
             screen = self.control_screen(proc)
             screen.build_view()
             screen.fill_list()
             screen.show()
             pages = [i for i, row in enumerate(screen.list_data) if len(row) >= 5 and row[1] != -1]
+            if RTA and RTA_PAGES:
+                pages = pages[:RTA_PAGES]
+            rta = f"rta-{RTA}{'-delta' if RTA_DELTA else ''}-" if RTA else ""
             print(f"  screens {[name for name, _ in engine._ctrl_screens]}", flush=True)
             for k, i in enumerate(pages):
                 screen.set_mode_control()
@@ -167,10 +200,20 @@ class Screens(plugin_hostd_case):
                 for _ in range(3):
                     cfg.top.update()
                     screen.plot_zctrls(force=True)
+                if RTA:
+                    for widget in screen.widgets.values():
+                        if hasattr(widget, "set_rta_mode"):
+                            widget.set_rta_mode(RTA, RTA_DELTA)
+                            print(f"  rta {RTA}{' delta' if RTA_DELTA else ''}: reader "
+                                  f"{widget.spectrum.argv if widget.spectrum else None}", flush=True)
                 title = screen.list_data[i][2]
                 zs = [z.short_name if z else "-" for z in (screen.zcontrollers or [])]
-                path = self.take(f"{stem}-{W}x{H}-{LOOK}-{k:02d}-{slug(title)}")
+                path = self.take(f"{stem}-{W}x{H}-{LOOK}-{rta}{k:02d}-{slug(title)}", screen)
                 print(f"  page {k:02d} {title!r}: {zs} -> {os.path.basename(path)}", flush=True)
+            if RTA:  # the page list has no curve: no spectrum on it
+                screen.hide()
+                screen.destroy()
+                continue
             # the list of pages (the screen in select mode): the home of the plugin's controls
             screen.set_mode_select()
             cfg.top.update()
