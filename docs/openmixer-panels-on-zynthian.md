@@ -4,10 +4,12 @@ An OpenMixer plugin (the `omx-*` CLAP and LV2 plugins of omx-plugins) runs on Zy
 engine of this fork. Its controls reach the screen in one of two ways:
 
 - **Controller pages.** Every plugin. omx-panel cuts the plugin's controls into pages of four, one page per screen,
-  and the control screen lists the pages on the left (V4) or fills the screen with the list (V5) and puts the page's
-  four controls on the knobs. The page sequence is omx-panel's one cut (`omx-panel describe --pages --per-page 4`,
-  docs/panel-layout.md there): the Easy controls first, then the plugin's own pages, a group kept whole. When
-  plugin-hostd runs the plugin, the pages are the ones the plugin declares (CLAP remote-controls), cut again at four.
+  and the control screen lists the pages between the four controllers (knobs at the corners) or beside them (knobs
+  on the right side, the V5's own layout, see [The V5 layout](#the-v5-layout-every-controller-on-the-right)) and puts
+  the page's four controls on the knobs. The page sequence is omx-panel's one cut
+  (`omx-panel describe --pages --per-page 4`, docs/panel-layout.md there): the Easy controls first, then the plugin's
+  own pages, a group kept whole. When plugin-hostd runs the plugin, the pages are the ones the plugin declares (CLAP
+  remote-controls), cut again at four.
 - **The panel screen.** A plugin whose panel has a curve, a meter or a bar group also gets
   `zyngui/zynthian_widget_omx_panel.py` in the list's place: omx-panel's renderer
   (`libomx-panel-render.so.1`) draws the sections of the page's controls with their values, the curve's section above
@@ -26,7 +28,8 @@ controllers, the panel screen) on a Tk display of the Zynthian's size, adds each
 through this tree's engine, and takes every page the screen lists from the X display. Only the UI object is a
 stand-in. The pictures here were taken in a debian trixie container (Xvfb, jackd on the dummy driver,
 plugin-hostd 0.22.4, omx-clap-host 0.36.0, omx-panel 0.17.3, omx-plugins 0.22.4) at 480x320
-(`ZYNTHIAN_WIRING_LAYOUT=V4`) and 800x480 (`V5`), with the stock look unless said; the renderer is loaded by its
+and 800x480 with the knobs at the corners (`ZYNTHIAN_WIRING_LAYOUT=V4`), and at 800x480 with every knob on the right
+(`ZYNTHIAN_WIRING_LAYOUT=V5`, the pictures marked `z2`), with the stock look unless said; the renderer is loaded by its
 default name. The run is described at the top of the tool.
 
 The RTA pictures add a signal: a JACK client in the same container plays a sine, pink noise or music in a loop into
@@ -65,10 +68,11 @@ omx plugins. It has no curve or meter, so Zynthian shows it as controller pages.
 | ![Comp](panels/omx-strip-480x320-stock-14-comp.png) | ![Comp 2/3](panels/omx-strip-480x320-stock-15-comp-2-3.png) |
 | ![Comp 3/3](panels/omx-strip-480x320-stock-16-comp-3-3.png) | ![Order](panels/omx-strip-480x320-stock-17-order.png) |
 
-On the V5's 800x480 screen the list fills the left and the four controls stand on the right:
+At 800x480 with the knobs at the corners the list is wider and the knobs larger (the V5's own layout puts all four
+on the right: [The V5 layout](#the-v5-layout-every-controller-on-the-right)):
 
-![omx-strip on a V5: the page list](panels/omx-strip-800x480-stock-home.png)
-![omx-strip on a V5: EQ: EQ 1](panels/omx-strip-800x480-stock-06-eq-eq-1.png)
+![omx-strip at 800x480: the page list](panels/omx-strip-800x480-stock-home.png)
+![omx-strip at 800x480: EQ: EQ 1](panels/omx-strip-800x480-stock-06-eq-eq-1.png)
 
 With the OpenMixer vintage look (`zynthian-sys config/ui-looks/vintage.sh`) the controllers are drawn by
 omx-panel's renderer:
@@ -84,8 +88,8 @@ Every plugin's controls are cut into **pages of four**, one page per screen, in 
 
 On the encoders: in the page list, the **select** knob moves through the pages and a press opens the page; on a page
 the **four knobs** move the four controls in the order the page shows them (top left, bottom left, top right, bottom
-right on V4). **Back** returns to the list. On a V5 (800x480) the list fills the left and the four controls stand on
-the right. A touch on a control selects it, a drag moves it.
+right with the knobs at the corners; top to bottom with every knob on the right). **Back** returns to the list. A
+touch on a control selects it, a drag moves it.
 
 The pictures below were taken with the values set through the engine and read back from plugin-hostd, not at the
 plugin's defaults.
@@ -105,11 +109,11 @@ omx-strip has no curve or meter, so it is controller pages alone. Each controlle
 |---|---|
 | ![omx-strip: the page list](panels/omx-strip-set-480x320-stock-home.png) | ![omx-strip: Easy](panels/omx-strip-set-480x320-stock-00-easy.png) |
 | ![omx-strip: Gate, a switch and three knobs](panels/omx-strip-set-480x320-stock-03-gate.png) | ![omx-strip: EQ: EQ 1, a switch, a count, a choice and a knob](panels/omx-strip-set-480x320-stock-06-eq-eq-1.png) |
-| ![omx-strip: Order, the last page](panels/omx-strip-set-480x320-stock-17-order.png) | ![omx-strip on a V5: the page list](panels/omx-strip-set-800x480-stock-home.png) |
+| ![omx-strip: Order, the last page](panels/omx-strip-set-480x320-stock-17-order.png) | ![omx-strip at 800x480: the page list](panels/omx-strip-set-800x480-stock-home.png) |
 
 With the OpenMixer vintage look the four controllers are drawn by omx-panel's renderer:
 
-![omx-strip, vintage look, V5: Gate](panels/omx-strip-set-800x480-vintage-03-gate.png)
+![omx-strip, vintage look, 800x480: Gate](panels/omx-strip-set-800x480-vintage-03-gate.png)
 
 ### The panel's drawn groups, on other plugins
 
@@ -123,12 +127,12 @@ four controls are still on the knobs, and the panel draws the page's section wit
 | **a curve display** | what the plugin does to the signal, computed from its values (see Curves below) | omx-eq8, omx-comp, omx-reverb, omx-delay | ![omx-eq8: Bands: Band 1 – Band 2](panels/omx-eq8-480x320-stock-set-02-bands-band-1-band-2.png) |
 | **switches and choices on the panel** | a switch as a toggle, a choice as a button with its word | omx-comp's Kind, Detector Oversampling | ![omx-comp: Comp](panels/omx-comp-480x320-stock-set-02-comp.png) |
 
-On a V5 the same panels, larger:
+At 800x480 the same panels, larger:
 
 | | |
 |---|---|
-| ![omx-geq on a V5](panels/omx-geq-800x480-stock-set-02-geq.png) | ![omx-multiband on a V5: Split](panels/omx-multiband-800x480-stock-set-02-split.png) |
-| ![omx-comp on a V5: Easy](panels/omx-comp-800x480-stock-set-00-easy.png) | ![omx-eq8 on a V5](panels/omx-eq8-800x480-stock-set-02-bands-band-1-band-2.png) |
+| ![omx-geq at 800x480](panels/omx-geq-800x480-stock-set-02-geq.png) | ![omx-multiband at 800x480: Split](panels/omx-multiband-800x480-stock-set-02-split.png) |
+| ![omx-comp at 800x480: Easy](panels/omx-comp-800x480-stock-set-00-easy.png) | ![omx-eq8 at 800x480](panels/omx-eq8-800x480-stock-set-02-bands-band-1-band-2.png) |
 
 ## Curves
 
@@ -139,15 +143,15 @@ the values, not measured. The curve kinds the panels declare (omx-panel's `eq_re
 
 | Kind | Plugin, values set | The x axis | The y axis | Picture (480x320, 800x480) |
 |---|---|---|---|---|
-| **EQ response** (`eq_response`) | omx-eq8: HPF on at 40 Hz; band 1 low shelf 100 Hz +6 dB; band 4 bell 400 Hz -9 dB Q 1.5; band 6 bell 2500 Hz +9 dB; band 8 high shelf -6 dB | frequency, 20 Hz to 20 kHz on a log axis | gain in dB, 0 dB in the middle | ![omx-eq8](panels/omx-eq8-480x320-stock-set-02-bands-band-1-band-2.png) ![omx-eq8, V5](panels/omx-eq8-800x480-stock-set-02-bands-band-1-band-2.png) |
-| **transfer curve** (`transfer_curve`) | omx-comp: threshold -30 dB, ratio 6, knee 12 dB, makeup 6 dB | the input level in dB | the output level in dB; the thin diagonal is 1:1, the curve bends under it past the threshold, softly across the knee | ![omx-comp](panels/omx-comp-480x320-stock-set-02-comp.png) ![omx-comp, V5](panels/omx-comp-800x480-stock-set-02-comp.png) |
-| **time response, a decay** (`time_response`) | omx-reverb: Hall, size 0.9, damping 0.3, predelay 30 ms, low cut 100 Hz | time in ms from the input | level in dB, from 0 down to the -60 dB floor: silence until the predelay, then the tail falling to the floor | ![omx-reverb](panels/omx-reverb-480x320-stock-set-01-reverb.png) ![omx-reverb, V5](panels/omx-reverb-800x480-stock-set-01-reverb.png) |
-| **time response, taps** (`time_response`) | omx-delay: 3 taps, time 400 ms, feedback 0.5, tap 2 gain 0.8 | time in ms from the input | each tap's level in dB, a stem from the floor, dimmer as the tone darkens it, with its leg's letter in ping-pong | ![omx-delay](panels/omx-delay-480x320-stock-set-03-taps.png) ![omx-delay, V5](panels/omx-delay-800x480-stock-set-03-taps.png) |
+| **EQ response** (`eq_response`) | omx-eq8: HPF on at 40 Hz; band 1 low shelf 100 Hz +6 dB; band 4 bell 400 Hz -9 dB Q 1.5; band 6 bell 2500 Hz +9 dB; band 8 high shelf -6 dB | frequency, 20 Hz to 20 kHz on a log axis | gain in dB, 0 dB in the middle | ![omx-eq8](panels/omx-eq8-480x320-stock-set-02-bands-band-1-band-2.png) ![omx-eq8, 800x480](panels/omx-eq8-800x480-stock-set-02-bands-band-1-band-2.png) |
+| **transfer curve** (`transfer_curve`) | omx-comp: threshold -30 dB, ratio 6, knee 12 dB, makeup 6 dB | the input level in dB | the output level in dB; the thin diagonal is 1:1, the curve bends under it past the threshold, softly across the knee | ![omx-comp](panels/omx-comp-480x320-stock-set-02-comp.png) ![omx-comp, 800x480](panels/omx-comp-800x480-stock-set-02-comp.png) |
+| **time response, a decay** (`time_response`) | omx-reverb: Hall, size 0.9, damping 0.3, predelay 30 ms, low cut 100 Hz | time in ms from the input | level in dB, from 0 down to the -60 dB floor: silence until the predelay, then the tail falling to the floor | ![omx-reverb](panels/omx-reverb-480x320-stock-set-01-reverb.png) ![omx-reverb, 800x480](panels/omx-reverb-800x480-stock-set-01-reverb.png) |
+| **time response, taps** (`time_response`) | omx-delay: 3 taps, time 400 ms, feedback 0.5, tap 2 gain 0.8 | time in ms from the input | each tap's level in dB, a stem from the floor, dimmer as the tone darkens it, with its leg's letter in ping-pong | ![omx-delay](panels/omx-delay-480x320-stock-set-03-taps.png) ![omx-delay, 800x480](panels/omx-delay-800x480-stock-set-03-taps.png) |
 
 omx-multiband draws no curve: its split is a bar group of crossovers and its bands are gain-reduction meters (above).
-The reverb with the vintage look, on a V5:
+The reverb with the vintage look, at 800x480:
 
-![omx-reverb, vintage look, V5](panels/omx-reverb-800x480-vintage-set-01-reverb.png)
+![omx-reverb, vintage look, 800x480](panels/omx-reverb-800x480-vintage-set-01-reverb.png)
 
 ## RTA: the measured spectrum under a curve
 
@@ -178,11 +182,11 @@ Music through omx-eq8 (its curve set as in Curves above), at 800x480:
 | ![post](panels/omx-eq8-800x480-stock-rta-music-post.png) | ![pre](panels/omx-eq8-800x480-stock-rta-music-pre.png) |
 | ![both](panels/omx-eq8-800x480-stock-rta-music-both.png) | ![delta](panels/omx-eq8-800x480-stock-rta-music-delta.png) |
 
-At 480x320 (post, delta), and with the vintage look (both, V5):
+At 480x320 (post, delta), and with the vintage look (both, 800x480):
 
 ![post at 480x320](panels/omx-eq8-480x320-stock-rta-music-post.png)
 ![delta at 480x320](panels/omx-eq8-480x320-stock-rta-music-delta.png)
-![both, vintage look, V5](panels/omx-eq8-800x480-vintage-rta-music-both.png)
+![both, vintage look, 800x480](panels/omx-eq8-800x480-vintage-rta-music-both.png)
 
 **The frequency axis, proved with sines.** A sine is one peak at its frequency. With omx-eq8 flat, a sine at 100 Hz,
 1 kHz and 10 kHz (-12 dBFS) gives one peak each, at the point of the log axis where that frequency falls (the three
@@ -213,6 +217,58 @@ grouped chain shows the input only if it is first, the output only if it is last
 **Switching the mode.** The panel takes the mode and the delta (`set_rta_mode` of the panel screen) and restarts the
 reader with the taps the new mode shows. No control on the Zynthian chooses it yet: the panel shows **post**. The
 pictures here choose each mode the way `tools/panel_screens.py` does (`RTA=pre|post|both`, `RTA_DELTA=1`).
+
+## The V5 layout: every controller on the right
+
+Zynthian has two layouts for the four controllers. The pictures above (and every 480x320 one) put two on the left and
+two on the right of the list or the panel: **knobs at corners**. A V5 shows its own layout out of the box: **knobs at
+right side**, the four stacked top to bottom on the right, each a quarter of the screen wide (200 px at 800x480), and
+the list or the panel filling the rest on the left.
+
+The setting is `ZYNTHIAN_UI_GRAPHIC_LAYOUT`, in the web configurator under Interface > UI Options, **Controller
+widgets layout** (an advanced setting):
+
+| Choice | Value | Layout |
+|---|---|---|
+| Auto | empty | knobs at right side when `ZYNTHIAN_WIRING_LAYOUT` begins with `Z2`, `V5` or `TOUCH_ONLY`, knobs at corners otherwise |
+| Knobs at corners (V1-V4) | `V4` | two controllers left, two right, the list or the panel between them |
+| Knobs at right side (Z2, V5, MINI) | `Z2` | all four on the right |
+
+`zyngui/zynthian_gui_config.py` reads it; zynthian-sys's `config/zynthian_envars_V5.sh` (and `_V5_pi5.sh`) set
+`ZYNTHIAN_WIRING_LAYOUT="V5"` and leave the layout empty, so a V5 is on Auto and shows the knobs on the right. The
+controllers are always on the right side in this layout; there is no left variant. (Touch Navigation, on the same
+page, puts the touch-only units' on-screen keypad at the left or the right; it does not move the controllers.) On the
+encoders the four knobs move the page's four controls top to bottom.
+
+The pictures marked `z2` were taken with `ZYNTHIAN_WIRING_LAYOUT=V5` and no layout set, as a V5 runs, the values set
+and read back as above. The page list and a controller page:
+
+| | |
+|---|---|
+| ![omx-strip, knobs at right side: the page list](panels/omx-strip-800x480-z2-stock-home.png) | ![omx-strip, knobs at right side: Gate](panels/omx-strip-800x480-z2-stock-03-gate.png) |
+
+The panel has about 600 px of width instead of about 430, and a panel whose height allows it lays more controls in a
+row: omx-comp's section takes eight knobs a row where the corners layout takes six, omx-geq's bars eight where it takes
+seven. A panel that is tall for its width (omx-multiband's five bands, omx-delay's Taps) is drawn at the same size as
+in the corners layout and leaves the rest of the width dark (see What these pictures still show wrong).
+
+| | |
+|---|---|
+| ![omx-comp, knobs at right side: Easy, a transfer curve and four meters](panels/omx-comp-800x480-z2-stock-set-00-easy.png) | ![omx-geq, knobs at right side: Geq, a bar group](panels/omx-geq-800x480-z2-stock-set-02-geq.png) |
+| ![omx-eq8, knobs at right side: an EQ response](panels/omx-eq8-800x480-z2-stock-set-02-bands-band-1-band-2.png) | ![omx-reverb, knobs at right side: a decay](panels/omx-reverb-800x480-z2-stock-set-01-reverb.png) |
+| ![omx-delay, knobs at right side: Taps](panels/omx-delay-800x480-z2-stock-set-03-taps.png) | ![omx-multiband, knobs at right side: Easy](panels/omx-multiband-800x480-z2-stock-set-00-easy.png) |
+
+The RTA, music through omx-eq8 set as in Curves, both and delta:
+
+| | |
+|---|---|
+| ![both, knobs at right side](panels/omx-eq8-800x480-z2-stock-rta-music-both.png) | ![delta, knobs at right side](panels/omx-eq8-800x480-z2-stock-rta-music-delta.png) |
+
+With the vintage look:
+
+| | |
+|---|---|
+| ![omx-strip, vintage look, knobs at right side: EQ: EQ 1](panels/omx-strip-800x480-z2-vintage-06-eq-eq-1.png) | ![omx-comp, vintage look, knobs at right side: Comp](panels/omx-comp-800x480-z2-vintage-set-02-comp.png) |
 
 ## What was fixed for these pictures
 
@@ -255,3 +311,12 @@ Taken first on 2026-11-28 with six faults, each fixed where it was caused and th
   a caller of `set_rta_mode`, as the screenshot tool does.
 - **omx-comp's compIn and compOut meters stay empty** with pink noise playing into it, while compKey and compGr
   move (the omx-comp pictures above). Not chased here.
+- **With the knobs at the right side a tall panel does not use the width.** omx-panel's renderer lays a panel's
+  sections in one column and scales the whole to fit the surface, never above its natural size; a panel whose height
+  binds (omx-multiband: 260 of 600 px wide; omx-delay's Taps pages: 280) is drawn as in the corners layout, the rest
+  of the width dark. Nothing is clipped or overlapped. Using the width would take a second column of sections in
+  omx-panel's layout (`lay_out`, renderer/src/view.c there).
+- **`Compresso r`.** In the stock look a controller on the right side is about 200x110 px, and its value is drawn
+  inside the arc; a ten-letter choice (omx-comp's Kind `Compressor`) does not fit there and Tk breaks it inside the
+  word. This is Zynthian's own controller (`calculate_value_font_size`,
+  zyngui/zynthian_gui_controller.py), the same for any engine on a V5; the vintage look draws it whole.
