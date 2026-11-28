@@ -620,7 +620,7 @@ def panel_words(item, root=None):
     """{code: word} of a words item of omx-panel's domain `panel` (PANEL_DISPLAY_KINDS, PANEL_DISPLAY_SOURCES), each
     word's `x-code` as the domain document of the contract directory declares it (OMX_CONTRACT_PATH's first, else the
     installed one). {} when the document cannot be read, said once."""
-    root = root or (os.environ.get("OMX_CONTRACT_PATH") or CONTRACT_PATH).split(":")[0]
+    root = root or next(iter(zynthian_contract_dir.contract_dirs()), "")
     if (root, item) not in _panel_words:
         try:
             with open(os.path.join(root, *PANEL_DOMAIN)) as f:
