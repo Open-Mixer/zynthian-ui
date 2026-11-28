@@ -117,7 +117,10 @@ SCANNED = (".py", ".sh", ".yml", ".yaml", ".md", ".txt", ".json")
 
 
 def tracked():
-    out = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], capture_output=True, text=True, check=True).stdout
+    # safe.directory: a checkout owned by another user (the CI's container runs as root over the runner's workspace) is
+    # refused by git as dubious ownership, and the scan read nothing
+    out = subprocess.run(["git", "-c", "safe.directory=" + ROOT, "-C", ROOT, "ls-files", "-z"], capture_output=True,
+                         text=True, check=True).stdout
     return [p for p in out.split("\0") if p]
 
 
