@@ -177,7 +177,7 @@ class TkPanel:
         cw, ch = inner.w / per_row, inner.h / rows
         for n, i in enumerate(rest):
             r, k = divmod(n, per_row)
-            self.build_control(i, Box(inner.x + k * cw, inner.y + r * ch, cw, ch))
+            self.build_control(i, Box(inner.x + k * cw, inner.y + r * ch, cw, ch - 4))  # a row apart from the next
 
     def build_matrix(self, matrix, indices, box):
         """A section laid out as its matrix: a column per head, a row per row, each cell the control the layout names
@@ -217,20 +217,20 @@ class TkPanel:
         z = self.zctrls.get(self.symbols[i])
         label = self.controls[i].get("label") or self.symbols[i]
         cell = {"box": box}
+        label_px = self.fit(box.w - 2, len(label)) if labelled else 0
         if labelled:
-            cell["label"] = self.text(box.x + box.w / 2, box.y + 1, label, cfg.color_tx_off, anchor="n",
-                                      size=self.fit(box.w - 2, len(label)))
+            cell["label"] = self.text(box.x + box.w / 2, box.y + 1, label, cfg.color_tx_off, anchor="n", size=label_px)
         self.cells[i] = cell
         if z is None:  # a control no controller answers: its label alone
             cell["kind"] = None
             return
         kind = {"switch": "switch", "selector": "selector", "fader": "knob"}[gestures.widget_of(z)]
         cell["kind"] = kind
-        th = max(10, int(cfg.font_size * 0.8))
-        top = th + 2 if labelled else 1
-        size = int(max(8, min(box.w - 4, box.h - top - th - 2)))
+        value_px = self.fit(box.w - 2, 7)
+        top = label_px + 3 if labelled else 1  # the label above, the value below: the control between, never over them
+        size = int(max(8, min(box.w - 4, box.h - top - value_px - 3)))
         cx, cy = box.x + box.w / 2, box.y + top + size / 2
-        cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s", size=self.fit(box.w - 2, 7))
+        cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s", size=value_px)
         if kind == "knob":
             r = size / 2
             cell["centre"] = (cx, cy, r)
