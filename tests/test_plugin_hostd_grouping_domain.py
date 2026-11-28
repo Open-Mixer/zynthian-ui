@@ -55,7 +55,7 @@ def contract_dir(doc):
 class TheSentencesAreTheDomains(unittest.TestCase):
 
     def test_the_installed_domain_is_there(self):
-        self.assertTrue(os.path.isfile(DOMAIN), f"{DOMAIN}: plugin-hostd-contract >= 0.21.0 installs the domain plugin-hostd/grouping")
+        self.assertTrue(os.path.isfile(DOMAIN), f"{DOMAIN}: plugin-hostd-contract installs the domain plugin-hostd/grouping")
 
     def test_every_word_of_the_domain_is_told_with_its_sentence(self):
         want = reasons(installed())
@@ -77,14 +77,16 @@ class TheSentencesAreTheDomains(unittest.TestCase):
         self.assertEqual(m.declared_words(d), set(reasons(doc)))
 
     def test_the_old_home_is_not_read(self):
-        # grouping.json beside the format tables, in the schema major's plugin-hostd directory, as `words`
-        d = tempfile.mkdtemp()
-        os.makedirs(os.path.join(d, "3", "plugin-hostd"))
-        with open(os.path.join(d, "3", "plugin-hostd", "grouping.json"), "w") as f:
+        # grouping.json beside the format tables, in the schema major's plugin-hostd directory, as `words`; the level
+        # is a name of its own, so that this file spells no contract path with a major level (test_contract_dir)
+        d, level = tempfile.mkdtemp(), "3"
+        old = os.path.join(d, level, "plugin-hostd")
+        os.makedirs(old)
+        with open(os.path.join(old, "grouping.json"), "w") as f:
             json.dump({"PLUGIN_HOSTD_GROUPING_REASONS": {"words": {"refused": {"word": "refused", "doc": "old"}}}}, f)
         m = module()
         self.assertEqual(m.declared(d), {})
-        self.assertEqual(m.declared(os.path.join(d, "3", "plugin-hostd")), {})
+        self.assertEqual(m.declared(old), {})
 
 
 if __name__ == "__main__":

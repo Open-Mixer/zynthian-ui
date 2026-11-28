@@ -18,10 +18,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# THE CHANNEL LEVELS (owner 2026-11-28: run in parallel with the release, testing the devel and staging packages; an
+# error found there is contributed to the package). A pull request reads the devel wave the repository variables name
+# (OMX_DEVEL_CHANNEL, devel/<wave>, and its base waves OMX_DEVEL_BASE), above staging, above the real channel, through the
+# shared add-openmixer action the Open-Mixer repositories use, with the same variable names. A push (the release line a
+# Zynthian updates from) reads the real channel alone: the production arm, what a device installs.
 jobs:
   tests:
     name: python3 -m pytest tests/ (debian:trixie arm64)
     runs-on: ubuntu-24.04-arm
+    env:
+      OMX_LEVELS: ${{ github.event_name == 'pull_request' && 'devel' || 'production' }}
+      OMX_DEVEL_CHANNEL: ${{ github.event_name == 'pull_request' && vars.OMX_DEVEL_CHANNEL || '' }}
+      OMX_DEVEL_BASE: ${{ github.event_name == 'pull_request' && vars.OMX_DEVEL_BASE || '' }}
     # the suite takes ~2 min here (100 s serial on trixie amd64); a run past this is a hang, never a slow pass
     timeout-minutes: 20
     container:
@@ -45,15 +54,28 @@ jobs:
           echo 'cython<3.1' > /tmp/pip-constraints.txt
           PIP_CONSTRAINT=/tmp/pip-constraints.txt pip install -q --break-system-packages -r requirements-dev.txt
 
-      - name: Add the OpenMixer channel
+      - name: Add the OpenMixer channel, and on a pull request staging and the devel wave above it
         uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
+        with:
+          staging: ${{ env.OMX_LEVELS == 'devel' }}
+          devel-channel: ${{ env.OMX_DEVEL_CHANNEL }}
+          devel-base: ${{ env.OMX_DEVEL_BASE }}
 
       - name: Install plugin-hostd from the channel
+        shell: bash
         run: |
           # plugin-hostd depends on its contract at its own version: both at the newest version this cell serves
           # TOGETHER (tools/served_pair.py reads the channel's deb/cells.tsv), so a release that has reached another
           # architecture first is not this cell's version, and the gap never reads as this repository's red
-          v=$(python3 tools/served_pair.py plugin-hostd plugin-hostd-contract)
+          # the trees apt reads here, each level's cells.tsv: the real channel, then on a pull request staging, the wave
+          # and its bases (a wave that never published answers 404 and is skipped)
+          ch=https://www.openmixer.org; levels=(--channel "$ch")
+          if [ "$OMX_LEVELS" = devel ]; then
+            levels+=(--channel "$ch/staging")
+            for w in $OMX_DEVEL_CHANNEL $OMX_DEVEL_BASE; do levels+=(--channel "$ch/devel/${w#devel/}"); done
+          fi
+          echo "channel levels ($OMX_LEVELS): ${levels[*]}"
+          v=$(python3 tools/served_pair.py "${levels[@]}" plugin-hostd plugin-hostd-contract)
           pins=
           for p in plugin-hostd plugin-hostd-contract; do
             full=$(apt-cache madison "$p" | awk -F'|' -v v="$v" '{gsub(/ /, "", $2)} $2 ~ "^"v"([-~+]|$)" {print $2; exit}')
@@ -68,70 +90,80 @@ jobs:
           # shellcheck disable=SC2086 # one word per pin
           apt-get install -y -qq --no-install-recommends $pins omx-contract-data plugin-hostd-protocol-contract omx-dsp-contract \
             plugin-hostd-protocol-l10n-ca python3-plugin-hostd-protocol python3-omx-contract
-          # the contract the series is built and tested against: every declared package at or above its floor
-          python3 -m tools.contract_versions
-          dpkg-query -W plugin-hostd omx-contract-data plugin-hostd-protocol-contract omx-dsp-contract python3-plugin-hostd-protocol \
-            python3-omx-contract
-          # the owners' sentences are read from the vocabularies omx-contract-data's contract directory holds, in the
-          # layout it has from 3.14.0 on (#6), and the catalogs of plugin-hostd-protocol-contract: a floor only (%7's
-          # ruling: no ceiling on our own packages)
-          v=$(dpkg-query -W -f '${Version}' omx-contract-data)
-          dpkg --compare-versions "$v" ge 3.14.0 \
-            || { echo "::error::omx-contract-data $v is not >= 3.14.0"; exit 1; }
+          # the contract the series is built and tested against: every declared package installed and laying down the
+          # domains the code reads (contract-packages); no floor is typed, the published package is the contract, and
+          # the versions found are printed as what this run tested against
+          python3 -m tools.contract_packages
 
-      - name: Fetch plugin-db's Python reader and its golden answers
+      - name: Install plugin-db's Python reader from the channel, and fetch its golden answers
+        shell: bash
         run: |
-          # plugin_db, the reader the menus ask about a plugin (#4), and the golden answers the tests ask it with:
-          # python3-plugin-db from plugin-db 0.3.2 on; until that release from a named commit of its main, and the
-          # log says so. The golden answers always come from the checkout. The sorting pass (chain 2026-11-22): its
-          # pass head, lane/sort-plugin-db-pass, until plugin-db 0.5.0 is on the channel
-          SHA=8ee7a401704e29351bcd4dfbe830446715b9df48
+          # plugin_db, the reader the menus ask about a plugin (#4): python3-plugin-db as the channel levels serve it,
+          # the package a Pi installs (0.5.3 on devel-wave-2026-11-27-n3); the golden answers the tests ask it with are
+          # in plugin-db's source only, at the same version: its release tag, else the head of the branch the devel and
+          # staging packages are built from (testing, devel) whose debian/changelog is that version, as a devel wave
+          # serves versions no tag names yet. A level that serves no python3-plugin-db reads the reader from that ref.
           apt-get install -y -qq --no-install-recommends git ca-certificates
+          if apt-cache show python3-plugin-db >/dev/null 2>&1; then
+            apt-get install -y -qq --no-install-recommends python3-plugin-db
+            v=$(dpkg-query -W -f '${Version}' python3-plugin-db)
+          else
+            apt-get install -y -qq --no-install-recommends plugin-db-contract
+            v=$(dpkg-query -W -f '${Version}' plugin-db-contract)
+          fi
+          v=${v%%[-~+]*}
           git clone -q https://github.com/Open-Mixer/plugin-db /tmp/plugin-db
-          git -C /tmp/plugin-db checkout -q "$SHA"
+          ref=
+          for r in "v$v" origin/testing origin/devel; do
+            git -C /tmp/plugin-db rev-parse -q --verify "$r^{commit}" >/dev/null || continue
+            if [ "$r" = "v$v" ] || git -C /tmp/plugin-db show "$r:debian/changelog" | head -1 | grep -qF "($v)"; then ref=$r; break; fi
+          done
+          [ -n "$ref" ] || { echo "::error::plugin-db $v is served, and no tag or build branch of its source is $v"; exit 1; }
+          git -C /tmp/plugin-db checkout -q "$ref"
           test -f /tmp/plugin-db/tests/golden/qualified.json
           echo "ZYNTHIAN_PLUGIN_DB_GOLDEN=/tmp/plugin-db/tests/golden" >> "$GITHUB_ENV"
+          echo "GOLDEN ANSWERS FROM $ref ($(git -C /tmp/plugin-db rev-parse --short HEAD), plugin-db $v)"
           if python3 -c 'import plugin_db' 2>/dev/null; then
             echo "READER FROM INSTALLED PACKAGE"
           else
             test -f /tmp/plugin-db/python/plugin_db/__init__.py
             echo "PYTHONPATH=/tmp/plugin-db/python${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
-            echo "READER FROM BRANCH $SHA"
+            echo "READER FROM $ref"
           fi
 
-      - name: Fetch omx-panel's gesture declaration and build its renderer
+      - name: Install omx-panel, its gesture declaration and its renderer from the channel
         run: |
-          apt-get install -y -qq --no-install-recommends git ca-certificates build-essential pkgconf libcjson-dev \
-            libomx-contract-dev libomxdsp-dev binutils
-          # omx-panel v0.15.1: its renderer holds omx-dsp-devel to a floor (0.32.2) only, and builds against omx-dsp 0.33; it carries the group model
-          # (omx-panel#63) the cut tests/fixtures/plugin_hostd records (#71)
-          SHA=3cace582d1da169fe3f6597e6574c3bc23a3cba2
-          git clone -q https://github.com/Open-Mixer/omx-panel /tmp/omx-panel
-          git -C /tmp/omx-panel checkout -q "$SHA"
-          test -f /tmp/omx-panel/schema/gestures.json
-          echo "ZYNTHIAN_OMX_GESTURES=/tmp/omx-panel/schema/gestures.json" >> "$GITHUB_ENV"
-          echo "GESTURES FROM BRANCH $SHA"
-          make -C /tmp/omx-panel/renderer build/libomx-panel-render.so.0
-          # the real command (dist/bin/omx-panel.mjs): the two tests that run it compare the recorded cut with it and
-          # drive the engine through it, and skip without OMX_PANEL_REAL, so the recordings could drift unseen
-          apt-get install -y -qq --no-install-recommends nodejs npm
-          (cd /tmp/omx-panel && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
-          test -f /tmp/omx-panel/dist/bin/omx-panel.mjs
-          echo "OMX_PANEL_REAL=node /tmp/omx-panel/dist/bin/omx-panel.mjs" >> "$GITHUB_ENV"
-          echo "ZYNTHIAN_OMX_PANEL_RENDER=/tmp/omx-panel/renderer/build/libomx-panel-render.so.0" >> "$GITHUB_ENV"
-          echo "ZYNTHIAN_OMX_PANEL_TOOLS=/tmp/omx-panel/tools" >> "$GITHUB_ENV"
+          # omx-panel as the channel levels serve it, the packages a Pi installs: the gesture declaration and the
+          # schema (omx-panel), the renderer (libomx-panel-render1) and the real command with its tools (omx-panel).
+          # Never a tag or a commit of its source: a devel wave serves versions no tag names yet (0.17.3 on
+          # devel-wave-2026-11-27-n3, tagged at staging), so a checkout of v<served version> found nothing there
+          apt-get install -y -qq --no-install-recommends omx-panel omx-panel-contract libomx-panel-render1 nodejs
+          dpkg-query -W omx-panel omx-panel-contract libomx-panel-render1
+          share=/usr/share/omx-panel
+          test -f "$share/schema/gestures.json"
+          echo "ZYNTHIAN_OMX_GESTURES=$share/schema/gestures.json" >> "$GITHUB_ENV"
+          # the renderer's soname is the package's own (.so.1 from omx-panel 0.17): read from what it installs
+          so=$(dpkg -L libomx-panel-render1 | grep -E '/libomx-panel-render\.so\.[0-9]+$' | head -1)
+          test -f "$so"
+          echo "renderer $so"
+          # the real command: the two tests that run it compare the recorded cut with it and drive the engine
+          # through it, and skip without OMX_PANEL_REAL, so the recordings could drift unseen
+          test -f "$share/bin/omx-panel.mjs"
+          echo "OMX_PANEL_REAL=node $share/bin/omx-panel.mjs" >> "$GITHUB_ENV"
+          echo "ZYNTHIAN_OMX_PANEL_RENDER=$so" >> "$GITHUB_ENV"
+          echo "ZYNTHIAN_OMX_PANEL_TOOLS=$share/tools" >> "$GITHUB_ENV"
 
       - name: Assemble the contract root the literal gate reads (#4)
         run: |
           # the owners' contract packages, beside omx-contract-data and plugin-hostd-protocol-contract installed above;
-          # omx-panel's schema is the commit fetched above. tools/restated_declarations.py names what a root lacks.
+          # omx-panel's schema is the one its package installs. tools/restated_declarations.py names what a root lacks.
           apt-get install -y -qq --no-install-recommends omx-clap-contract omx-dsp-contract omx-plugins-contract \
             plugin-db-contract $HOSTD_PINS
           dpkg-query -W omx-clap-contract omx-dsp-contract omx-plugins-contract plugin-db-contract plugin-hostd-contract
           mkdir -p /tmp/contract-root/omx-panel
           ln -s /usr/share/omx-contract /tmp/contract-root/omx-contract
           ln -s /usr/share/plugin-hostd-protocol /tmp/contract-root/plugin-hostd-protocol
-          ln -s /tmp/omx-panel/schema /tmp/contract-root/omx-panel/schema
+          ln -s /usr/share/omx-panel/schema /tmp/contract-root/omx-panel/schema
           echo "RESTATED_CONTRACT_ROOT=/tmp/contract-root" >> "$GITHUB_ENV"
 
 
