@@ -72,6 +72,7 @@ class zynthian_gui_control(zynthian_gui_selector):
         for i in range(4):
             pos = self.layout['ctrl_pos'][i]
             zgui_ctrl = zynthian_gui_controller(i, self.main_frame)
+            zgui_ctrl.control_screen = self
             zgui_ctrl.grid(row=pos[0], column=pos[1], pady=(0, 1), sticky='news')
             self.zgui_controllers.append(zgui_ctrl)
 
@@ -682,7 +683,24 @@ class zynthian_gui_control(zynthian_gui_selector):
                     zgui_ctrl.zctrl.is_dirty = False
         if self.mode == 'control':
             for k, widget in self.widgets.items():
+                if widget.shown:
+                    self.refresh_widget_processor(widget)
                 widget.update()
+
+    def refresh_widget_processor(self, widget):
+        """Rebind a widget whose processor was replaced.
+
+        Reloading a processor (chain_manager.reload_processor) replaces the processor object, keeping its id.
+        A widget instance can still hold the old one (removed => no chain, engine stopped) when it's displayed
+        again without show_widget, and would keep polling a stopped engine. Cheap: one dict lookup.
+        """
+        proc = widget.processor
+        if proc is None or proc.chain is not None:
+            return
+        new_proc = self.chain_manager.processors.get(proc.id)
+        if new_proc is not None and new_proc is not proc:
+            logging.debug(f"Widget processor {proc.id} was replaced => rebinding")
+            widget.set_processor(new_proc)
 
     # --------------------------------------------------------------------------
     # CUIA => Pass CUIA to widget
@@ -718,6 +736,8 @@ class zynthian_gui_control(zynthian_gui_selector):
             if self.zyngui.tts:
                 if mlmode == MIDI_LEARNING_CHAIN:
                     self.zyngui.tts.announce("Chain MIDI learn enabled")
+                elif mlmode == MIDI_LEARNING_GLOBAL:
+                    self.zyngui.tts.announce("Global MIDI learn enabled")
                 else:
                     self.zyngui.tts.announce("Global MIDI learn enabled")
 
@@ -734,13 +754,16 @@ class zynthian_gui_control(zynthian_gui_selector):
         if self.mode != 'control':
             return
 
-        # Handle alsa mixer
-        default_midi_learning_mode = MIDI_LEARNING_CHAIN
+        if self.midi_learning == MIDI_LEARNING_CHAIN:
+            default_midi_learning_mode = MIDI_LEARNING_GLOBAL
+        else:
+            default_midi_learning_mode = MIDI_LEARNING_CHAIN
         try:
-            if self.zyngui.get_current_processor().eng_code == "MX":
+            # Handle global processors
+            if self.zyngui.get_current_processor().chain_id is None:
                 default_midi_learning_mode = MIDI_LEARNING_GLOBAL
         except:
-            pass
+            return self.midi_learning
 
         if i is not None:
             # Restart MIDI learn with a new controller
@@ -751,14 +774,7 @@ class zynthian_gui_control(zynthian_gui_selector):
                 self.midi_learn(i, default_midi_learning_mode)
                 return self.midi_learning
 
-        if self.midi_learning == MIDI_LEARNING_CHAIN:
-            self.midi_learning = MIDI_LEARNING_GLOBAL
-            if i is not None:
-                self.refresh_midi_bind(False)
-            else:
-                self.refresh_midi_bind(True)
-            self.set_select_path()
-        elif self.midi_learning == MIDI_LEARNING_GLOBAL:
+        if self.midi_learning == MIDI_LEARNING_GLOBAL:
             self.exit_midi_learn()
         else:
             if i is not None:
@@ -1110,16 +1126,26 @@ class zynthian_gui_control(zynthian_gui_selector):
         else:
             self.select_path.set(self.chain_manager.get_active_chain().get_title())
 
-    def get_help_fpath(self):
-        try:
-            proc = self.zyngui.get_current_processor()
-            # Help page declared by the processor's widget (e.g. zyngui:help in the LV2 data)
+    def get_processor_help_fpaths(self):
+        """ Help pages of the current processor: the one declared by its widget (e.g. zyngui:help in
+            the LV2 data) and the one named after it (e.g. common/sooperlooper.html)
+        """
+        fpaths = []
+        proc = self.zyngui.get_current_processor()
+        if proc:
             fpath = getattr(proc.engine, "custom_gui_help_fpath", None)
-            if fpath and os.path.isfile(fpath):
-                return fpath
-            return proc.name.lower() + ".html"
-        except:
-            return super().get_help_fpath()
+            if fpath:
+                fpaths.append(fpath)
+            fpaths.append(proc.name.lower().replace(" ", "_") + ".html")
+        return fpaths
+
+    def get_help_fpath(self, screen):
+        if self.param_editor_zctrl:
+            return ["parameter_editor.html"]
+        # Views sharing this screen (tempo, alsa_mixer, audio_player, audio2midi) have their own page
+        if screen != "control":
+            return [f"{screen}.html"] + self.get_processor_help_fpaths() + ["chain_control.html"]
+        return self.get_processor_help_fpaths() + ["chain_control.html", "selector.html"]
 
     # --------------------------------------------------------------------------
     # ZynVoice TTS
