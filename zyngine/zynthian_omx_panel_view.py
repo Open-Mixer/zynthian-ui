@@ -821,13 +821,16 @@ def rta_taps(client, sharing, instance, get_ports):
     """(post ports, pre ports, refusal) of `instance` (spec §3.3): the audio outputs of its jack client for POST, the
     audio inputs for PRE. `sharing` is the instances the client runs, in chain order ([instance] for a client of its
     own): only the LAST answers POST and only the FIRST answers PRE, so a member inside a grouped chain answers neither
-    and is refused by name, never given another signal's spectrum. `get_ports` is jack's (pattern, is_input)."""
+    and is refused by name, never given another signal's spectrum. `get_ports` is zynautoconnect's (pattern, is_input):
+    JACK-Client's, whose is_input is a filter flag, so is_input=False filters nothing; the direction is read from each
+    port (its is_input), never assumed from the request."""
     if not client:
         return [], [], "no jack client"
     first, last = (not sharing or sharing[0] == instance), (not sharing or sharing[-1] == instance)
 
     def audio(is_input):
-        return [p.name for p in get_ports(f"^{re.escape(client)}:", is_input=is_input) if getattr(p, "is_audio", True)]
+        return [p.name for p in get_ports(f"^{re.escape(client)}:", is_input=is_input)
+                if getattr(p, "is_audio", True) and bool(getattr(p, "is_input", is_input)) == is_input]
     post, pre = audio(False) if last else [], audio(True) if first else []
     return post, pre, None if (first or last) else "no spectrum inside a grouped chain"
 

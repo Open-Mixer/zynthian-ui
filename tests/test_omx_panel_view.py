@@ -451,6 +451,21 @@ class SpectrumLines(unittest.TestCase):
         self.assertEqual((post, pre), ([], []), "a middle member is never given another signal's spectrum")
         self.assertEqual(refusal, "no spectrum inside a grouped chain")
 
+    def jack_ports(self, pattern, is_input=None):
+        """The same graph answered as zynautoconnect.get_ports answers it: JACK-Client's get_ports, where is_input is a
+        FILTER flag (True: inputs only; False or None: no filter), so asking for is_input=False gives inputs AND
+        outputs. Each port says is_input and is_output, as a jack.Port does."""
+        graph = [("fx:in_1", True, True), ("fx:in_2", True, True), ("fx:out_1", False, True), ("fx:out_2", False, True),
+                 ("fx:midi_in", True, False), ("other:out_1", False, True)]
+        return [types.SimpleNamespace(name=n, is_audio=audio, is_input=inp, is_output=not inp) for n, inp, audio in graph
+                if n.startswith(pattern.lstrip("^").replace("\\", "")) and (not is_input or inp)]
+
+    def test_post_is_the_outputs_only_when_jack_filters_by_a_flag(self):
+        # 2026-11-28, on the real screen (Xvfb, jackd, plugin-hostd, omx-eq8): the reader was started with
+        # --post fx:in_1 --post fx:in_2 --post fx:out_1 --post fx:out_2 and ended with status 2 (usage), so no
+        # spectrum was ever drawn under a curve; the fake graph above filters is_input=False as "outputs" and hid it.
+        self.assertEqual(view.rta_taps("fx", [5], 5, self.jack_ports), (["fx:out_1", "fx:out_2"], ["fx:in_1", "fx:in_2"], None))
+
     def test_no_client_answers_nothing(self):
         self.assertEqual(view.rta_taps(None, [5], 5, self.ports)[:2], ([], []))
 
