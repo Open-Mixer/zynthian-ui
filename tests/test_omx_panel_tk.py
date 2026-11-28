@@ -204,7 +204,10 @@ class ValuesMoveItems(TkPanelCase):
         x0, y0, x1, y1 = c.items[cell["fill"]]["coords"]
         b = cell["box"]
         self.assertAlmostEqual(y0, b.y + b.h * 0.25)
-        self.assertAlmostEqual(y1, b.y + b.h)
+        self.assertAlmostEqual(y1, b.y + b.h * 0.5, msg="a gain of -12..+12 dB fills from its 0 dB, the middle")
+        view.set_value(0, 0.25, "-6 dB")
+        x0, y0, x1, y1 = c.items[cell["fill"]]["coords"]
+        self.assertAlmostEqual((y0, y1), (b.y + b.h * 0.5, b.y + b.h * 0.75), msg="a cut fills down from 0 dB")
 
     def test_the_curves_points_on_the_log_axis(self):
         view, c, zctrls, _ = self.panel("omx-eq8")

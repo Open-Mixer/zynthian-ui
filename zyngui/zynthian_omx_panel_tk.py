@@ -140,11 +140,14 @@ class TkPanel:
 
     @staticmethod
     def fit(width, chars):
-        """A font size (pt) at which <chars> characters fit <width> px: never above 0.7 of the UI's, never under 6."""
-        return int(max(6, min(zynthian_gui_config.font_size * 0.7, width / (max(1, chars) * 0.65))))
+        """A font height in px at which <chars> characters fit <width> px (a character about 0.6 of the height wide):
+        never above the UI's font size, never under 7 px."""
+        return int(max(7, min(zynthian_gui_config.font_size, width / (max(1, chars) * 0.6))))
 
     def text(self, x, y, text, colour, anchor="nw", size=None):
-        font = (zynthian_gui_config.font_family, size or max(7, int(zynthian_gui_config.font_size * 0.7)))
+        """<size>: the font's height in px (Tk's negative size: pixels, whatever the display's dpi)."""
+        px = size or max(8, int(zynthian_gui_config.font_size * 0.8))
+        font = (zynthian_gui_config.font_family, -int(px))
         return self.add(self.c.create_text(x, y, anchor=anchor, text=text, fill=colour, font=font))
 
     def build_section(self, section, indices, box):
@@ -152,7 +155,7 @@ class TkPanel:
         self.add(self.c.create_rectangle(*box.rect(), outline=cfg.color_panel_hl, width=1))
         th = max(10, int(cfg.font_size * 0.9))
         self.text(box.x + 4, box.y + 2, section.get("label") or section.get("key") or "", cfg.color_tx_off)
-        inner = Box(box.x + 4, box.y + th + 2, box.w - 8, box.h - th - 6)
+        inner = Box(box.x + 4, box.y + th + 6, box.w - 8, box.h - th - 10)
         bars = section.get("bars") or []
         keys = [str(k) for group in bars for k in group.get("controls") or []]
         rest = [i for i in indices if self.symbols[i] not in keys]
@@ -287,15 +290,24 @@ class TkPanel:
             return
         lh = max(9, int(cfg.font_size * 0.6))
         bw = box.w / len(members)
+        longest = max([len(t) for t in labels] + [1])
+        every = max(1, math.ceil(longest * 0.6 * (lh - 2) / bw))  # a label every n bars, so the labels do not overlap
         bars, columns = [], []
         for n, i in enumerate(members):
             b = Box(box.x + n * bw + 1, box.y, max(2, bw - 2), box.h - lh - 2)
             self.add(self.c.create_rectangle(*b.rect(), fill=cfg.color_off, width=0))
             fill = self.add(self.c.create_rectangle(b.x, b.y + b.h, b.x + b.w, b.y + b.h, fill=cfg.color_on, width=0))
-            if n < len(labels) and (len(members) <= 16 or n % 2 == 0):
-                self.text(b.x + b.w / 2, box.y + box.h, labels[n], cfg.color_tx_off, anchor="s", size=max(6, lh - 2))
-            self.cells[i] = {"kind": "bar", "box": b, "fill": fill}
+            if n < len(labels) and n % every == 0:
+                self.text(b.x + b.w / 2, box.y + box.h, labels[n], cfg.color_tx_off, anchor="s", size=lh - 2)
             z = self.zctrls.get(self.symbols[i])
+            # a bipolar travel (a gain about 0 dB) fills from its zero, as its zero line shows
+            zero = None
+            if z is not None and z.value_min < 0 < z.value_max and not z.ticks:
+                zero = gestures.Travel.of(z, self.table["thresholds"]).position(0) if self.table else \
+                    -z.value_min / (z.value_max - z.value_min)
+                self.add(self.c.create_line(b.x, b.y + b.h * (1 - zero), b.x + b.w, b.y + b.h * (1 - zero),
+                                            fill=cfg.color_tx_off))
+            self.cells[i] = {"kind": "bar", "box": b, "fill": fill, "zero": zero}
             if z is not None and self.table is not None:
                 bars.append((gestures.Travel.of(z, self.table["thresholds"]), lambda z=z: z.value, lambda v, z=z: z.set_value(v),
                              (b.x, b.y, b.w, b.h)))
@@ -542,7 +554,9 @@ class TkPanel:
                 self.c.itemconfig(item, fill=colour)
         elif kind == "bar":
             b = cell["box"]
-            self.c.coords(cell["fill"], b.x, b.y + b.h * (1 - f), b.x + b.w, b.y + b.h)
+            base = 0.0 if cell.get("zero") is None else cell["zero"]
+            lo, hi = min(base, f), max(base, f)
+            self.c.coords(cell["fill"], b.x, b.y + b.h * (1 - hi), b.x + b.w, b.y + b.h * (1 - lo))
 
     def set_choice(self, i, at, count, text):
         cell = self.cells.get(i)
