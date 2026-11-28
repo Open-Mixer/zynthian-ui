@@ -613,6 +613,12 @@ def knob_pointer():
 KNOB_POINTER = knob_pointer()
 
 
+def enclosure(look):
+    """The face the renderer draws a look with a style in (omx-panel 0.17, its #123: the look's style is worn whole):
+    the first #rrggbb of looks[style]'s --enclosure, as the renderer reads a style's token."""
+    return re.search(r"#[0-9a-fA-F]{6}", look["looks"][look["style"]]["--enclosure"]).group(0)
+
+
 @unittest.skipUnless(Image and renderer(), "omx-panel's renderer is not installed")
 class RealRenderer(unittest.TestCase):
     """The vintage controller through the real libomx-panel-render.so.1: the drawn controller's own one-knob
@@ -620,8 +626,9 @@ class RealRenderer(unittest.TestCase):
     controller; the colours are read where the renderer puts them. The knob is the look's drawing (omx-panel 0.15:
     look.json drawings.knob-vintage, its pointer stroked in {console:--knob-pointer}); %7's ruling (#77 item 1): the
     pointer is the console's vintage token --knob-pointer of tokens.css, read here from the console pin the look carries
-    (look.json console.tokens, held to tokens.css), never a literal. The panel's face is --surface, round the section
-    the knob sits in."""
+    (look.json console.tokens, held to tokens.css), never a literal. The panel's face is the look's style's --enclosure
+    (omx-panel 0.17, #123: the style is worn whole, the vintage panel is the MOD GUI's vintage face), round the section
+    the knob sits in; Zynthian's palette values the roles, which the style's face does not read."""
 
     W, H = 240, 200
 
@@ -663,7 +670,8 @@ class RealRenderer(unittest.TestCase):
         view = self.ctrl.view
         self.assertEqual(view.layout["controls"][0]["standard"], {"widget": "knob"})
         self.assertEqual(self.ctrl.value_plot, 0.5)  # the pointer stands at 12 o'clock
-        pointer, surface = rgb(KNOB_POINTER), rgb(VINTAGE_ROLES["--surface"])
+        with open(LOOK_BASE) as f:
+            pointer, surface = rgb(KNOB_POINTER), rgb(enclosure(json.load(f)))
         # the renderer's own pixels: opaque, in the look's colours
         raw = Image.frombuffer("RGBA", (self.W, self.H), view.draw(self.W, self.H)[0], "raw", "RGBA", 0, 1)
         self.assertIn(pointer, self.ray(raw), "the pointer is tokens.css's --knob-pointer")
@@ -683,7 +691,9 @@ class RealRenderer(unittest.TestCase):
         with open(LOOK_BASE) as f:
             base = json.load(f)
         base["console"]["tokens"]["--knob-pointer"] = "#123456"
-        colours = types.SimpleNamespace(**{**vars(self.config), "color_panel_bg": "#654321"})
+        face = enclosure(base)
+        base["looks"][base["style"]]["--enclosure"] = "#654321"
+        colours = types.SimpleNamespace(**vars(self.config))
         other = real_view.View(self.ctrl.view.layout, look=self.look.tokens(colours, base))
         self.addCleanup(other.close)
         other.set_title("", "")
@@ -693,7 +703,7 @@ class RealRenderer(unittest.TestCase):
         self.assertIn(rgb("#123456"), self.ray(raw))
         self.assertNotIn(rgb(KNOB_POINTER), self.ray(raw))
         self.assertIn(rgb("#654321") + (255,), self.beside(raw))
-        self.assertNotIn(rgb(VINTAGE_ROLES["--surface"]) + (255,), self.beside(raw))
+        self.assertNotIn(rgb(face) + (255,), self.beside(raw))
 
 # ---- The plugin panel over a look short of a role
 
