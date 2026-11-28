@@ -95,23 +95,40 @@ jobs:
           # the versions found are printed as what this run tested against
           python3 -m tools.contract_packages
 
-      - name: Fetch plugin-db's Python reader and its golden answers
+      - name: Install plugin-db's Python reader from the channel, and fetch its golden answers
+        shell: bash
         run: |
-          # plugin_db, the reader the menus ask about a plugin (#4), and the golden answers the tests ask it with:
-          # python3-plugin-db from plugin-db 0.3.2 on; until that release from a named commit of its main, and the
-          # log says so. The golden answers always come from the checkout.
-          SHA=4a9d62dce6b64d6fe141880c63905ab8255a9219
+          # plugin_db, the reader the menus ask about a plugin (#4): python3-plugin-db as the channel levels serve it,
+          # the package a Pi installs (0.5.3 on devel-wave-2026-11-27-n3); the golden answers the tests ask it with are
+          # in plugin-db's source only, at the same version: its release tag, else the head of the branch the devel and
+          # staging packages are built from (testing, devel) whose debian/changelog is that version, as a devel wave
+          # serves versions no tag names yet. A level that serves no python3-plugin-db reads the reader from that ref.
           apt-get install -y -qq --no-install-recommends git ca-certificates
+          if apt-cache show python3-plugin-db >/dev/null 2>&1; then
+            apt-get install -y -qq --no-install-recommends python3-plugin-db
+            v=$(dpkg-query -W -f '${Version}' python3-plugin-db)
+          else
+            apt-get install -y -qq --no-install-recommends plugin-db-contract
+            v=$(dpkg-query -W -f '${Version}' plugin-db-contract)
+          fi
+          v=${v%%[-~+]*}
           git clone -q https://github.com/Open-Mixer/plugin-db /tmp/plugin-db
-          git -C /tmp/plugin-db checkout -q "$SHA"
+          ref=
+          for r in "v$v" origin/testing origin/devel; do
+            git -C /tmp/plugin-db rev-parse -q --verify "$r^{commit}" >/dev/null || continue
+            if [ "$r" = "v$v" ] || git -C /tmp/plugin-db show "$r:debian/changelog" | head -1 | grep -qF "($v)"; then ref=$r; break; fi
+          done
+          [ -n "$ref" ] || { echo "::error::plugin-db $v is served, and no tag or build branch of its source is $v"; exit 1; }
+          git -C /tmp/plugin-db checkout -q "$ref"
           test -f /tmp/plugin-db/tests/golden/qualified.json
           echo "ZYNTHIAN_PLUGIN_DB_GOLDEN=/tmp/plugin-db/tests/golden" >> "$GITHUB_ENV"
+          echo "GOLDEN ANSWERS FROM $ref ($(git -C /tmp/plugin-db rev-parse --short HEAD), plugin-db $v)"
           if python3 -c 'import plugin_db' 2>/dev/null; then
             echo "READER FROM INSTALLED PACKAGE"
           else
             test -f /tmp/plugin-db/python/plugin_db/__init__.py
             echo "PYTHONPATH=/tmp/plugin-db/python${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
-            echo "READER FROM BRANCH $SHA"
+            echo "READER FROM $ref"
           fi
 
       - name: Install omx-panel, its gesture declaration and its renderer from the channel
