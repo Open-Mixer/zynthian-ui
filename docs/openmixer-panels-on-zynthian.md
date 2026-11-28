@@ -299,6 +299,11 @@ Taken first on 2026-11-28 with six faults, each fixed where it was caused and th
   `get_ports(..., is_input=False)`, but JACK-Client's `is_input` is a filter flag and `False` filters nothing: the
   reader was given the inputs and the outputs as four POST legs and ended at once (status 2). The panel reads each
   port's direction now (this fork, lane/rta-post-taps-are-outputs).
+- **omx-comp's compIn and compOut meters stayed empty** with pink noise playing into it, while compKey and compGr
+  moved. Both are stereo: a meter of two channels is two outputs, `compIn_0` and `compIn_1` (omx-clap-host's
+  `doc/reference.md`, Meters; omx-plugins' LV2 face names its ports the same), and the panel asked plugin-hostd for
+  `compIn`, an output no host publishes. The panel reads each channel's output now and draws the louder leg (a gain
+  reduction, the deepest) (this fork, lane/stereo-meter-channels, omx-plugins#253).
 - **omx-reverb's decay was an empty frame for any predelay above 0 ms.** omx-dsp answers the onset as two points at
   one time (a vertical step at the predelay), and the renderer refused any curve whose x did not rise strictly. A
   time response may stand at one time twice now (omx-panel lane/curve-vertical-step).
@@ -309,8 +314,6 @@ Taken first on 2026-11-28 with six faults, each fixed where it was caused and th
   `ratio`, `x-symbol` "ratio") is the word itself; the contract declares no `:1` form, so the title shows the word.
 - **The RTA mode cannot be chosen on the Zynthian.** The panel shows post; pre, both and delta are reached only by
   a caller of `set_rta_mode`, as the screenshot tool does.
-- **omx-comp's compIn and compOut meters stay empty** with pink noise playing into it, while compKey and compGr
-  move (the omx-comp pictures above). Not chased here.
 - **With the knobs at the right side a tall panel does not use the width.** omx-panel's renderer lays a panel's
   sections in one column and scales the whole to fit the surface, never above its natural size; a panel whose height
   binds (omx-multiband: 260 of 600 px wide; omx-delay's Taps pages: 280) is drawn as in the corners layout, the rest

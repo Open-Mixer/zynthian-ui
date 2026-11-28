@@ -278,6 +278,33 @@ class drawn_view(plugin_hostd_case):
         engine.meter("compGr")
         self.assertEqual(fake.monitors, [(engine.instance, "compGr")] * 2)
 
+    def test_a_stereo_meter_reads_its_channels_outputs(self):
+        # omx-plugins#253: a meter of two channels is two outputs, <symbol>_0 and <symbol>_1 (omx-clap-host's
+        # doc/reference.md, Meters; the LV2 face's ports are named the same), and its reading is the louder leg. Asked
+        # by its symbol alone, plugin-hostd has no such output and compIn and compOut stood empty.
+        fake, proc = self.drawn_plugin()
+        engine, fb = proc.engine, ph.daemon.client.feedback
+        fb.sock, fb.generation = object(), 7
+        self.addCleanup(setattr, fb, "sock", None)
+        self.assertIsNone(engine.meter("compIn"), "no reading came yet")
+        self.assertEqual(fake.monitors, [(engine.instance, "compIn_0"), (engine.instance, "compIn_1")])
+        fb.values[(engine.instance, "compIn_1")] = -9.0
+        self.assertEqual(engine.meter("compIn"), -9.0, "one leg read: that leg")
+        fb.values[(engine.instance, "compIn_0")] = -2.5
+        self.assertEqual(engine.meter("compIn"), -2.5, "the louder leg")
+        fb.values[(engine.instance, "compIn")] = 0.0  # what no host publishes for a stereo meter is never read
+        self.assertEqual(engine.meter("compIn"), -2.5)
+        self.assertEqual(len(fake.monitors), 2, "monitored once per connection")
+
+    def test_a_mono_meter_is_read_by_its_symbol(self):
+        fake, proc = self.drawn_plugin()
+        engine, fb = proc.engine, ph.daemon.client.feedback
+        fb.sock, fb.generation = object(), 7
+        self.addCleanup(setattr, fb, "sock", None)
+        fb.values[(engine.instance, "compKey")] = -20.0
+        self.assertEqual(engine.meter("compKey"), -20.0)
+        self.assertEqual(fake.monitors, [(engine.instance, "compKey")])
+
     def test_no_feedback_connection_asks_no_monitor(self):
         fake, proc = self.drawn_plugin()
         self.assertIsNone(proc.engine.meter("compGr"))
