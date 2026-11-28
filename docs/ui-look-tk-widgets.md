@@ -1,6 +1,6 @@
 # The vintage controller drawn with Tk (zynthian-ui#93)
 
-Status: stage 1 (the controller) is built, in `zyngui/zynthian_gui_controller_tk.py` (zynthian-ui#93); stages 2 and 3 are design. The owner's rulings of 2026-11-20 are in (section 6, "Decided"). Stage 1 differs from the plan below in one detail, the reduction of the supersampled face: it is the box (the mean of each block), not `LANCZOS`, which rings at a hard edge and overshoots a thin tick's colour by a tenth (measured: 8 to 11 levels on a 3 px tick; the box is exact). The tick is 3 px at 168 px. It replaces
+Status: stage 1 (the controller) is built, in `zyngui/zynthian_gui_controller_tk.py` (zynthian-ui#93); stages 2 and 3 are design. Since 2026-11-28 the controller's geometry is look tokens too (section 7): the owner asked for Zynthian's look to be configurable like a skin, one skin definition with everything generated from it. The owner's rulings of 2026-11-20 are in (section 6, "Decided"). Stage 1 differs from the plan below in one detail, the reduction of the supersampled face: it is the box (the mean of each block), not `LANCZOS`, which rings at a hard edge and overshoots a thin tick's colour by a tenth (measured: 8 to 11 levels on a 3 px tick; the box is exact). The tick is 3 px at 168 px. It replaces
 `docs/ui-look-drawn-widgets.md` (zynthian-ui#53, #74, #79) when its last stage lands. The rulings widen #93 from
 the controller to the plugin panel: both are drawn in Tk, and the ctypes door to `libomx-panel-render.so.0` goes once
 both are.
@@ -401,3 +401,32 @@ Risks:
   Its contrast (`color_ctrl_tx` on `KNOB_FACE`) is checked in stage 1.
 - The proportions are a copy held to the console only by a picture: they can drift. The picture is named in the
   stage-1 test.
+
+## 7. The geometry is look tokens (owner, 2026-11-28)
+
+The owner asked for Zynthian's look to be configurable like a skin: one skin definition, everything generated from
+it. The colours were already look tokens; the proportions of section 2 (the tick ring, the rim, the knurl, the cap and
+its focus, the pointer, the pickup marker's 2 px and 12 degrees, the switch's pill, the selector's strip, the display's
+glass, the frame's 2 px) were constants of `zyngui/zynthian_gui_controller_tk.py`. They are look tokens now, each a
+`ZYNTHIAN_UI_*` variable the preset sets:
+
+- **The words are omx-panel's.** omx-panel `schema/tk-skin.json` declares every token the `tk` library reads, with its
+  type, unit and range, and marks the ones only this drawing reads (`readBy: tk-drawing`: the seven colours above and
+  42 geometry tokens, `ZYNTHIAN_UI_KNOB_*`, `ZYNTHIAN_UI_SWITCH_*`, `ZYNTHIAN_UI_SELECTOR_*`, `ZYNTHIAN_UI_DISPLAY_*`,
+  `ZYNTHIAN_UI_FRAME_WIDTH`). The values are omx-panel's skins (`skins/<skin id>/tk.json`); the preset is generated
+  from the skin (`omx-panel skin --library tk <skin id>`) and committed in zynthian-sys
+  (`config/ui-looks/<skin id>.sh`). omx-panel's looks spec, section 11, is the ruling.
+- **The same rule as the colours.** `zynthian_gui_config` reads each geometry token by its name and its type (a count
+  or a pixel width is a whole number, the rest a number). Unset, empty or not a number of its type, it is `None`: no
+  default is filled in, and under `vintage` the preset is refused by naming each such token, and the stock widget is
+  drawn. Stock reads none.
+- **No constant stands in.** The drawing module keeps no proportion of its own: the supersampling factor (how the face
+  is anti-aliased) and the legibility floors (a pill or a strip never under 8 px, a line never under 1 or 2 px) are all
+  it keeps. The face's cache key is its size, its colours and its geometry, so a new skin builds new faces.
+- **Vintage is unchanged to the pixel.** The vintage skin carries the constants' values (the shade's drop is 1/48 of the
+  diameter, written to the last digit), and the control screens under the generated preset are pixel-identical to the
+  ones drawn with the constants (the screenshot harness, real Tk under Xvfb).
+- **Held by:** `tests/test_tk_controller.py` (every geometry token read by its name, refused by its name, no default;
+  the drawing moves with a token: a travel of 300 degrees, seven ticks, a pointer that ends elsewhere), and a check that
+  the tokens this tree reads are the ones omx-panel declares, against the declaration as omx-panel ships it
+  (`tests/fixtures/omx_panel/tk-skin.json`, its copy at the commit the fixture names).
