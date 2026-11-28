@@ -18,7 +18,7 @@
 # The renderer is libomx-panel-render.so.1 by its default name (zynthian_omx_panel_view.LIBRARY);
 # ZYNTHIAN_OMX_PANEL_RENDER names another build of it.
 #
-# LOOK=vintage sources zynthian-sys's config/ui-looks/openmixer-vintage.sh (VINTAGE names the file). The daemon must run
+# LOOK=vintage sources zynthian-sys's config/ui-looks/vintage.sh (VINTAGE names the file). The daemon must run
 # the plugin (on a desk with no qualification records: `require_pins 0` in its -c file), or the page cut misses the
 # plugin's own remote-controls pages and every value is its default. Pass `-o timeout=0`: a plugin's pages take more
 # than the suite's per-test minute.

@@ -65,7 +65,7 @@ On the V5's 800x480 screen the list fills the left and the four controls stand o
 ![omx-strip on a V5: the page list](panels/omx-strip-800x480-stock-home.png)
 ![omx-strip on a V5: EQ: EQ 1](panels/omx-strip-800x480-stock-06-eq-eq-1.png)
 
-With the OpenMixer vintage look (`zynthian-sys config/ui-looks/openmixer-vintage.sh`) the controllers are drawn by
+With the OpenMixer vintage look (`zynthian-sys config/ui-looks/vintage.sh`) the controllers are drawn by
 omx-panel's renderer:
 
 ![omx-strip, vintage look: Gate](panels/omx-strip-480x320-vintage-03-gate.png)

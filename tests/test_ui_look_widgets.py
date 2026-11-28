@@ -44,7 +44,7 @@ STOCK = {"ZYNTHIAN_UI_COLOR_BG": "#000000", "ZYNTHIAN_UI_COLOR_TX": "#ffffff", "
          "ZYNTHIAN_UI_COLOR_PANEL_HL": "#2a323d", "ZYNTHIAN_UI_COLOR_INFO": "#8080ff", "ZYNTHIAN_UI_COLOR_MIDI": "#19b1f7",
          "ZYNTHIAN_UI_COLOR_ALT": "#ff00ff", "ZYNTHIAN_UI_COLOR_ALT2": "#ff9000", "ZYNTHIAN_UI_COLOR_ERROR": "#ff0000",
          "ZYNTHIAN_UI_COLOR_WARN": "#ff9000"}
-# the knob's metal as the vintage preset carries it (zynthian-sys config/ui-looks/openmixer-vintage.sh)
+# the knob's metal as the vintage preset carries it (zynthian-sys config/ui-looks/vintage.sh)
 KNOB = {"ZYNTHIAN_UI_COLOR_KNOB_FACE": "#7d848b", "ZYNTHIAN_UI_COLOR_KNOB_EDGE": "#a9b0b7",
         "ZYNTHIAN_UI_COLOR_KNOB_CAP_HI": "#b9c0c6", "ZYNTHIAN_UI_COLOR_KNOB_KNURL": "#5d646b",
         "ZYNTHIAN_UI_COLOR_KNOB_POINTER": "#f4efe2", "ZYNTHIAN_UI_COLOR_SWITCH_TRACK": "#3b4046",
