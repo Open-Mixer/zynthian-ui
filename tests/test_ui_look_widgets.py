@@ -55,6 +55,14 @@ VINTAGE = {"ZYNTHIAN_UI_COLOR_BG": "#0b0e11", "ZYNTHIAN_UI_COLOR_TX": "#eaf0f4",
            "ZYNTHIAN_UI_COLOR_PANEL_HL": "#242b33", "ZYNTHIAN_UI_COLOR_INFO": "#8a97a3", "ZYNTHIAN_UI_COLOR_MIDI": "#34d17b",
            "ZYNTHIAN_UI_COLOR_ALT": "#34d17b", "ZYNTHIAN_UI_COLOR_ALT2": "#f2b632", "ZYNTHIAN_UI_COLOR_ERROR": "#ff5a4d",
            "ZYNTHIAN_UI_COLOR_WARN": "#ffbf3d", "ZYNTHIAN_UI_LOOK": "vintage", **KNOB}
+# The Tk drawing's tokens as omx-panel declares them (schema/tk-skin.json) and its vintage skin values them
+# (skins/vintage/tk.json): both copied from omx-panel lane/skin-zynthian-look (598595b, ab11a0e) into tests/fixtures/omx_panel.
+TK_DECLARATION = json.load(open(os.path.join(HERE, "fixtures", "omx_panel", "tk-skin.json")))
+TK_DRAWING = [t for t in TK_DECLARATION["tokens"] if t["readBy"] == "tk-drawing"]
+_VINTAGE_SKIN = json.load(open(os.path.join(HERE, "fixtures", "omx_panel", "skins", "vintage", "tk.json")))["values"]
+# the geometry, as the generated preset writes it: every value a string, the number's own text
+GEOMETRY = {t["name"]: str(_VINTAGE_SKIN[t["name"]]) for t in TK_DRAWING if t["type"] in ("number", "integer")}
+VINTAGE.update(GEOMETRY)
 # The roles the preset's colours land on, and the console token each carries (docs/ui-look-drawn-widgets.md)
 VINTAGE_ROLES = {"--surface": "#15191e", "--surface-3": "#242b33", "--glass": "#0d1115", "--ink": "#eaf0f4",
                  "--ink-dim": "#8a97a3", "--legend": "#e9dfc6", "--accent": "#e8732c", "--state-engaged": "#f2b03a",
@@ -66,13 +74,14 @@ def config_under(environ):
     tree = ast.parse(open(CONFIG).read())
     names = lambda n: {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
     lines = [n for n in tree.body if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
-                                      and (n.targets[0].id.startswith("color_") or n.targets[0].id == "ui_look"))
+                                      and (n.targets[0].id.startswith(("color_", "tk_", "TK_")) or n.targets[0].id == "ui_look"))
+             or (isinstance(n, ast.FunctionDef) and n.name.startswith("_tk_"))
              or (isinstance(n, ast.If) and "ui_look" in names(n.test))]
     said = []
     log = types.SimpleNamespace(warning=lambda msg, *a: said.append(msg % a if a else msg), error=lambda *a: said.append(a))
     space = {"os": types.SimpleNamespace(environ=dict(environ)), "logging": log}
     exec(compile(ast.Module(body=lines, type_ignores=[]), CONFIG, "exec"), space)
-    values = {k: v for k, v in space.items() if k.startswith("color_") or k == "ui_look"}
+    values = {k: v for k, v in space.items() if k.startswith(("color_", "tk_", "TK_")) or k == "ui_look"}
     values["said"] = said
     return values
 
