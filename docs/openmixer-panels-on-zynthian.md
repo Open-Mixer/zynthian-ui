@@ -214,9 +214,14 @@ is logged once. The reader reads the plugin's own JACK client: a plugin that sha
 grouped chain shows the input only if it is first, the output only if it is last, and no spectrum in the middle
 ("no spectrum inside a grouped chain").
 
-**Switching the mode.** The panel takes the mode and the delta (`set_rta_mode` of the panel screen) and restarts the
-reader with the taps the new mode shows. No control on the Zynthian chooses it yet: the panel shows **post**. The
-pictures here choose each mode the way `tools/panel_screens.py` does (`RTA=pre|post|both`, `RTA_DELTA=1`).
+**Switching the mode.** The mode is chosen in the processor's options, the menu the panel's long press (`more`)
+and the control screen's menu open: under **Spectrum** it lists Post, Pre, Both and Delta, the shown one checked, the
+way Compare lists its slots. Choosing one restarts the reader with the taps the new mode shows on the panel's next
+refresh (the control screen keeps its panel under the options). The section is listed only for a processor whose panel shows a spectrum (a display that takes one, a reader
+that started); a panel with no spectrum lists none. The mode is the processor's: a snapshot keeps it beside the
+Compare slots (the engine's extended config, `rta`), and a processor that never chose one shows **post**. The
+screenshot tool chooses each mode the same way (`RTA=pre|post|both`, `RTA_DELTA=1`): it opens the options and picks
+the row.
 
 ## The V5 layout: every controller on the right
 
@@ -307,8 +312,6 @@ Taken first on 2026-11-28 with six faults, each fixed where it was caused and th
 
 - **`Ratio ratio`.** The contract's symbol for the unit `ratio` (omx-contract-data's param domain, PARAM_UNITS
   `ratio`, `x-symbol` "ratio") is the word itself; the contract declares no `:1` form, so the title shows the word.
-- **The RTA mode cannot be chosen on the Zynthian.** The panel shows post; pre, both and delta are reached only by
-  a caller of `set_rta_mode`, as the screenshot tool does.
 - **omx-comp's compIn and compOut meters stay empty** with pink noise playing into it, while compKey and compGr
   move (the omx-comp pictures above). Not chased here.
 - **With the knobs at the right side a tall panel does not use the width.** omx-panel's renderer lays a panel's
