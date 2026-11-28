@@ -4,8 +4,9 @@
 # ZYNTHIAN PROJECT: Zynthian GUI Controller, drawn with Tk and PIL (docs/ui-look-tk-widgets.md, zynthian-ui#93)
 #
 # The vintage look of the stock controller widget, drawn by Zynthian's own toolkit: Tk, and PIL for what Tk's canvas
-# cannot do (gradients, anti-aliasing). Nothing of omx-panel's drawing is read: the proportions are written here, from
-# the look's colour tokens (zynthian_gui_config: the knob's metal and the pill, set by the vintage preset). From
+# cannot do (gradients, anti-aliasing). Nothing of omx-panel's drawing is read: the colours and the proportions are
+# the look's tokens (zynthian_gui_config: the knob's metal, the pill and the geometry, set by the vintage preset,
+# which zynthian-sys generates from omx-panel's skin; docs/ui-look-tk-widgets.md section 7). From
 # omx-panel only behaviour comes, and not through this module: the kind of a control is the gesture module's
 # widget_of (the one switch rule), the position of the value is the stock widget's (value_plot, from the position
 # law of python3-omx-contract).
@@ -35,20 +36,8 @@ import tkinter
 from zyngine import zynthian_panel_gestures
 from zyngui import zynthian_gui_config
 
-FRAME_PX = 2
-MARKER_PX = 2  # the pickup marker's distance from the knob's tick ring
-MARKER_DEG = 12  # the marker's width, upstream's
-KNOB_DEG = 270  # the knob's travel, -135 to +135 degrees from 12 o'clock
-
-# Zynthian's own proportions, in radii of the knob (checked against a picture, docs/ui-look-tk-widgets.md section 2)
-TICK_OUT, TICK_IN = 0.97, 0.86
-RIM = 0.81
-KNURL = 0.73
-CAP = 0.70
-POINTER_FROM, POINTER_TO = 0.21, 0.63
-CAP_FOCUS = (0.35, 0.3)  # where the cap's highlight sits, in the cap's box
-CAP_STEPS = 24  # concentric discs of the cap's gradient
-KNURL_LINES = 24
+# How the face is anti-aliased (drawn this many times larger and reduced): not a look, so not a token. Every proportion
+# is a look token (zynthian_gui_config.tk_geometry, ZYNTHIAN_UI_<name>), each read where it is drawn.
 SUPERSAMPLE = 3
 
 # the colours a face is drawn from: part of its cache key
@@ -71,14 +60,16 @@ def _mix(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
-def knob_face(size, tokens):
+def knob_face(size, tokens, geometry):
     """The knob's face: <size> px square, opaque over the panel colour. <tokens> is a tuple of (name, colour) pairs
-    (FACE_TOKENS); drawn at SUPERSAMPLE x and reduced, once per (size, tokens)."""
-    key = ("knob", size, tokens)
+    (FACE_TOKENS), <geometry> one of (name, value) pairs (geometry()); drawn at SUPERSAMPLE x and reduced, once per
+    (size, tokens, geometry)."""
+    key = ("knob", size, tokens, geometry)
     if key in FACES:
         return FACES[key]
     from PIL import Image, ImageColor, ImageDraw
     t = {k: ImageColor.getrgb(v)[:3] for k, v in tokens}
+    g = dict(geometry)
     S = size * SUPERSAMPLE
     c = S / 2
     r = S / 2
@@ -93,44 +84,49 @@ def knob_face(size, tokens):
 
     im = Image.new("RGBA", (S, S), t["color_panel_bg"] + (255,))
     shade = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    disc(ImageDraw.Draw(shade), RIM * r, (0, 0, 0, 128), dy=S / 48)
+    disc(ImageDraw.Draw(shade), g["KNOB_RIM"] * r, (0, 0, 0, g["KNOB_SHADE_ALPHA"]), dy=S * g["KNOB_SHADE_DROP"])
     im = Image.alpha_composite(im, shade)
     d = ImageDraw.Draw(im)
-    tick = max(SUPERSAMPLE, int(S * 0.018))
-    for i in range(11):
-        spoke(d, -135 + 27 * i, TICK_IN, TICK_OUT, t["color_hl"], tick)
-    disc(d, RIM * r, t["color_knob_edge"])
-    disc(d, KNURL * r, t["color_knob_knurl"])
-    for i in range(KNURL_LINES):
-        spoke(d, 15 * i, CAP, KNURL, t["color_knob_edge"], max(1, SUPERSAMPLE // 2))
+    tick = max(SUPERSAMPLE, int(S * g["KNOB_TICK_WIDTH"]))
+    travel, ticks = g["KNOB_TRAVEL"], g["KNOB_TICKS"]
+    for i in range(ticks):
+        spoke(d, -travel / 2 + travel * i / (ticks - 1), g["KNOB_TICK_IN"], g["KNOB_TICK_OUT"], t["color_hl"], tick)
+    disc(d, g["KNOB_RIM"] * r, t["color_knob_edge"])
+    disc(d, g["KNOB_KNURL"] * r, t["color_knob_knurl"])
+    for i in range(g["KNOB_KNURL_LINES"]):
+        spoke(d, 360 * i / g["KNOB_KNURL_LINES"], g["KNOB_CAP"], g["KNOB_KNURL"], t["color_knob_edge"], max(1, SUPERSAMPLE // 2))
     # the cap: a radial gradient as concentric discs, each one smaller, nearer the focus and lighter than the last
-    fx, fy = (CAP_FOCUS[0] - 0.5) * 2 * CAP * r, (CAP_FOCUS[1] - 0.5) * 2 * CAP * r
-    for i in range(CAP_STEPS):
-        u = i / (CAP_STEPS - 1)
-        disc(d, CAP * r * (1 - 0.95 * u), _mix(t["color_knob_face"], t["color_knob_cap_hi"], u), dx=fx * u, dy=fy * u)
+    cap, steps = g["KNOB_CAP"], g["KNOB_CAP_STEPS"]
+    fx, fy = (g["KNOB_CAP_FOCUS_X"] - 0.5) * 2 * cap * r, (g["KNOB_CAP_FOCUS_Y"] - 0.5) * 2 * cap * r
+    for i in range(steps):
+        u = i / (steps - 1)
+        disc(d, cap * r * (1 - g["KNOB_CAP_SHRINK"] * u), _mix(t["color_knob_face"], t["color_knob_cap_hi"], u),
+             dx=fx * u, dy=fy * u)
     face = im.resize((size, size), Image.BOX).convert("RGB")
     FACES[key] = face
     BUILDS.append(key)
     return face
 
 
-def glass_face(width, height, tokens):
-    """The display's glass: a recessed screen, <width> x <height>, two stepped insets and a 12 px grid at a tenth of
-    the legend colour, opaque over the panel colour."""
-    key = ("glass", (width, height), tokens)
+def glass_face(width, height, tokens, geometry):
+    """The display's glass: a recessed screen, <width> x <height>, two stepped insets and a grid of the token's pitch,
+    the legend colour mixed in by the token, opaque over the panel colour."""
+    key = ("glass", (width, height), tokens, geometry)
     if key in FACES:
         return FACES[key]
     from PIL import Image, ImageColor, ImageDraw
     t = {k: ImageColor.getrgb(v)[:3] for k, v in tokens}
+    g = dict(geometry)
     im = Image.new("RGB", (width, height), t["color_panel_bg"])
     d = ImageDraw.Draw(im)
-    d.rectangle((0, 0, width - 1, height - 1), fill=_mix(t["color_panel_bg"], (0, 0, 0), 0.5))
-    d.rectangle((1, 1, width - 2, height - 2), fill=_mix(t["color_off"], (0, 0, 0), 0.25))
+    d.rectangle((0, 0, width - 1, height - 1), fill=_mix(t["color_panel_bg"], (0, 0, 0), g["DISPLAY_INSET_OUTER"]))
+    d.rectangle((1, 1, width - 2, height - 2), fill=_mix(t["color_off"], (0, 0, 0), g["DISPLAY_INSET_INNER"]))
     d.rectangle((2, 2, width - 3, height - 3), fill=t["color_off"])
-    grid = _mix(t["color_off"], t["color_hl"], 0.1)
-    for x in range(14, width - 2, 12):
+    grid = _mix(t["color_off"], t["color_hl"], g["DISPLAY_GRID_INK"])
+    pitch = g["DISPLAY_GRID"]
+    for x in range(2 + pitch, width - 2, pitch):
         d.line((x, 3, x, height - 4), fill=grid)
-    for y in range(14, height - 2, 12):
+    for y in range(2 + pitch, height - 2, pitch):
         d.line((3, y, width - 4, y), fill=grid)
     FACES[key] = im
     BUILDS.append(key)
@@ -139,6 +135,16 @@ def glass_face(width, height, tokens):
 
 def tokens():
     return tuple(sorted((k, getattr(zynthian_gui_config, k)) for k in FACE_TOKENS))
+
+
+def geometry():
+    """The drawing's geometry tokens, as a cache key: a face drawn for one skin is never shown for another."""
+    return tuple(sorted(zynthian_gui_config.tk_geometry.items()))
+
+
+def G(name):
+    """One geometry token (zynthian_gui_config.tk_geometry): the config refused a vintage preset short of any."""
+    return zynthian_gui_config.tk_geometry[name]
 
 
 def tk_look(base):
@@ -180,7 +186,8 @@ def tk_look(base):
         def zynpot_abs(self, val):
             super().zynpot_abs(val)
             if self.zctrl and self.pickup and self.kind == "knob" and self.graph_type == self.GUI_CTRL_ARC:
-                self.itemconfig(self.graph_pickup, start=90 + KNOB_DEG / 2 - KNOB_DEG * val - MARKER_DEG / 2, extent=MARKER_DEG)
+                travel, arc = G("KNOB_TRAVEL"), G("KNOB_MARKER_ARC")
+                self.itemconfig(self.graph_pickup, start=90 + travel / 2 - travel * val - arc / 2, extent=arc)
 
         # ---- the drawing
 
@@ -212,7 +219,8 @@ def tk_look(base):
             if ww < 2 or hh < 2:
                 return
             kind = widget_kind(z, self.selector_counter)
-            built = (kind, ww, hh, self.vertical, self.selector_counter, tokens(), len(z.ticks or ()) if kind == "selector" else 0)
+            built = (kind, ww, hh, self.vertical, self.selector_counter, tokens(), geometry(),
+                     len(z.ticks or ()) if kind == "selector" else 0)
             if built != self.built:
                 self.build(kind, built)
             self.itemconfig(self.graph, state=tkinter.HIDDEN)
@@ -255,13 +263,13 @@ def tk_look(base):
 
         def build_knob(self, x0, y0, radius):
             self.centre = (x0, y0, radius)
-            self.show_image("face", knob_face(2 * radius, tokens()), x0 - radius, y0 - radius)
-            wall = max(1, round(radius * 0.025))
-            width = max(2, round(radius * 0.05))
-            self.add("shade", self.create_line(0, 0, 0, 0, fill=_shade(zynthian_gui_config.color_knob_edge, 0.0), width=width + 1,
-                                               capstyle=tkinter.ROUND))
-            self.add("lit", self.create_line(0, 0, 0, 0, fill=_lighter(zynthian_gui_config.color_knob_cap_hi), width=width,
-                                             capstyle=tkinter.ROUND))
+            self.show_image("face", knob_face(2 * radius, tokens(), geometry()), x0 - radius, y0 - radius)
+            wall = max(1, round(radius * G("KNOB_POINTER_WALL")))
+            width = max(2, round(radius * G("KNOB_POINTER_WIDTH")))
+            shade = _toward(zynthian_gui_config.color_knob_edge, (0, 0, 0), G("KNOB_POINTER_SHADE"))
+            lit = _toward(zynthian_gui_config.color_knob_cap_hi, (255, 255, 255), G("KNOB_POINTER_LIGHT"))
+            self.add("shade", self.create_line(0, 0, 0, 0, fill=shade, width=width + 1, capstyle=tkinter.ROUND))
+            self.add("lit", self.create_line(0, 0, 0, 0, fill=lit, width=width, capstyle=tkinter.ROUND))
             self.add("pointer", self.create_line(0, 0, 0, 0, fill=zynthian_gui_config.color_knob_pointer, width=width,
                                                  capstyle=tkinter.ROUND))
             self.wall = wall
@@ -269,12 +277,13 @@ def tk_look(base):
             if z.value_range and z.value_min < 0 <= z.value_max and not z.is_logarithmic and not z.position_law:
                 self.add("zero", self.create_line(0, 0, 0, 0, fill=zynthian_gui_config.color_on, width=max(2, width - 1)))
             # the pickup marker: just outside the tick ring, over the pointer's own travel
-            m = TICK_OUT * radius + MARKER_PX
+            m = G("KNOB_TICK_OUT") * radius + G("KNOB_MARKER_GAP")
             self.coords(self.graph_pickup, x0 - m, y0 - m, x0 + m, y0 + m)
-            self.itemconfig(self.graph_pickup, width=max(2, int(radius * 0.03)), outline=zynthian_gui_config.color_ctrl_tx_off)
+            self.itemconfig(self.graph_pickup, width=max(2, int(radius * G("KNOB_MARKER_LINE"))),
+                            outline=zynthian_gui_config.color_ctrl_tx_off)
 
         def fraction(self, z):
-            """Where the pointer stands on the 270 degrees: the stock plot, which a bipolar control measures from its
+            """Where the pointer stands on the travel (0..1): the stock plot, which a bipolar control measures from its
             zero (the arc's way), put back to the travel's own 0..1."""
             plot = self.value_plot
             if z.position_law is None and not z.is_logarithmic and not z.ticks and z.value_range and z.value_min < 0:
@@ -283,27 +292,29 @@ def tk_look(base):
 
         def move_knob(self, z):
             x0, y0, radius = self.centre
-            a = math.radians(-KNOB_DEG / 2 + KNOB_DEG * self.fraction(z))
+            travel = G("KNOB_TRAVEL")
+            a = math.radians(-travel / 2 + travel * self.fraction(z))
             sx, sy = math.sin(a), -math.cos(a)  # the pointer's direction; its walls are one pixel either side
             nx, ny = -sy, sx
-            r0, r1 = POINTER_FROM * radius, POINTER_TO * radius
+            r0, r1 = G("KNOB_POINTER_FROM") * radius, G("KNOB_POINTER_TO") * radius
             o = self.wall
             self.coords(self.part["pointer"], x0 + sx * r0, y0 + sy * r0, x0 + sx * r1, y0 + sy * r1)
             self.coords(self.part["shade"], x0 + sx * r0 - nx * o, y0 + sy * r0 - ny * o, x0 + sx * r1 - nx * o, y0 + sy * r1 - ny * o)
             self.coords(self.part["lit"], x0 + sx * r0 + nx * o, y0 + sy * r0 + ny * o, x0 + sx * r1 + nx * o, y0 + sy * r1 + ny * o)
             if "zero" in self.part:
                 zr = -z.value_min / z.value_range
-                za = math.radians(-KNOB_DEG / 2 + KNOB_DEG * zr)
+                za = math.radians(-travel / 2 + travel * zr)
                 zx, zy = math.sin(za), -math.cos(za)
-                self.coords(self.part["zero"], x0 + zx * TICK_IN * radius, y0 + zy * TICK_IN * radius,
-                            x0 + zx * TICK_OUT * radius, y0 + zy * TICK_OUT * radius)
+                tin, tout = G("KNOB_TICK_IN"), G("KNOB_TICK_OUT")
+                self.coords(self.part["zero"], x0 + zx * tin * radius, y0 + zy * tin * radius,
+                            x0 + zx * tout * radius, y0 + zy * tout * radius)
 
         # -- the switch
 
         def build_switch(self, x0, y0, radius):
-            h = max(8, radius // 2)
-            w = 2 * h
-            cy = y0 - radius // 4
+            h = max(8, int(radius * G("SWITCH_HEIGHT")))
+            w = int(h * G("SWITCH_LENGTH"))
+            cy = y0 - int(radius * G("SWITCH_RAISE"))
             self.pill = (x0 - w // 2, cy - h // 2, x0 + w // 2, cy + h // 2)
             track = zynthian_gui_config.color_switch_track
             self.add("cap_l", self.create_oval(0, 0, 0, 0, fill=track, width=0))
@@ -314,11 +325,11 @@ def tk_look(base):
             self.coords(self.part["cap_l"], l, t, l + h, b)
             self.coords(self.part["cap_r"], r - h, t, r, b)
             self.coords(self.part["body"], l + h // 2, t, r - h // 2, b)
-            self.coords(self.value_text, x0, y0 + radius // 2)
+            self.coords(self.value_text, x0, y0 + int(radius * G("SWITCH_TEXT_DROP")))
 
         def move_switch(self, z):
             l, t, r, b = self.pill
-            h, pad = b - t, 2
+            h, pad = b - t, G("SWITCH_THUMB_PAD")
             on = self.value_plot >= 0.5
             x = (r - h + pad) if on else (l + pad)
             self.coords(self.part["thumb"], x, t + pad, x + h - 2 * pad, b - pad)
@@ -330,30 +341,31 @@ def tk_look(base):
 
         def build_selector(self, x0, y0, radius):
             n = max(1, len(self.zctrl.ticks))
-            h = max(8, radius // 2)
-            w = int(1.6 * radius)
-            cy = y0 - radius // 4
+            h = max(8, int(radius * G("SELECTOR_HEIGHT")))
+            w = int(G("SELECTOR_WIDTH") * radius)
+            cy = y0 - int(radius * G("SELECTOR_RAISE"))
             l, t, r, b = x0 - w // 2, cy - h // 2, x0 + w // 2, cy + h // 2
             self.strip = (l, t, r, b)
-            k = h // 2
+            k = int(h * G("SELECTOR_CORNER"))
             self.add("strip", self.create_polygon(l + k, t, r - k, t, r, t + k, r - k, b, l + k, b, l, t + k,
                                                   fill=zynthian_gui_config.color_panel_hl, outline=zynthian_gui_config.color_off,
                                                   smooth=True))
             self.add("chosen", self.create_rectangle(0, 0, 0, 0, fill=zynthian_gui_config.color_on, width=0))
-            self.coords(self.value_text, x0, y0 + radius // 2)
+            self.coords(self.value_text, x0, y0 + int(radius * G("SELECTOR_TEXT_DROP")))
 
         def move_selector(self, z):
             l, t, r, b = self.strip
             n = max(1, len(z.ticks))
             seg = (r - l) / n
             i = z.get_value2index()
-            self.coords(self.part["chosen"], l + seg * i, t + 2, l + seg * (i + 1), b - 2)
+            inset = G("SELECTOR_INSET")
+            self.coords(self.part["chosen"], l + seg * i, t + inset, l + seg * (i + 1), b - inset)
 
         # -- the display
 
         def build_display(self, x0, y0, radius):
-            w, h = int(1.8 * radius), max(8, int(0.9 * radius))
-            self.show_image("glass", glass_face(w, h, tokens()), x0 - w // 2, y0 - h // 2)
+            w, h = int(G("DISPLAY_WIDTH") * radius), max(8, int(G("DISPLAY_HEIGHT") * radius))
+            self.show_image("glass", glass_face(w, h, tokens(), geometry()), x0 - w // 2, y0 - h // 2)
             self.coords(self.value_text, x0, y0)
 
         def move_display(self, z):
@@ -366,10 +378,11 @@ def tk_look(base):
             if self.hidden:
                 return
             w, h = self.winfo_width(), self.winfo_height()
+            px = G("FRAME_WIDTH")
             if self.frame_item is None:
-                self.frame_item = self.create_rectangle(FRAME_PX // 2, FRAME_PX // 2, w - FRAME_PX, h - FRAME_PX,
-                                                        outline="", width=FRAME_PX, state=tkinter.HIDDEN)
-            self.coords(self.frame_item, FRAME_PX // 2, FRAME_PX // 2, w - FRAME_PX, h - FRAME_PX)
+                self.frame_item = self.create_rectangle(px // 2, px // 2, w - px, h - px, outline="", width=px,
+                                                        state=tkinter.HIDDEN)
+            self.coords(self.frame_item, px // 2, px // 2, w - px, h - px)
             if self.frame_color:
                 self.itemconfig(self.frame_item, outline=self.frame_color, state=tkinter.NORMAL)
             else:
@@ -387,11 +400,6 @@ def _hex(c):
     return "#%02x%02x%02x" % tuple(c)
 
 
-def _shade(colour, _t):
-    """The groove's shaded wall: the edge colour, darker."""
-    return _hex(_mix(_rgb(colour), (0, 0, 0), 0.5))
-
-
-def _lighter(colour):
-    """The groove's lit wall."""
-    return _hex(_mix(_rgb(colour), (255, 255, 255), 0.25))
+def _toward(colour, other, t):
+    """A groove's wall: <colour> mixed toward <other> (black: the shaded wall, white: the lit one) by <t>."""
+    return _hex(_mix(_rgb(colour), other, t))

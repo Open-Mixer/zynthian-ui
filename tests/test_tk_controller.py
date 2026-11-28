@@ -19,8 +19,8 @@ import types
 import unittest
 from unittest import mock
 
-from tests.test_ui_look_widgets import (CONFIG, CONTROLLER, ROOT, KNOB, STOCK, VINTAGE, Canvas, Font, Zctrl, config_under,
-                                        load_module)
+from tests.test_ui_look_widgets import (CONFIG, CONTROLLER, ROOT, GEOMETRY, KNOB, STOCK, TK_DRAWING, VINTAGE, Canvas, Font,
+                                        Zctrl, config_under, load_module)
 
 try:
     from PIL import Image, ImageColor
@@ -161,6 +161,57 @@ class TheTokensAndTheRefusal(unittest.TestCase):
         self.assertEqual((values["ui_look"], values["said"]), ("stock", []))
 
 
+class TheGeometryTokens(unittest.TestCase):
+    """The drawing's geometry is look tokens (docs/ui-look-tk-widgets.md section 7): omx-panel declares them
+    (schema/tk-skin.json, readBy tk-drawing), the preset sets them, the config reads each by its name and type."""
+
+    short = staticmethod(lambda env: env[len("ZYNTHIAN_UI_"):])
+
+    def test_the_tokens_this_tree_reads_for_the_drawing_are_the_ones_omx_panel_declares(self):
+        values = config_under(LOOK)
+        self.assertEqual(sorted(values["TK_DRAWING_TOKENS"]), sorted(t["name"] for t in TK_DRAWING))
+        kinds = dict(values["TK_GEOMETRY"])
+        for t in TK_DRAWING:
+            if t["type"] in ("number", "integer"):
+                self.assertIs(kinds[self.short(t["name"])], int if t["type"] == "integer" else float, t["name"])
+
+    def test_the_config_reads_each_geometry_token_from_its_variable_as_its_type(self):
+        values = config_under(LOOK)
+        self.assertEqual(values["ui_look"], "vintage", values["said"])
+        for env, text in GEOMETRY.items():
+            got = values["tk_geometry"][self.short(env)]
+            self.assertEqual(got, float(text), env)
+            self.assertIsInstance(got, int if text.isdigit() and dict(values["TK_GEOMETRY"])[self.short(env)] is int else float, env)
+
+    def test_a_preset_short_of_any_geometry_token_is_refused_by_name_and_draws_stock_with_no_default_filled_in(self):
+        for env in GEOMETRY:
+            values = config_under({k: v for k, v in LOOK.items() if k != env})
+            self.assertEqual(values["ui_look"], "stock", env)
+            self.assertTrue(any(env in str(s) for s in values["said"]), (env, values["said"]))
+            self.assertIsNone(values["tk_geometry"][self.short(env)], f"{env} got a default")
+
+    def test_a_token_that_is_not_a_number_of_its_type_is_refused_by_name(self):
+        whole = next(e for e in GEOMETRY if dict(config_under(LOOK)["TK_GEOMETRY"])[self.short(e)] is int)
+        part = next(e for e in GEOMETRY if dict(config_under(LOOK)["TK_GEOMETRY"])[self.short(e)] is float)
+        for env, bad in ((whole, "2.5"), (part, "wide"), (part, ""), (part, "nan")):
+            values = config_under({**LOOK, env: bad})
+            self.assertEqual(values["ui_look"], "stock", (env, bad))
+            self.assertTrue(any(env in str(s) for s in values["said"]), (env, bad, values["said"]))
+
+    def test_stock_reads_no_geometry_and_says_nothing(self):
+        values = config_under(STOCK)
+        self.assertEqual((values["ui_look"], values["said"]), ("stock", []))
+
+    def test_the_drawing_module_keeps_no_proportion_of_its_own(self):
+        tree = ast.parse(open(TK).read())
+        constants = [n.targets[0].id for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, (ast.Constant, ast.Tuple))
+                     and isinstance(n.targets[0], ast.Name) and not isinstance(n.value, ast.Tuple)]
+        self.assertEqual(constants, ["SUPERSAMPLE"], "a module-level number stands in for a look token")
+        for word in ("TICK_OUT", "KNOB_DEG", "MARKER_DEG", "MARKER_PX", "FRAME_PX", "POINTER_FROM", "CAP_FOCUS", "KNURL_LINES",
+                     "CAP_STEPS"):
+            self.assertNotRegex(open(TK).read(), r"\b%s\b" % word)
+
+
 class TheOneSwitchRule(unittest.TestCase):
     def setUp(self):
         _, _, loaded = load_tk_controller(LOOK)
@@ -298,6 +349,40 @@ class TheKnob(TkControllerCase):
         self.assertNotIn("zyngui.zynthian_gui_controller_drawn", self.loaded)
 
 
+class AnotherSkinsGeometry(TkControllerCase):
+    """A second geometry over the same drawing: the pointer, the travel, the marker and the frame move with the tokens."""
+    environ = {**LOOK, "ZYNTHIAN_UI_KNOB_TRAVEL": "300", "ZYNTHIAN_UI_KNOB_POINTER_FROM": "0.1", "ZYNTHIAN_UI_KNOB_POINTER_TO": "0.5",
+               "ZYNTHIAN_UI_KNOB_MARKER_ARC": "20", "ZYNTHIAN_UI_KNOB_MARKER_GAP": "6", "ZYNTHIAN_UI_FRAME_WIDTH": "4"}
+
+    def test_the_pointer_travels_the_tokens_degrees_between_the_tokens_radii(self):
+        ctrl = self.controller(Zctrl(value=0.25))
+        pointer = self.line_of(ctrl, self.config.color_knob_pointer)[0]
+        face = ctrl.of("image")[0]
+        cx, cy = face["coords"][0] + 84, face["coords"][1] + 84
+        for value in (0.0, 0.5, 1.0):
+            ctrl.zctrl.value = value
+            ctrl.calculate_plot_values()
+            ctrl.plot_value()
+            x1, y1, x2, y2 = pointer["coords"]
+            angle = math.degrees(math.atan2(x2 - cx, cy - y2))
+            self.assertAlmostEqual(angle, -150 + 300 * value, delta=1.0, msg=str(value))
+            self.assertAlmostEqual(math.hypot(x1 - cx, y1 - cy), 0.1 * 84, delta=1.0)
+            self.assertAlmostEqual(math.hypot(x2 - cx, y2 - cy), 0.5 * 84, delta=1.0)
+
+    def test_the_marker_and_the_frame_take_the_tokens(self):
+        ctrl = self.controller(Zctrl(value=0.25))
+        ctrl.pickup = True
+        ctrl.zynpot_abs(0.5)
+        marker = ctrl.items[ctrl.graph_pickup]
+        self.assertAlmostEqual(marker["start"], 90 + 150 - 300 * 0.5 - 10, delta=0.01)
+        self.assertEqual(marker["extent"], 20)
+        x1, y1, x2, y2 = marker["coords"]
+        self.assertAlmostEqual((x2 - x1) / 2, 0.97 * 84 + 6, delta=0.01)
+        ctrl.set_hl()
+        frame = next(o for o in ctrl.of("rectangle") if o.get("outline") == self.config.color_hl)
+        self.assertEqual(frame["width"], 4)
+
+
 class TheOtherKinds(TkControllerCase):
     def switch(self, value):
         return self.controller(Zctrl(ticks=[0, 1], labels=["Off", "On"], value=value, is_toggle=True))
@@ -388,10 +473,11 @@ class ThePixels(unittest.TestCase):
         self.tk.FACES.clear()
         self.size = 168
 
-    def face(self, **override):
+    def face(self, geometry=None, **override):
         tokens = {k: getattr(self.config, k) for k in self.tk.FACE_TOKENS}
         tokens.update(override)
-        return self.tk.knob_face(self.size, tuple(sorted(tokens.items())))
+        g = dict(self.config.tk_geometry, **(geometry or {}))
+        return self.tk.knob_face(self.size, tuple(sorted(tokens.items())), tuple(sorted(g.items())))
 
     def at(self, im, r, deg):
         """The pixel at <r> radii from the centre, <deg> clockwise from 12 o'clock."""
@@ -448,6 +534,19 @@ class ThePixels(unittest.TestCase):
         self.assertTrue(self.has(im, 0.77, 100, "#aa0000"))
         self.assertTrue(self.has(im, 0.715, 7.5, "#00aa00"))
         self.assertTrue(self.has(im, 0.915, 135, "#0000ff"))
+
+    def test_another_geometry_moves_the_ticks_the_rim_and_the_cap(self):
+        im = self.face({"KNOB_TRAVEL": 300.0, "KNOB_TICKS": 7, "KNOB_RIM": 0.6, "KNOB_KNURL": 0.55, "KNOB_CAP": 0.5})
+        for deg in (-150, -100, -50, 0, 50, 100, 150):  # seven ticks over 300 degrees
+            self.assertTrue(self.has(im, 0.915, deg, self.config.color_hl), deg)
+        self.assertTrue(self.near(self.at(im, 0.915, 27), rgb(self.config.color_panel_bg)), "vintage's tick at 27 is not drawn")
+        self.assertFalse(self.has(im, 0.77, 100, self.config.color_knob_edge), "no rim at 0.77 of a 0.6 rim")
+        self.assertTrue(self.has(im, 0.58, 100, self.config.color_knob_edge))
+
+    def test_a_face_is_cached_by_its_geometry_too(self):
+        self.face()
+        self.face({"KNOB_TICKS": 7})
+        self.assertEqual(len(self.tk.BUILDS), 2)
 
     def test_a_face_is_cached_by_its_size_and_tokens(self):
         a, b = self.face(), self.face()
