@@ -138,6 +138,11 @@ class TkPanel:
         self.items.append(item)
         return item
 
+    @staticmethod
+    def fit(width, chars):
+        """A font size (pt) at which <chars> characters fit <width> px: never above 0.7 of the UI's, never under 6."""
+        return int(max(6, min(zynthian_gui_config.font_size * 0.7, width / (max(1, chars) * 0.65))))
+
     def text(self, x, y, text, colour, anchor="nw", size=None):
         font = (zynthian_gui_config.font_family, size or max(7, int(zynthian_gui_config.font_size * 0.7)))
         return self.add(self.c.create_text(x, y, anchor=anchor, text=text, fill=colour, font=font))
@@ -185,11 +190,15 @@ class TkPanel:
         extra = [i for i in indices if self.symbols[i] not in placed]
         nrows = len(cells) + (1 if extra else 0)
         cw, ch = (box.w - lw) / ncols, (box.h - hh) / nrows
+        longest = max([len(h.get("label") or "") for h in heads] + [1])
         for k, head in enumerate(heads[:ncols]):
-            self.text(box.x + lw + (k + 0.5) * cw, box.y, head.get("label") or "", cfg.color_tx, anchor="n")
+            self.text(box.x + lw + (k + 0.5) * cw, box.y, head.get("label") or "", cfg.color_tx, anchor="n",
+                      size=self.fit(cw - 2, longest))
+        longest = max([len(r.get("label") or "") for r in rows] + [1])
         for r, row in enumerate(cells):
             label = rows[r].get("label") if r < len(rows) else ""
-            self.text(box.x, box.y + hh + (r + 0.5) * ch, label or "", cfg.color_tx_off, anchor="w")
+            self.text(box.x, box.y + hh + (r + 0.5) * ch, label or "", cfg.color_tx_off, anchor="w",
+                      size=self.fit(lw - 2, longest))
             for k, symbol in enumerate(row):
                 if symbol is not None and str(symbol) in self.symbols:
                     self.build_control(self.symbols.index(str(symbol)),
@@ -206,7 +215,8 @@ class TkPanel:
         label = self.controls[i].get("label") or self.symbols[i]
         cell = {"box": box}
         if labelled:
-            cell["label"] = self.text(box.x + box.w / 2, box.y + 1, label, cfg.color_tx_off, anchor="n")
+            cell["label"] = self.text(box.x + box.w / 2, box.y + 1, label, cfg.color_tx_off, anchor="n",
+                                      size=self.fit(box.w - 2, len(label)))
         self.cells[i] = cell
         if z is None:  # a control no controller answers: its label alone
             cell["kind"] = None
@@ -217,7 +227,7 @@ class TkPanel:
         top = th + 2 if labelled else 1
         size = int(max(8, min(box.w - 4, box.h - top - th - 2)))
         cx, cy = box.x + box.w / 2, box.y + top + size / 2
-        cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s")
+        cell["value"] = self.text(cx, box.y + box.h - 1, "", cfg.color_ctrl_tx, anchor="s", size=self.fit(box.w - 2, 7))
         if kind == "knob":
             r = size / 2
             cell["centre"] = (cx, cy, r)
@@ -317,7 +327,54 @@ class TkPanel:
         curve["spectrum"] = []  # bars, made when the first frame comes
         curve["line"] = self.add(self.c.create_line(inner.x, inner.y, inner.x, inner.y, fill=cfg.color_on, width=2))
         curve["stems"] = []
+        curve["handles"] = []
+        if axis == AXIS_LOG_FREQUENCY:
+            self.build_handles(curve)
         self.text(box.x + 4, box.y + box.h - 2, display.get("basis") or "", cfg.color_tx_off, anchor="sw")
+
+    def build_handles(self, curve):
+        """A band's handle on a log-frequency curve, for each band whose frequency the layout's roles bind to a
+        controller: a dot at (its frequency, its gain), moved by the gesture table's `handle` (a horizontal drag is the
+        frequency, the second travel the band's Q). Placed by set_curve, once the curve's frame is known."""
+        cfg = zynthian_gui_config
+        bands = {}
+        for r in self.part.get("roles") or []:
+            if str(r.get("role", "")).startswith("band_"):
+                bands.setdefault(r.get("index"), {})[r["role"]] = self.zctrls.get(str(r.get("symbol")))
+        for index in sorted(k for k in bands if k is not None):
+            b = bands[index]
+            freq = b.get("band_freq")
+            if freq is None:
+                continue
+            item = self.add(self.c.create_oval(0, 0, 0, 0, fill=cfg.color_on, outline=cfg.color_tx, state="hidden"))
+            handle = {"item": item, "freq": freq, "gain": b.get("band_gain"), "gesture": None}
+            if self.table is not None:
+                q = b.get("band_q")
+                second = (gestures.Travel.of(q, self.table["thresholds"]), lambda q=q: q.value,
+                          lambda v, q=q: q.set_value(v)) if q is not None else None
+                handle["gesture"] = gestures.Gestures(
+                    "handle", gestures.Travel.of(freq, self.table["thresholds"]), lambda z=freq: z.value,
+                    lambda v, z=freq: z.set_value(v), (0, 0, 0, 0), orientation="horizontal",
+                    travel_px=max(1, curve["inner"].w), on_word=lambda word, z=freq: self.on_word(z, word),
+                    readonly=bool(freq.readonly), table=self.table, second=second)
+            curve["handles"].append(handle)
+
+    def place_handles(self, curve):
+        x0, x1, lo, hi = curve["frame"]
+        inner = curve["inner"]
+        r = max(4, int(min(inner.w, inner.h) / 30))
+        for h in curve["handles"]:
+            f = h["freq"].value
+            if not (f and f > 0):
+                continue
+            x = inner.x + (math.log10(f) - x0) / (x1 - x0) * inner.w
+            g = h["gain"].value if h["gain"] is not None else 0.0
+            y = inner.y + inner.h - (min(hi, max(lo, g)) - lo) / (hi - lo) * inner.h
+            x = min(inner.x + inner.w, max(inner.x, x))
+            self.c.coords(h["item"], x - r, y - r, x + r, y + r)
+            self.c.itemconfig(h["item"], state="normal")
+            if h["gesture"] is not None:
+                h["gesture"].target = (x - 2 * r, y - 2 * r, 4 * r, 4 * r)
 
     def set_curve(self, k, points):
         curve = self.curves.get(k)
@@ -347,6 +404,8 @@ class TkPanel:
         for x, y in points:
             xy += [inner.x + (fx(x) - x0) / (x1 - x0) * inner.w, inner.y + inner.h - (y - lo) / (hi - lo) * inner.h]
         self.c.coords(curve["line"], *xy)
+        if curve.get("handles"):
+            self.place_handles(curve)
 
     def set_stems(self, k, stems):
         """A delay's taps on its time axis: a line per tap from the floor to its level, shaded by its own shade."""
@@ -513,6 +572,10 @@ class TkPanel:
     # ---- input: the gesture table's words, through zynthian_panel_gestures
 
     def target(self, x, y):
+        for curve in self.curves.values():
+            for h in curve.get("handles") or []:
+                if h["gesture"] is not None and h["gesture"].inside(x, y):
+                    return h["gesture"]
         for group, _ in self.bar_groups:
             if group.column(x, y) is not None:
                 return group
@@ -548,5 +611,9 @@ class TkPanel:
     def tick(self, t):
         for g, _ in self.gestures:
             g.tick(t)
+        for curve in self.curves.values():
+            for h in curve.get("handles") or []:
+                if h["gesture"] is not None:
+                    h["gesture"].tick(t)
         for group, _ in self.bar_groups:
             group.tick(t)
