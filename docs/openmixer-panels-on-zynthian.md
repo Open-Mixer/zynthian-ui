@@ -214,9 +214,14 @@ is logged once. The reader reads the plugin's own JACK client: a plugin that sha
 grouped chain shows the input only if it is first, the output only if it is last, and no spectrum in the middle
 ("no spectrum inside a grouped chain").
 
-**Switching the mode.** The panel takes the mode and the delta (`set_rta_mode` of the panel screen) and restarts the
-reader with the taps the new mode shows. No control on the Zynthian chooses it yet: the panel shows **post**. The
-pictures here choose each mode the way `tools/panel_screens.py` does (`RTA=pre|post|both`, `RTA_DELTA=1`).
+**Switching the mode.** The mode is chosen in the processor's options, the menu the panel's long press (`more`)
+and the control screen's menu open: under **Spectrum** it lists Post, Pre, Both and Delta, the shown one checked, the
+way Compare lists its slots. Choosing one restarts the reader with the taps the new mode shows when the panel is shown
+again. The section is listed only while the processor's panel shows a spectrum (a display that takes one, a reader
+that started); a panel with no spectrum lists none. The mode is the processor's: a snapshot keeps it beside the
+Compare slots (the engine's extended config, `rta`), and a processor that never chose one shows **post**. The
+screenshot tool chooses each mode the same way (`RTA=pre|post|both`, `RTA_DELTA=1`): it opens the options and picks
+the row.
 
 ## The V5 layout: every controller on the right
 
