@@ -7,6 +7,8 @@
 # a curve or a meter, the panel's screen zynthian_widget_omx_panel) is built on a Tk display of the Zynthian's size and
 # walked through every page the screen lists. Each page is taken from the X display with ImageMagick's `import`.
 #
+# One command for every size, look, wiring and RTA mode, in a container: tools/shots/capture.sh (tools/shots/README.md).
+#
 # Only the UI object (zynthian_gui) is a stand-in: it answers the current processor and the chain's processors. The
 # native layer is the suite's fakes (tests/bootstrap.py). The process draws one display size and one look, so run it
 # once per pair:

@@ -1,0 +1,48 @@
+# The image tools/shots/capture.sh takes every picture in: Debian trixie (the Zynthian's own base), the OpenMixer
+# channel the run names, the packages the UI's control screens draw with, Xvfb and ImageMagick to take the display,
+# jackd and plugin-hostd to run the plugins, and the signal generator's numpy and JACK client.
+#
+#   CHANNELS  the apt channels the OpenMixer packages come from, besides production: staging, devel/<wave>, in any
+#             number ("staging devel/devel-wave-2026-11-27-n3"). Every channel is one more source at the same priority,
+#             so apt takes each package's highest version among them (a devel wave's package over staging's)
+#   overlay/  any .deb files capture.sh --debs put there, installed in the same transaction as the channels' packages
+#             (a package not yet published, or one a channel lacks for this architecture)
+#
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+ARG BASE=docker.io/library/debian:trixie
+FROM ${BASE}
+ARG CHANNELS=staging
+ENV DEBIAN_FRONTEND=noninteractive
+COPY overlay/ /overlay/
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends ca-certificates curl \
+ && curl -fsSL --retry 5 -o /tmp/openmixer-release.deb https://www.openmixer.org/deb/openmixer-release.deb \
+ && apt-get install -y -qq --no-install-recommends /tmp/openmixer-release.deb \
+ && for c in $CHANNELS; do [ "$c" = production ] && continue; \
+      sed "s|https://www.openmixer.org/deb|https://www.openmixer.org/$c/deb|" /etc/apt/sources.list.d/openmixer.sources \
+        > "/etc/apt/sources.list.d/openmixer-$(echo "$c" | tr / -).sources"; \
+    done \
+ && grep -h URIs /etc/apt/sources.list.d/openmixer*.sources \
+ && apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends git xvfb x11-apps imagemagick fonts-dejavu-core fonts-inter \
+      python3 python3-tk python3-pil python3-pil.imagetk python3-pytest python3-pytest-timeout python3-yaml \
+      python3-numpy python3-psutil python3-pexpect python3-requests python3-scipy python3-bs4 python3-levenshtein \
+      python3-jack-client python3-alsaaudio python3-liblo python3-websocket python3-lilv jackd2 nodejs fontconfig liblilv-dev procps pkgconf \
+      vorbis-tools \
+      plugin-hostd python3-plugin-hostd-protocol python3-plugin-hostd-client python3-omx-contract omx-contract-data \
+      plugin-hostd-contract plugin-hostd-protocol-contract \
+      python3-plugin-db omx-panel omx-plugins-clap omx-clap-host \
+      $(ls /overlay/*.deb 2>/dev/null | grep -v -e dbgsym -e build-deps -e -dev_ -e -test_ -e -tests_) \
+ && apt-get clean
+# oyaml (zynthian-ui's requirements.txt) is in no Debian release: pip, as zynthian-sys installs it on the Pi
+RUN apt-get install -y -qq --no-install-recommends python3-pip && pip install -q --break-system-packages oyaml \
+ && apt-get clean
+# optional: the RTA's reader (omx-dsp's omx-rta-read) and the panel renderer (stages 1-2 of zynthian-ui#93 only);
+# a channel without one is named here, and capture.sh says which pictures it cannot take
+RUN for p in omx-rta-read libomx-panel-render1; do \
+      apt-get install -y -qq --no-install-recommends $p >/dev/null 2>&1 && echo "shots: $p installed" \
+        || echo "shots: $p is not in this channel"; \
+    done; apt-get clean
+RUN dpkg-query -W -f='shots: ${Package} ${Version}\n' plugin-hostd omx-panel omx-plugins-clap omx-clap-host \
+      python3-omx-contract 2>/dev/null
