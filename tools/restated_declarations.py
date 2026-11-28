@@ -88,7 +88,9 @@ CONTRACT_DIRS = tuple("omx-contract/contract.d/" + owner for owner in (
 # contract.d/<domain>/<leaf>.json (a nested domain in a directory of its own, catalogs/ beside), each item's words the
 # `const` of its oneOf members
 DOMAIN_DIRS = "omx-contract/contract.d/[a-z]*"
-HOST_TABLES = ("VERB_HOSTS", "PLUGIN_DB_ISOLATION_HOSTS")  # tables whose ids name a package, an engine or a worker: not words of a protocol
+# tables whose ids name a package, an engine or a worker: not words of a protocol (HOSTING_VERB_HOSTS is VERB_HOSTS as
+# the domain hosting-verb declares it, plugin-hostd-protocol 0.21 on)
+HOST_TABLES = ("VERB_HOSTS", "HOSTING_VERB_HOSTS", "PLUGIN_DB_ISOLATION_HOSTS")
 ISSUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*#[1-9][0-9]*$")
 ROLE_KEYS = ("verb", "line", "code", "word")
 COMMAND_ROLES = ("verb", "line")
@@ -272,6 +274,11 @@ def declared(contracts):
                     # document is the one named after its directory (<domain>/<domain>.json), read as a domain and
                     # never as a package's file
                     domain = name == os.path.basename(here) + ".json"
+                    if name.endswith(".json") and shared and domain and reader is collect:
+                        # an owner's directory that holds its domain's document only (plugin-hostd-protocol from 0.21:
+                        # its verbs and codes are its domains') is installed: the domain pass reads what it declares
+                        count += 1
+                        continue
                     if name.endswith(".json") and (not shared or domain == (reader is collect_domain)):
                         path = os.path.join(here, name)
                         try:
