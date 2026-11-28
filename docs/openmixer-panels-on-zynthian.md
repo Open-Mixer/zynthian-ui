@@ -216,8 +216,8 @@ grouped chain shows the input only if it is first, the output only if it is last
 
 **Switching the mode.** The mode is chosen in the processor's options, the menu the panel's long press (`more`)
 and the control screen's menu open: under **Spectrum** it lists Post, Pre, Both and Delta, the shown one checked, the
-way Compare lists its slots. Choosing one restarts the reader with the taps the new mode shows when the panel is shown
-again. The section is listed only while the processor's panel shows a spectrum (a display that takes one, a reader
+way Compare lists its slots. Choosing one restarts the reader with the taps the new mode shows on the panel's next
+refresh (the control screen keeps its panel under the options). The section is listed only for a processor whose panel shows a spectrum (a display that takes one, a reader
 that started); a panel with no spectrum lists none. The mode is the processor's: a snapshot keeps it beside the
 Compare slots (the engine's extended config, `rta`), and a processor that never chose one shows **post**. The
 screenshot tool chooses each mode the same way (`RTA=pre|post|both`, `RTA_DELTA=1`): it opens the options and picks
