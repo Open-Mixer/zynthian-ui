@@ -29,6 +29,11 @@ plugin-hostd 0.22.4, omx-clap-host 0.36.0, omx-panel 0.17.3, omx-plugins 0.22.4)
 (`ZYNTHIAN_WIRING_LAYOUT=V4`) and 800x480 (`V5`), with the stock look unless said; the renderer is loaded by its
 default name. The run is described at the top of the tool.
 
+The RTA pictures add a signal: a JACK client in the same container plays a sine, pink noise or music in a loop into
+the plugin's inputs, and `omx-rta-read` is omx-dsp's (devel 90a5cff3, built by `make install-rta-read`, the target its
+package installs from). The reverb pictures were taken with omx-panel's renderer built from lane/curve-vertical-step
+(see below); every other picture with the installed renderer.
+
 ## omx-strip, the channel strip, page by page
 
 omx-strip is the console's channel strip in one plugin: input, filters, gate, a parametric EQ of up to 32 bands
@@ -70,17 +75,144 @@ omx-panel's renderer:
 
 ![omx-strip, vintage look: Gate](panels/omx-strip-480x320-vintage-03-gate.png)
 
-## The other control groups: curves, meters, bar groups
+## Parameter groups: how a plugin's controls reach the knobs
 
-omx-strip shows switches, knobs and choices, but none of the panel's drawn groups. Those are on other plugins:
+Every plugin's controls are cut into **pages of four**, one page per screen, in one order: the **Easy** page first
+(the controls a quick setup needs, as the plugin declares them), then the plugin's own **sections** (`Gate`, `EQ: EQ 1`,
+`Comp`, `Split`), each kept whole. A section with more than four controls goes on over pages counted `n/m`
+(`Gate`, `Gate 2/3`, `Gate 3/3`). A section with an inner group is named by both (`EQ: EQ 1`, `Bands: Band 1 – Band 2`).
 
-| Group | Plugin | Picture |
+On the encoders: in the page list, the **select** knob moves through the pages and a press opens the page; on a page
+the **four knobs** move the four controls in the order the page shows them (top left, bottom left, top right, bottom
+right on V4). **Back** returns to the list. On a V5 (800x480) the list fills the left and the four controls stand on
+the right. A touch on a control selects it, a drag moves it.
+
+The pictures below were taken with the values set through the engine and read back from plugin-hostd, not at the
+plugin's defaults.
+
+### omx-strip: every kind a controller page holds
+
+omx-strip has no curve or meter, so it is controller pages alone. Each controller is drawn by its kind:
+
+| Kind | What it shows | omx-strip example |
 |---|---|---|
-| a transfer curve, a gain-reduction bar and four meters | omx-comp | ![omx-comp: Easy](panels/omx-comp-480x320-stock-00-easy.png) ![omx-comp: Comp](panels/omx-comp-480x320-stock-02-comp.png) |
-| the EQ's response curve | omx-eq8 | ![omx-eq8: Bands: Band 1 – Band 2](panels/omx-eq8-480x320-stock-02-bands-band-1-band-2.png) |
-| a bar group (31 bands) | omx-geq | ![omx-geq: Geq](panels/omx-geq-480x320-stock-02-geq.png) |
-| a bar group (the crossovers), gain reduction and five meters | omx-multiband | ![omx-multiband: Split](panels/omx-multiband-480x320-stock-02-split.png) |
-| a time response: a reverb's decay, a delay's taps | omx-reverb, omx-delay | ![omx-reverb: Reverb](panels/omx-reverb-480x320-stock-01-reverb.png) ![omx-delay: Taps](panels/omx-delay-480x320-stock-03-taps.png) |
+| a **knob** (a continuous value) | the value with its unit's symbol and an arc for where it stands in its range | Gate Threshold dB at -50.0, Gate Range dB at -30.0 |
+| a **switch** (on/off) | `on` or `off`, the arc full or empty | Gate on, EQ on |
+| a **choice** (an enumeration) | the chosen word | EQ 1 Type `Low Shelf` |
+| a **count** (a whole number) | the number | EQ Bands 4, Order 0 |
+
+| | |
+|---|---|
+| ![omx-strip: the page list](panels/omx-strip-set-480x320-stock-home.png) | ![omx-strip: Easy](panels/omx-strip-set-480x320-stock-00-easy.png) |
+| ![omx-strip: Gate, a switch and three knobs](panels/omx-strip-set-480x320-stock-03-gate.png) | ![omx-strip: EQ: EQ 1, a switch, a count, a choice and a knob](panels/omx-strip-set-480x320-stock-06-eq-eq-1.png) |
+| ![omx-strip: Order, the last page](panels/omx-strip-set-480x320-stock-17-order.png) | ![omx-strip on a V5: the page list](panels/omx-strip-set-800x480-stock-home.png) |
+
+With the OpenMixer vintage look the four controllers are drawn by omx-panel's renderer:
+
+![omx-strip, vintage look, V5: Gate](panels/omx-strip-set-800x480-vintage-03-gate.png)
+
+### The panel's drawn groups, on other plugins
+
+A plugin whose panel has a curve, a meter or a bar group shows the panel screen in the list's place: the page's
+four controls are still on the knobs, and the panel draws the page's section with the groups the plugin declares.
+
+| Group | What it shows | Plugin | Picture |
+|---|---|---|---|
+| **meters** | a level per meter, with its range (`-60 to 6 dBFS`) and its name; gain-reduction meters fill from the top of their range | omx-comp (four), omx-multiband (five) | ![omx-comp: Easy](panels/omx-comp-480x320-stock-set-00-easy.png) |
+| **a bar group** | a row of faders, one per member of the group, each with its value under it | omx-geq (31 bands), omx-multiband (the crossovers) | ![omx-geq: Geq](panels/omx-geq-480x320-stock-set-02-geq.png) ![omx-multiband: Split](panels/omx-multiband-480x320-stock-set-02-split.png) |
+| **a curve display** | what the plugin does to the signal, computed from its values (see Curves below) | omx-eq8, omx-comp, omx-reverb, omx-delay | ![omx-eq8: Bands: Band 1 – Band 2](panels/omx-eq8-480x320-stock-set-02-bands-band-1-band-2.png) |
+| **switches and choices on the panel** | a switch as a toggle, a choice as a button with its word | omx-comp's Kind, Detector Oversampling | ![omx-comp: Comp](panels/omx-comp-480x320-stock-set-02-comp.png) |
+
+On a V5 the same panels, larger:
+
+| | |
+|---|---|
+| ![omx-geq on a V5](panels/omx-geq-800x480-stock-set-02-geq.png) | ![omx-multiband on a V5: Split](panels/omx-multiband-800x480-stock-set-02-split.png) |
+| ![omx-comp on a V5: Easy](panels/omx-comp-800x480-stock-set-00-easy.png) | ![omx-eq8 on a V5](panels/omx-eq8-800x480-stock-set-02-bands-band-1-band-2.png) |
+
+## Curves
+
+A curve display draws what the plugin does, computed by plugin-hostd from the plugin's values as they are now
+(`curve_bind`, `curve_points`): it moves as a knob moves. The word `modelled` in its corner says it is computed from
+the values, not measured. The curve kinds the panels declare (omx-panel's `eq_response`, `transfer_curve` and
+`time_response`; its other display kinds, `meter` and `gain_reduction_bar`, are meters):
+
+| Kind | Plugin, values set | The x axis | The y axis | Picture (480x320, 800x480) |
+|---|---|---|---|---|
+| **EQ response** (`eq_response`) | omx-eq8: HPF on at 40 Hz; band 1 low shelf 100 Hz +6 dB; band 4 bell 400 Hz -9 dB Q 1.5; band 6 bell 2500 Hz +9 dB; band 8 high shelf -6 dB | frequency, 20 Hz to 20 kHz on a log axis | gain in dB, 0 dB in the middle | ![omx-eq8](panels/omx-eq8-480x320-stock-set-02-bands-band-1-band-2.png) ![omx-eq8, V5](panels/omx-eq8-800x480-stock-set-02-bands-band-1-band-2.png) |
+| **transfer curve** (`transfer_curve`) | omx-comp: threshold -30 dB, ratio 6, knee 12 dB, makeup 6 dB | the input level in dB | the output level in dB; the thin diagonal is 1:1, the curve bends under it past the threshold, softly across the knee | ![omx-comp](panels/omx-comp-480x320-stock-set-02-comp.png) ![omx-comp, V5](panels/omx-comp-800x480-stock-set-02-comp.png) |
+| **time response, a decay** (`time_response`) | omx-reverb: Hall, size 0.9, damping 0.3, predelay 30 ms, low cut 100 Hz | time in ms from the input | level in dB, from 0 down to the -60 dB floor: silence until the predelay, then the tail falling to the floor | ![omx-reverb](panels/omx-reverb-480x320-stock-set-01-reverb.png) ![omx-reverb, V5](panels/omx-reverb-800x480-stock-set-01-reverb.png) |
+| **time response, taps** (`time_response`) | omx-delay: 3 taps, time 400 ms, feedback 0.5, tap 2 gain 0.8 | time in ms from the input | each tap's level in dB, a stem from the floor, dimmer as the tone darkens it, with its leg's letter in ping-pong | ![omx-delay](panels/omx-delay-480x320-stock-set-03-taps.png) ![omx-delay, V5](panels/omx-delay-800x480-stock-set-03-taps.png) |
+
+omx-multiband draws no curve: its split is a bar group of crossovers and its bands are gain-reduction meters (above).
+The reverb with the vintage look, on a V5:
+
+![omx-reverb, vintage look, V5](panels/omx-reverb-800x480-vintage-set-01-reverb.png)
+
+## RTA: the measured spectrum under a curve
+
+Under an EQ response the panel draws the **measured spectrum** of the plugin's signal, the console's real-time
+analyser: the curve says what the EQ is set to do, the spectrum shows what the audio is. Today omx-eq8 is the plugin
+whose panel takes one (an `eq_response` display); a transfer curve or a time response has no frequency axis and takes
+none.
+
+While the panel is shown, `omx-rta-read` runs as the panel's child: it connects to the plugin's JACK ports (it only
+listens, it never feeds the mix), and ten times a second it writes the levels of log-spaced bands, which the panel
+hands to the renderer. When the panel is hidden the reader is stopped. The display then takes the console analyser's
+axes: frequency 20 Hz to 20 kHz on a log axis, level in dBFS on the window omx-dsp declares in `rta.json` (today -72 to 0
+dBFS, a graticule line every 12 dB).
+
+The four modes are the console's:
+
+| Mode | What is drawn |
+|---|---|
+| **post** | what the plugin gives: the output's spectrum, filled. The default. |
+| **pre** | what the plugin is given: the input's spectrum, filled. |
+| **both** | the output filled, the input as a dim line over it: where the fill stands above the line the EQ boosts, under it it cuts. |
+| **delta** | both, as two full lines with no fill, and the gap between them coloured where it is wider than omx-dsp's deadband: the boost colour where the output is louder, the cut colour where it is quieter. |
+
+Music through omx-eq8 (its curve set as in Curves above), at 800x480:
+
+| | |
+|---|---|
+| ![post](panels/omx-eq8-800x480-stock-rta-music-post.png) | ![pre](panels/omx-eq8-800x480-stock-rta-music-pre.png) |
+| ![both](panels/omx-eq8-800x480-stock-rta-music-both.png) | ![delta](panels/omx-eq8-800x480-stock-rta-music-delta.png) |
+
+At 480x320 (post, delta), and with the vintage look (both, V5):
+
+![post at 480x320](panels/omx-eq8-480x320-stock-rta-music-post.png)
+![delta at 480x320](panels/omx-eq8-480x320-stock-rta-music-delta.png)
+![both, vintage look, V5](panels/omx-eq8-800x480-vintage-rta-music-both.png)
+
+**The frequency axis, proved with sines.** A sine is one peak at its frequency. With omx-eq8 flat, a sine at 100 Hz,
+1 kHz and 10 kHz (-12 dBFS) gives one peak each, at the point of the log axis where that frequency falls (the three
+displays below, enlarged, top to bottom). Below a few hundred Hz a band is narrower than the analyser's resolution, so
+a low sine lights a few neighbouring bands (the 100 Hz peak is wider).
+
+![sines at 100 Hz, 1 kHz and 10 kHz](panels/omx-eq8-rta-sine-axis.png)
+
+| | | |
+|---|---|---|
+| ![100 Hz](panels/omx-eq8-800x480-stock-rta-sine-100.png) | ![1 kHz](panels/omx-eq8-800x480-stock-rta-sine-1k.png) | ![10 kHz](panels/omx-eq8-800x480-stock-rta-sine-10k.png) |
+
+Pink noise (equal energy per octave) shows the EQ's shape in the spectrum itself: post, and the delta, where the
+boost around 2.5 kHz is in the boost colour and the cuts (around 400 Hz, under the 40 Hz high-pass, above 12 kHz) in
+the cut colour:
+
+| | |
+|---|---|
+| ![pink noise, post](panels/omx-eq8-800x480-stock-rta-pink-post.png) | ![pink noise, delta](panels/omx-eq8-800x480-stock-rta-pink-delta.png) |
+
+**What it needs.** `omx-rta-read`, the package of that name built from omx-dsp, installed where the UI finds it on
+`PATH` (`ZYNTHIAN_OMX_RTA_READ` names another); omx-dsp's `rta.json` in the contract directory (omx-dsp-contract);
+omx-panel's renderer. Without the reader, or without `rta.json`, the curve is drawn with no spectrum and the reason
+is logged once. The reader reads the plugin's own JACK client: a plugin that shares one client with others in a
+grouped chain shows the input only if it is first, the output only if it is last, and no spectrum in the middle
+("no spectrum inside a grouped chain").
+
+**Switching the mode.** The panel takes the mode and the delta (`set_rta_mode` of the panel screen) and restarts the
+reader with the taps the new mode shows. No control on the Zynthian chooses it yet: the panel shows **post**. The
+pictures here choose each mode the way `tools/panel_screens.py` does (`RTA=pre|post|both`, `RTA_DELTA=1`).
 
 ## What was fixed for these pictures
 
@@ -107,7 +239,19 @@ Taken first on 2026-11-28 with six faults, each fixed where it was caused and th
   (`stems ...`), and this fork read past them. The panel gives them to the renderer now
   (`omx_panel_view_set_stems`, this fork, lane/omx-delay-taps), each with its leg's letter.
 
+- **No spectrum was drawn in post or both mode.** The panel asked JACK for the plugin's outputs with
+  `get_ports(..., is_input=False)`, but JACK-Client's `is_input` is a filter flag and `False` filters nothing: the
+  reader was given the inputs and the outputs as four POST legs and ended at once (status 2). The panel reads each
+  port's direction now (this fork, lane/rta-post-taps-are-outputs).
+- **omx-reverb's decay was an empty frame for any predelay above 0 ms.** omx-dsp answers the onset as two points at
+  one time (a vertical step at the predelay), and the renderer refused any curve whose x did not rise strictly. A
+  time response may stand at one time twice now (omx-panel lane/curve-vertical-step).
+
 ## What these pictures still show wrong
 
 - **`Ratio ratio`.** The contract's symbol for the unit `ratio` (omx-contract-data's param domain, PARAM_UNITS
   `ratio`, `x-symbol` "ratio") is the word itself; the contract declares no `:1` form, so the title shows the word.
+- **The RTA mode cannot be chosen on the Zynthian.** The panel shows post; pre, both and delta are reached only by
+  a caller of `set_rta_mode`, as the screenshot tool does.
+- **omx-comp's compIn and compOut meters stay empty** with pink noise playing into it, while compKey and compGr
+  move (the omx-comp pictures above). Not chased here.
