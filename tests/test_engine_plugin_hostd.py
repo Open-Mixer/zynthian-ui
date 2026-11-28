@@ -478,14 +478,15 @@ class test_protocol(plugin_hostd_case):
 
     def test_the_words_follow_the_installed_grammar(self):
         """The reader of words is plugin-hostd's Python client, and the installed grammar is the one it was written to:
-        quoted words with \\" as the only escape (core.abnf), a path percent-encoded (the section Pins and
-        qualification). An installed grammar that says otherwise needs a newer client."""
+        quoted words with \\" for a quote and \\\\ for a backslash (core.abnf, escaped-char, from plugin-hostd-protocol
+        0.21.3), a path percent-encoded (the section Pins and qualification). An installed grammar that says otherwise
+        needs a newer client."""
         directory, _ = ph.zynthian_plugin_hostd_protocol.daemon_file()
         with open(os.path.join(directory, "plugin-hostd-protocol.abnf")) as f:
             grammar_text = f.read()
         self.assertIn("quoted", grammar_text)
-        self.assertIn("escaped-quote", grammar_text)
-        self.assertRegex(grammar_text, r"escaped-quote\s*=\s*%x5C DQUOTE", "the quote is the only escape")
+        self.assertIn("escaped-char", grammar_text)
+        self.assertRegex(grammar_text, r"escaped-char\s*=\s*%x5C \(DQUOTE / %x5C\)", "a quote and a backslash are the escapes")
         limits = ph.zynthian_plugin_hostd_protocol.read(*reversed(ph.zynthian_plugin_hostd_protocol.daemon_file()))[0]["pin_limits"]
         path_rule = next(entry["meaning"] for entry in limits if entry["name"] == "PATH")
         self.assertIn("percent-encoded", path_rule)
@@ -686,13 +687,14 @@ class test_processor(plugin_hostd_case):
             self.assertEqual(fake.instances[instance], uri, "the daemon took the path whole")
 
     def test_a_preset_name_with_a_backslash_reaches_the_daemon_as_it_is(self):
-        """The grammar unescapes only a quote: a backslash doubled by the client would be a different name."""
+        """The grammar unescapes a quote and a backslash (escaped-char): the client doubles the backslash, and the daemon
+        reads the name back whole."""
         fake = self.serve()
         proc = self.add(self.chain(), "PH/clap:/usr/lib/clap/test.clap#org.test.synth")
         with tempfile.TemporaryDirectory() as my_data:
             proc.engine.my_data_dir = my_data
             path = proc.engine.save_preset(None, 'a\\b "c"')
-            self.assertIn('preset_save 1000 %s %s "a\\b \\"c\\""' % os.path.split(path), fake.lines)
+            self.assertIn('preset_save 1000 %s %s "a\\\\b \\"c\\""' % os.path.split(path), fake.lines)
             with open(path) as f:
                 self.assertEqual(json.load(f)["name"], 'a\\b "c"')
 
@@ -1095,6 +1097,18 @@ class test_pages(plugin_hostd_case):
         """The bands a screen's controls belong to, by the band number in their names ("Band 3 Gain" -> "3")."""
         return {m.group(1) for c in screen if c for m in [re.match(r"Band (\d+) ", c)] if m}
 
+    @staticmethod
+    def params_on(screen):
+        """The parameters a screen's band controls are, by the word after the band number ("Band 3 Gain" -> "Gain")."""
+        return {m.group(1) for c in screen if c for m in [re.match(r"Band \d+ (.+)$", c)] if m}
+
+    def assert_band_or_matrix_row(self, n, screen):
+        """A screen holds one band's controls, or one parameter of several bands: a row of omx-panel's served matrix
+        (omx-panel 0.17, the group model's matrix: the head row opens it, a one-band control pages after it). Never two
+        parameters of two bands."""
+        if len(self.bands_on(screen)) > 1:
+            self.assertEqual(len(self.params_on(screen)), 1, f"{n} is cut across two bands: {screen}")
+
     def test_omx_eq8_shows_eight_band_screens_each_opening_with_the_bands_on_off(self):
         self.assertEqual(self.family("omx-eq8"), "eq", "the channel's omx-plugins role meanings make it an EQ")
         proc = self.plugin("omx-eq8")
@@ -1107,14 +1121,17 @@ class test_pages(plugin_hostd_case):
         for n, k in heads:
             i = n[-1]
             self.assertEqual(k[:2], [f"Band {i} On", f"Band {i} Frequency"], n)
-            # the band's other controls follow on its screen and its own continuation, less those the Easy pages took
+            # the band's other controls follow on its screen, less those the Easy pages took; its type is the band's cell
+            # of the matrix row Type, which pages after the band screens
             own = [c for _, k in screens if self.bands_on(k) == {i} for c in k if c]
-            self.assertEqual(set(own), {f"Band {i} {w}" for w in ("On", "Frequency", "Gain", "Q", "Type")} - easy, n)
+            self.assertEqual(set(own), {f"Band {i} {w}" for w in ("On", "Frequency", "Gain", "Q")} - easy, n)
         for n, k in screens:
             if not n.startswith("Easy"):  # the Easy pages are omx-panel's picks over the whole plugin, one gain per band
-                self.assertLessEqual(len(self.bands_on(k)), 1, f"{n} is cut across two bands: {k}")
+                self.assert_band_or_matrix_row(n, k)
         self.assertTrue(all(c.endswith(" Gain") for c in easy), f"the Easy pages hold gains: {easy}")
-        bands = [n for n, _ in screens if n.startswith("Bands: ")]
+        types = [c for n, k in screens if n.startswith("Bands: Type") for c in k]
+        self.assertEqual(types, [f"Band {i} Type" for i in range(1, 9)], "the matrix row Type, a band per cell, in order")
+        bands = [n for n, _ in screens if n.startswith("Bands: ") and not n.startswith("Bands: Type")]
         self.assertEqual((bands[0], bands[-1]), ("Bands: HPF", "Bands: LPF"), "the edges are the model's: HPF first, LPF last")
         self.assertEqual(dict(screens)["Bands: LPF"], ["LPF On", "LPF Frequency", "LPF Slope", None])
 
@@ -1125,16 +1142,15 @@ class test_pages(plugin_hostd_case):
         got = [(n, [s[0] if s else None for s in rows]) for n, rows in proc.engine.pages()]
         self.assertEqual(got, self.recorded("calf-mbc", 4), "the engine adds, reorders and drops nothing")
         for n, k in screens:
-            self.assertLessEqual(len(self.bands_on(k)), 1, f"{n} is cut across two bands: {k}")
-        # a band of six is two screens of its own, opening with its bypass; band 1's first four are the Easy page's, and
-        # omx-panel (v0.15.1) keeps their slots hidden on band 1's own first screen, so its rest is on its continuation
+            self.assert_band_or_matrix_row(n, k)
+        # four slots: the matrix's head row is a screen per band, opening with its bypass (band 1's is the Easy page's,
+        # so it has no screen of its own), and the two parameters past the head row are each a row of the four bands
+        self.assertEqual(screens[0], ("Easy", ["Band 1 Bypass", "Band 1 Threshold", "Band 1 Ratio", "Band 1 Attack"]))
         for i in (2, 3, 4):
             self.assertEqual(dict(screens)[f"Band: Band {i}"], [f"Band {i} Bypass", f"Band {i} Threshold", f"Band {i} Ratio", f"Band {i} Attack"])
-            self.assertEqual(dict(screens)[f"Band: Band {i} 2"], [f"Band {i} Release", f"Band {i} Makeup", None, None])
-        self.assertEqual(screens[0], ("Easy", ["Band 1 Bypass", "Band 1 Threshold", "Band 1 Ratio", "Band 1 Attack"]))
-        self.assertEqual(screens[1], ("Band: Band 1", [None, None, None, None]))
-        self.assertEqual(screens[2], ("Band: Band 1 2", ["Band 1 Release", "Band 1 Makeup", None, None]))
-        self.assertEqual([n for n, _ in screens], ["Easy"] + [f"Band: Band {i}{s}" for i in (1, 2, 3, 4) for s in ("", " 2")])
+        for w in ("Release", "Makeup"):
+            self.assertEqual(dict(screens)[f"Band: {w}"], [f"Band {i} {w}" for i in (1, 2, 3, 4)])
+        self.assertEqual([n for n, _ in screens], ["Easy", "Band: Band 2", "Band: Band 3", "Band: Band 4", "Band: Release", "Band: Makeup"])
 
     def test_an_authored_controls_label_is_read_under_the_symbol_the_description_serves(self):
         """omx-panel serves a control under the name a session keys it by (the contract's `symbol`: an authored CLAP
@@ -1767,7 +1783,7 @@ class test_protocol_03(plugin_hostd_case):
 
 class test_no_old_daemons(plugin_hostd_case):
     """What a plugin-hostd that is too old to answer hello, the bulk verbs, plan or estimate gets: a refusal, never a
-    way around. The engine requires a daemon of the contract-versions floor."""
+    way around. The engine requires a daemon that answers them."""
 
     CLAP = "PH/clap:/usr/lib/clap/lsp-plugins.clap#in.lsp-plug.limiter_mono"
 
