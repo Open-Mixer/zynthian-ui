@@ -48,6 +48,13 @@ def owner_sources():
             text = node.get("text")
             if isinstance(node.get("code"), str) and isinstance(text, dict) and isinstance(text.get("en"), str):
                 out.setdefault(node["code"], (owner, text["en"]))
+            # a domain's codes item (x-kind codes, plugin-hostd-protocol 0.21 on): each member of its oneOf is a code,
+            # its `const`, with the English source sentence as its `x-text`
+            if node.get("x-kind") == "codes" and isinstance(node.get("oneOf"), list):
+                for member in node["oneOf"]:
+                    if isinstance(member, dict) and isinstance(member.get("const"), str) and \
+                            isinstance(member.get("x-text"), str):
+                        out.setdefault(member["const"], (owner, member["x-text"]))
             for v in node.values():
                 walk(v, owner)
         elif isinstance(node, list):
