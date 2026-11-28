@@ -176,6 +176,15 @@ class Screens(plugin_hostd_case):
                   f"{os.path.basename(engine.custom_gui_fpath or '-')}, displays "
                   f"{[d.get('kind') for d in layout.get('displays') or []]}, meters {len(layout.get('meters') or [])}",
                   flush=True)
+            if os.environ.get("DUMP") == "1" and engine.drawn:  # each display's reply, as plugin-hostd answers it
+                eph = sys.modules["zyngine.zynthian_engine_plugin_hostd"]
+                for k, _ in enumerate(layout.get("displays") or []):
+                    engine.curve_drawing(k)
+                    try:
+                        print(f"  curve_points {k}: {eph.daemon.call(eph.command('curve_points', engine.instance, k, 96))[1]!r}"[:400],
+                              flush=True)
+                    except Exception as e:
+                        print(f"  curve_points {k}: {e!r}", flush=True)
             screen = self.control_screen(proc)
             screen.build_view()
             screen.fill_list()
