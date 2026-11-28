@@ -120,43 +120,39 @@ jobs:
             echo "READER FROM BRANCH $SHA"
           fi
 
-      - name: Fetch omx-panel's gesture declaration and build its renderer
+      - name: Install omx-panel, its gesture declaration and its renderer from the channel
         run: |
-          apt-get install -y -qq --no-install-recommends git ca-certificates build-essential pkgconf libcjson-dev \
-            libomx-contract-dev libomxdsp-dev binutils omx-panel-contract
-          # omx-panel at the release tag of the version the channel levels serve (omx-panel-contract's), never a named
-          # commit: its renderer builds against the libomx-contract-dev and libomxdsp-dev those levels serve beside it (a
-          # commit named here went stale when omx-contract moved the PANEL_* items to omx-panel); the log says which
-          v=$(dpkg-query -W -f '${Version}' omx-panel-contract)
-          SHA=v${v%%[-~+]*}
-          git clone -q https://github.com/Open-Mixer/omx-panel /tmp/omx-panel
-          git -C /tmp/omx-panel checkout -q "$SHA"
-          test -f /tmp/omx-panel/schema/gestures.json
-          echo "ZYNTHIAN_OMX_GESTURES=/tmp/omx-panel/schema/gestures.json" >> "$GITHUB_ENV"
-          echo "GESTURES FROM TAG $SHA (omx-panel-contract $v)"
-          # the renderer's soname is the tag's own (.so.1 from omx-panel 0.17): read from its Makefile, never typed here
-          so=$(make -s -C /tmp/omx-panel/renderer --eval 'print-soname: ; @echo $(SONAME)' print-soname)
-          make -C /tmp/omx-panel/renderer "build/$so"
-          # the real command (dist/bin/omx-panel.mjs): the two tests that run it compare the recorded cut with it and
-          # drive the engine through it, and skip without OMX_PANEL_REAL, so the recordings could drift unseen
-          apt-get install -y -qq --no-install-recommends nodejs npm
-          (cd /tmp/omx-panel && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
-          test -f /tmp/omx-panel/dist/bin/omx-panel.mjs
-          echo "OMX_PANEL_REAL=node /tmp/omx-panel/dist/bin/omx-panel.mjs" >> "$GITHUB_ENV"
-          echo "ZYNTHIAN_OMX_PANEL_RENDER=/tmp/omx-panel/renderer/build/$so" >> "$GITHUB_ENV"
-          echo "ZYNTHIAN_OMX_PANEL_TOOLS=/tmp/omx-panel/tools" >> "$GITHUB_ENV"
+          # omx-panel as the channel levels serve it, the packages a Pi installs: the gesture declaration and the
+          # schema (omx-panel), the renderer (libomx-panel-render1) and the real command with its tools (omx-panel).
+          # Never a tag or a commit of its source: a devel wave serves versions no tag names yet (0.17.3 on
+          # devel-wave-2026-11-27-n3, tagged at staging), so a checkout of v<served version> found nothing there
+          apt-get install -y -qq --no-install-recommends omx-panel omx-panel-contract libomx-panel-render1 nodejs
+          dpkg-query -W omx-panel omx-panel-contract libomx-panel-render1
+          share=/usr/share/omx-panel
+          test -f "$share/schema/gestures.json"
+          echo "ZYNTHIAN_OMX_GESTURES=$share/schema/gestures.json" >> "$GITHUB_ENV"
+          # the renderer's soname is the package's own (.so.1 from omx-panel 0.17): read from what it installs
+          so=$(dpkg -L libomx-panel-render1 | grep -E '/libomx-panel-render\.so\.[0-9]+$' | head -1)
+          test -f "$so"
+          echo "renderer $so"
+          # the real command: the two tests that run it compare the recorded cut with it and drive the engine
+          # through it, and skip without OMX_PANEL_REAL, so the recordings could drift unseen
+          test -f "$share/bin/omx-panel.mjs"
+          echo "OMX_PANEL_REAL=node $share/bin/omx-panel.mjs" >> "$GITHUB_ENV"
+          echo "ZYNTHIAN_OMX_PANEL_RENDER=$so" >> "$GITHUB_ENV"
+          echo "ZYNTHIAN_OMX_PANEL_TOOLS=$share/tools" >> "$GITHUB_ENV"
 
       - name: Assemble the contract root the literal gate reads (#4)
         run: |
           # the owners' contract packages, beside omx-contract-data and plugin-hostd-protocol-contract installed above;
-          # omx-panel's schema is the commit fetched above. tools/restated_declarations.py names what a root lacks.
+          # omx-panel's schema is the one its package installs. tools/restated_declarations.py names what a root lacks.
           apt-get install -y -qq --no-install-recommends omx-clap-core-contract omx-dsp-contract omx-plugins-contract \
             plugin-db-contract $HOSTD_PINS
           dpkg-query -W omx-clap-core-contract omx-dsp-contract omx-plugins-contract plugin-db-contract plugin-hostd-contract
           mkdir -p /tmp/contract-root/omx-panel
           ln -s /usr/share/omx-contract /tmp/contract-root/omx-contract
           ln -s /usr/share/plugin-hostd-protocol /tmp/contract-root/plugin-hostd-protocol
-          ln -s /tmp/omx-panel/schema /tmp/contract-root/omx-panel/schema
+          ln -s /usr/share/omx-panel/schema /tmp/contract-root/omx-panel/schema
           echo "RESTATED_CONTRACT_ROOT=/tmp/contract-root" >> "$GITHUB_ENV"
 
 
