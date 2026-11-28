@@ -35,7 +35,7 @@ from queue import Empty, SimpleQueue
 from pathlib import Path
 from time import monotonic
 from datetime import datetime
-from threading import Thread, Lock, RLock, Event
+from threading import Thread, Lock, Event
 from websocket_server import WebsocketServer
 
 # Zynthian specific modules
@@ -50,6 +50,7 @@ from zyngine.zynthian_state_manager import zynthian_state_manager
 
 from zyngui import zynthian_gui_config
 from zyngui import zynthian_gui_keybinding
+from zyngine import zynthian_mainloop_lock
 from zyngui.multitouch import MultiTouch
 
 from zyngui.zynthian_gui_none import zynthian_gui_none
@@ -178,7 +179,14 @@ class zynthian_gui:
         self.screen_history = []
         self.current_screen = None
         self.screen_timer_id = None
-        self.screen_lock = RLock()          # Reentrant lock object to avoid concurrence problems when showing/closing screens
+        # Waits for Tk calls from other threads: the main thread can't deadlock waiting for this lock
+        # while a thread showing a screen holds it (see zynthian_mainloop_lock).
+        try:
+            zynthian_mainloop_lock.set_tk(zynthian_gui_config.top.tk)
+        except Exception as e:
+            logging.error(f"Can't register the Tk main thread => {e}")
+        self.screen_lock = zynthian_mainloop_lock.MainLoopLock()  # Reentrant lock to avoid concurrence problems when showing/closing screens
+        self.busy_screen_pending = False    # True while a loading screen update is queued for the main thread
         self.current_processor = None
 
         self.state_manager = zynthian_state_manager()
@@ -2675,7 +2683,7 @@ class zynthian_gui:
     def get_midi_learn_screen_obj(self):
         if self.current_screen == "chain_control" and self.screens["chain_control"].subscreen_name == "control":
             return self.screens["chain_control"].subscreen
-        elif self.current_screen in ("alsa_mixer", "audio2midi", "midi_key_range"):
+        elif self.current_screen in ("alsa_mixer", "tempo", "audio2midi", "midi_key_range"):
             return self.screens[self.current_screen]
 
     def cuia_enable_midi_learn_cc(self, params=None):
@@ -3688,39 +3696,11 @@ class zynthian_gui:
                 continue
             if self.state_manager.is_busy() and (monotonic() - self.state_manager.busy_ts) > 0.1 :
                 busy_timeout += 1
-                busy_message = self.state_manager.get_busy_message()
-                busy_details = self.state_manager.get_busy_details()
-                # Show loading screen if busy and busy message
-                if self.current_screen != "loading":
-                    if busy_message:
-                        with self.screen_lock:
-                            # Re-check under lock: busy may have ended and another screen shown meanwhile
-                            if self.state_manager.is_busy() and self.current_screen != "loading":
-                                self.show_loading(busy_message, busy_details)
-                else:
-                    busy_error = self.state_manager.get_busy_error()
-                    if busy_error:
-                        self.screens['loading'].set_error(busy_error)
-                    else:
-                        busy_warning = self.state_manager.get_busy_warning()
-                        if busy_warning:
-                            self.screens['loading'].set_warning(busy_warning)
-                        else:
-                            busy_success = self.state_manager.get_busy_success()
-                            if busy_success:
-                                self.screens['loading'].set_success(busy_success)
-                            elif busy_message:
-                                self.screens['loading'].set_title(busy_message)
-                    if busy_details:
-                        self.screens['loading'].set_details(busy_details)
+                self.request_busy_screen_update()
             else:
                 busy_timeout = 0
                 if self.current_screen == "loading":
-                    with self.screen_lock:
-                        # Re-check under lock: another thread may have shown a new screen after
-                        # ending busy (e.g. alsa_mixer from audio_in). Don't close that one.
-                        if self.current_screen == "loading" and not self.state_manager.is_busy():
-                            self.close_screen("loading")
+                    self.request_busy_screen_update()
 
             try:
                 if self.current_screen:
@@ -3733,7 +3713,54 @@ class zynthian_gui:
 
             sleep(0.1)
 
+    def request_busy_screen_update(self):
+        """Ask the main (Tk) thread to show, update or close the loading screen (see busy_screen_update)"""
+
+        if not self.busy_screen_pending:
+            self.busy_screen_pending = True
+            self.after_idle(self.busy_screen_update)
+
+    def busy_screen_update(self):
+        """Show, update or close the loading screen to match the busy state.
+
+        Runs in the main (Tk) thread, so the busy thread doesn't make Tk calls for it.
+        """
+
+        self.busy_screen_pending = False
+        with self.screen_lock:
+            # Checked under the lock: busy may have ended and another screen shown meanwhile
+            if self.state_manager.is_busy():
+                busy_message = self.state_manager.get_busy_message()
+                busy_details = self.state_manager.get_busy_details()
+                # Show loading screen if busy and busy message
+                if self.current_screen != "loading":
+                    if busy_message:
+                        self.show_loading(busy_message, busy_details)
+                    return
+                busy_error = self.state_manager.get_busy_error()
+                if busy_error:
+                    self.screens['loading'].set_error(busy_error)
+                else:
+                    busy_warning = self.state_manager.get_busy_warning()
+                    if busy_warning:
+                        self.screens['loading'].set_warning(busy_warning)
+                    else:
+                        busy_success = self.state_manager.get_busy_success()
+                        if busy_success:
+                            self.screens['loading'].set_success(busy_success)
+                        elif busy_message:
+                            self.screens['loading'].set_title(busy_message)
+                if busy_details:
+                    self.screens['loading'].set_details(busy_details)
+            elif self.current_screen == "loading":
+                # Another thread may have shown a new screen after ending busy (e.g. alsa_mixer from audio_in):
+                # only the loading screen is closed.
+                self.close_screen("loading")
+
     def wait_close_loading(self, time=0):
+        # The main thread shows and closes the loading screen: it can't wait for that
+        if zynthian_mainloop_lock.in_main_thread():
+            return
         while self.current_screen == "loading":
             sleep(0.05)
         if time > 0:
@@ -3742,6 +3769,9 @@ class zynthian_gui:
                 sleep(dt)
 
     def wait_show_loading(self, time=0):
+        # The main thread shows and closes the loading screen: it can't wait for that
+        if zynthian_mainloop_lock.in_main_thread():
+            return
         while self.current_screen != "loading":
             sleep(0.05)
         if time > 0:

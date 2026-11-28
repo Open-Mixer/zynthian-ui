@@ -32,7 +32,7 @@ import logging
 import alsaaudio
 import traceback
 from time import sleep
-from threading import Thread, Lock
+from threading import Thread
 
 # Zynthian specific modules
 import zynconf
@@ -41,6 +41,7 @@ from zyngui import zynthian_gui_config
 from zynautoconnect.mod_ui_routes import drop_mod_ui_routes
 from zynautoconnect.hosted_nodes import hosted_instance, client_of_instance
 from zynautoconnect.unrouted_chains import say_unrouted
+from zyngine.zynthian_mainloop_lock import MainLoopLock
 
 # -------------------------------------------------------------------------------
 # Configure logging
@@ -1787,8 +1788,9 @@ def start(sm):
     except Exception as e:
         logger.error(f"Can't load sidechain map ({e})")
 
-    # Create Lock object (Mutex) to avoid concurrence problems
-    lock = Lock()
+    # Create Lock object (Mutex) to avoid concurrence problems. The UI main thread takes it (e.g. chain
+    # routing changes) while the autoconnect thread may reach UI code holding it: MainLoopLock avoids deadlocks.
+    lock = MainLoopLock(reentrant=False)
 
     # Start port change checking thread
     thread = Thread(target=auto_connect_thread, args=())
