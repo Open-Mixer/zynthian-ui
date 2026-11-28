@@ -116,7 +116,9 @@ jobs:
           ref=
           for r in "v$v" origin/testing origin/devel; do
             git -C /tmp/plugin-db rev-parse -q --verify "$r^{commit}" >/dev/null || continue
-            if [ "$r" = "v$v" ] || git -C /tmp/plugin-db show "$r:debian/changelog" | head -1 | grep -qF "($v)"; then ref=$r; break; fi
+            # the changelog's first line read whole (sed reads to the end: no early close for pipefail to see as SIGPIPE)
+            top=$(git -C /tmp/plugin-db show "$r:debian/changelog" | sed -n 1p)
+            if [ "$r" = "v$v" ] || [[ $top == *"($v)"* ]]; then ref=$r; break; fi
           done
           [ -n "$ref" ] || { echo "::error::plugin-db $v is served, and no tag or build branch of its source is $v"; exit 1; }
           git -C /tmp/plugin-db checkout -q "$ref"
