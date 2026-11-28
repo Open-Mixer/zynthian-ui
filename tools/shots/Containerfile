@@ -38,6 +38,12 @@ RUN apt-get update -qq \
 # oyaml (zynthian-ui's requirements.txt) is in no Debian release: pip, as zynthian-sys installs it on the Pi
 RUN apt-get install -y -qq --no-install-recommends python3-pip && pip install -q --break-system-packages oyaml \
  && apt-get clean
+# omx-dsp's contract (the curve words, the RTA's window, the meter view law's numbers): the newest version this set of
+# channels can install, since a newer one may need an omx-contract-data no channel carries yet
+RUN for v in $(apt-cache madison omx-dsp-contract | awk '{print $3}'); do \
+      apt-get install -y -qq --no-install-recommends "omx-dsp-contract=$v" >/dev/null 2>&1 \
+        && { echo "shots: omx-dsp-contract $v installed"; break; }; \
+    done; dpkg-query -W omx-dsp-contract; apt-get clean
 # optional: the RTA's reader (omx-dsp's omx-rta-read) and the panel renderer (stages 1-2 of zynthian-ui#93 only);
 # a channel without one is named here, and capture.sh says which pictures it cannot take
 RUN for p in omx-rta-read libomx-panel-render1; do \
