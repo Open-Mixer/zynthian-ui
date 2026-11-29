@@ -803,6 +803,14 @@ def output_set(line):
 
 READER = "omx-rta-read"
 MODES = ("pre", "post", "both")
+# the four choices a user is offered, in the console's order, each the (mode, delta) the reader and the view take: the
+# delta is both, drawn as the gap (docs/openmixer-panels-on-zynthian.md, RTA)
+RTA_CHOICES = {"post": ("post", False), "pre": ("pre", False), "both": ("both", False), "delta": ("both", True)}
+
+
+def rta_choice_word(mode, delta):
+    """The choice's word of a (mode, delta): its key in RTA_CHOICES."""
+    return next(w for w, md in RTA_CHOICES.items() if md == (mode, bool(delta)))
 
 
 def rta_argv(mode, post_ports, pre_ports, bands, exe=None):
