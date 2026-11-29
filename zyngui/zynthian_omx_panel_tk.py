@@ -499,7 +499,7 @@ class TkPanel:
             self.text(b.x + b.w / 2, box.y + box.h, label, cfg.color_tx_off, anchor="s", size=max(6, lh - 2))
             part = {"box": b}
             try:
-                part["view"] = meter_view.Meter(m.get("min", -60), m.get("max", 0))
+                part["view"] = meter_view.Meter(m.get("min", -60), m.get("max", 0), kind=m.get("kind"))
             except meter_view.Absent as e:
                 say_once(("meter", str(e)), "%s: the panel's meters are not drawn", e)
                 self.meter_parts[n] = part
@@ -514,8 +514,12 @@ class TkPanel:
             return
         fill, marker = part["view"].tick(value, elapsed)
         b = part["box"]
-        self.c.coords(part["fill"], b.x, b.y + b.h * (1 - fill), b.x + b.w, b.y + b.h)
-        y = b.y + b.h * (1 - marker)
+        if part["view"].down:  # a gain reduction hangs from the top
+            self.c.coords(part["fill"], b.x, b.y, b.x + b.w, b.y + b.h * fill)
+            y = b.y + b.h * marker
+        else:
+            self.c.coords(part["fill"], b.x, b.y + b.h * (1 - fill), b.x + b.w, b.y + b.h)
+            y = b.y + b.h * (1 - marker)
         self.c.coords(part["marker"], b.x, y, b.x + b.w, y)
 
     # ---- values: items move, no image
