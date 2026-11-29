@@ -124,6 +124,24 @@ class PinchOnTouch(panel_case):
         self.assertNotEqual(self.zctrls["gain"].value, 0.0)
         self.assertEqual(self.zctrls["cutoff"].value, 1000.0)
 
+    def test_a_finger_where_its_slots_last_one_lifted_is_a_finger(self):
+        """zynthian-ui#176, on the runner's uinput: the kernel sends a slot's value only when it changes, so a finger that
+        lands where the slot's last finger lifted comes with a tracking id and no X or Y. It is down at the held place."""
+        got = []
+        slots = touch.Slots(lambda *e: got.append(e[:2] + tuple(round(v) for v in e[2:4])), ((0, DEV), (0, DEV)),
+                            (self.w, self.h))
+        xa, ya = self.dev(100, 20)
+        for feed in ((SLOT, 0), (TID, 7), (X, xa), (Y, ya)):
+            slots.feed(A, *feed)
+        slots.feed(touch.EV_SYN, touch.SYN_REPORT, 0, 0)
+        slots.feed(A, TID, -1)
+        slots.feed(touch.EV_SYN, touch.SYN_REPORT, 0, 50)
+        slots.feed(A, TID, 8)  # the same slot, the same place: no X, no Y
+        slots.feed(touch.EV_SYN, touch.SYN_REPORT, 0, 500)
+        down = [e for e in got if e[0] == "down"]
+        self.assertEqual(len(down), 2, f"the second finger was never down: {got}")
+        self.assertEqual(down[1][1:], ("touch8",) + down[0][2:], "down where the slot's last finger was")
+
 
 class EvdevRefusals(unittest.TestCase):
 

@@ -604,19 +604,17 @@ class TkPanel:
                 return g
         return None
 
+    # a press, its motion and its release: the strips' routing (zynthian_panel_gestures.Held), a second finger the held
+    # control's; looked up when called, so a stand-in of the gestures module never becomes this class's base
+
     def press(self, x, y, t, pid="mouse1", ptype="mouse"):
-        self.pressed = self.target(x, y)
-        if self.pressed:
-            self.pressed.press(x, y, t, pid, ptype)
+        return gestures.Held.press(self, x, y, t, pid, ptype)
 
     def motion(self, x, y, t, pid="mouse1", fine=False):
-        if self.pressed:
-            self.pressed.motion(x, y, t, pid, fine)
+        return gestures.Held.motion(self, x, y, t, pid, fine)
 
     def release(self, x, y, t, pid="mouse1"):
-        if self.pressed:
-            self.pressed.release(x, y, t, pid)
-            self.pressed = None
+        return gestures.Held.release(self, x, y, t, pid)
 
     def step(self, x, y, n, t, coarse=False):
         g = self.target(x, y)

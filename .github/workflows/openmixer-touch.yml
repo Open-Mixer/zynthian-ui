@@ -1,0 +1,73 @@
+name: openmixer touch
+
+# The OpenMixer panels on a touch screen (zynthian-ui#176): tools/panel_touch.py in the shots image (tools/shots), with a
+# virtual multi-touch screen made through the runner's /dev/uinput and read by Zynthian's MultiTouch and by the panel's
+# own reader, over the control screens of real omx-eq8 and omx-comp on plugin-hostd. Each arm must pass, and each
+# sabotage must fail on the assertion it breaks: a sabotage that passes means the arm proves nothing.
+on:
+  pull_request:
+  push:
+    branches: [vangelis]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  touch:
+    name: the panels on a virtual touch screen (uinput, debian:trixie amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # the channel levels of openmixer-tests.yml: on a pull request the devel wave above staging, else staging
+      CHANNELS: ${{ github.event_name == 'pull_request' && format('staging {0} {1}', vars.OMX_DEVEL_BASE, vars.OMX_DEVEL_CHANNEL) || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The kernel's uinput
+        run: |
+          sudo modprobe uinput
+          ls -l /dev/uinput
+          # capture.sh, run by root, makes its build context under root's home
+          sudo mkdir -p /root/.cache
+
+      - name: The arms (pointer, slots) under V4 and TOUCH_ONLY, and the sabotages
+        shell: bash
+        run: |
+          set -uo pipefail
+          out=$RUNNER_TEMP/touch
+          run() {  # <name> <expect pass|fail> <message a failure must carry> <capture.sh --env ...>
+            local name=$1 expect=$2 must=$3; shift 3
+            sudo tools/shots/capture.sh --touch --script tools/panel_touch.py --plugins "eq8 comp" --sizes 480x320 \
+              --looks stock --wirings "V4 TOUCH_ONLY" --channels "$CHANNELS" --env PYTEST_EXTRA=--maxfail=50 \
+              --out "$out/$name" "$@" > "$out-$name.txt" 2>&1
+            local rc=$?
+            cat "$out-$name.txt"
+            grep -hE '^  |passed|failed|^E ' "$out/$name"/logs/*-stock.log | grep -vE '^  File|WARNING' | cut -c1-300
+            if [ "$expect" = pass ]; then
+              [ "$rc" = 0 ] || { echo "::error::touch arm $name failed"; return 1; }
+            else
+              [ "$rc" != 0 ] || { echo "::error::sabotage $name passed: the arm proves nothing"; return 1; }
+              grep -qF -- "$must" "$out/$name"/logs/*-stock.log || { echo "::error::sabotage $name failed, not on: $must"; return 1; }
+            fi
+          }
+          mkdir -p "$out"
+          bad=0
+          run pointer pass "" --env TOUCH_ARM=pointer || bad=1
+          run slots pass "" --env TOUCH_ARM=slots || bad=1
+          # the touch reaches the panel through the slots alone: the pointer handlers unbound change nothing
+          run slots-without-pointer pass "" --env TOUCH_ARM=slots --env TOUCH_SABOTAGE=unbind-pointer || bad=1
+          run sabotage-pointer fail "a drag on a knob moved nothing" --env TOUCH_ARM=pointer --env TOUCH_SABOTAGE=unbind-pointer || bad=1
+          run sabotage-slots fail "the pinch on a band handle did not change its Q" --env TOUCH_ARM=slots --env TOUCH_SABOTAGE=no-slots || bad=1
+          exit $bad
+
+      - name: The logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: touch-logs
+          path: ${{ runner.temp }}/touch*
+          if-no-files-found: ignore
