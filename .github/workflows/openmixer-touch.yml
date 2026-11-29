@@ -31,6 +31,8 @@ jobs:
         run: |
           sudo modprobe uinput
           ls -l /dev/uinput
+          # capture.sh, run by root, makes its build context under root's home
+          sudo mkdir -p /root/.cache
 
       - name: The arms (pointer, slots) under V4 and TOUCH_ONLY, and the sabotages
         shell: bash
