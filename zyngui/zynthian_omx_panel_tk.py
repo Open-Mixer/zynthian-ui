@@ -143,6 +143,33 @@ class TkPanel:
         never above the UI's font size, never under 7 px."""
         return int(max(7, min(zynthian_gui_config.font_size, width / (max(1, chars) * 0.6))))
 
+    def measure(self, text, px):
+        """The width in px of <text> in the UI's font at <px> px high: Tk's own measure on a real canvas, else about 0.6
+        of the height a character (as fit() takes it)."""
+        try:
+            from tkinter import font as tkfont
+            return tkfont.Font(root=self.c, family=zynthian_gui_config.font_family, size=-int(px)).measure(text)
+        except Exception:
+            return len(text) * 0.6 * px
+
+    def fitting(self, labels, width):
+        """(labels, px): the largest font, from the UI's size down to 7 px, at which every label measures within <width>;
+        where none fits even at 7 px, the words two labels or more share are dropped from them first ("Band 1" ->
+        "1", "HPF" stays), so a column's head is never drawn into the next one."""
+        def largest(texts):
+            for px in range(int(zynthian_gui_config.font_size), 6, -1):
+                if all(self.measure(t, px) <= width for t in texts):
+                    return px
+            return None
+        px = largest(labels)
+        if px is None:
+            words = [t.split() for t in labels]
+            shared = {w for ws in words for w in ws if sum(w in other for other in words) > 1}
+            short = [" ".join(w for w in ws if w not in shared) or " ".join(ws) for ws in words]
+            px = largest(short)
+            labels = short
+        return labels, px or 7
+
     def text(self, x, y, text, colour, anchor="nw", size=None):
         """<size>: the font's height in px (Tk's negative size: pixels, whatever the display's dpi)."""
         px = size or max(8, int(zynthian_gui_config.font_size * 0.8))
@@ -192,10 +219,9 @@ class TkPanel:
         extra = [i for i in indices if self.symbols[i] not in placed]
         nrows = len(cells) + (1 if extra else 0)
         cw, ch = (box.w - lw) / ncols, (box.h - hh) / nrows
-        longest = max([len(h.get("label") or "") for h in heads] + [1])
-        for k, head in enumerate(heads[:ncols]):
-            self.text(box.x + lw + (k + 0.5) * cw, box.y, head.get("label") or "", cfg.color_tx, anchor="n",
-                      size=self.fit(cw - 2, longest))
+        labels, px = self.fitting([h.get("label") or "" for h in heads[:ncols]], cw - 2)
+        for k, label in enumerate(labels):
+            self.text(box.x + lw + (k + 0.5) * cw, box.y, label, cfg.color_tx, anchor="n", size=px)
         longest = max([len(r.get("label") or "") for r in rows] + [1])
         for r, row in enumerate(cells):
             label = rows[r].get("label") if r < len(rows) else ""
