@@ -246,6 +246,26 @@ class ValuesMoveItems(TkPanelCase):
         guide = c.items[view.curves[k]["guide"]]["coords"]
         self.assertEqual(guide, (inner.x, inner.y + inner.h, inner.x + inner.w, inner.y))
 
+    def test_a_spectrum_frame_moves_bars_under_the_curve(self):
+        view, c, zctrls, _ = self.panel("omx-eq8")
+        view.set_curve(0, [(20.0, 0.0), (20000.0, 0.0)])
+        built = list(self.images)
+        window = (-90.0, 0.0, 10.0)
+        self.assertTrue(view.set_spectrum(0, None, "post", False, window), "a log-frequency display takes a spectrum")
+        hz = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]
+        frame = {"hz": hz, "post": ([-30.0] * 10, [-20.0] * 10), "pre": None, "diff": None}
+        self.assertTrue(view.set_spectrum(0, frame, "post", False, window))
+        bars = view.curves[0]["spectrum"]
+        self.assertEqual(len(bars), 10)
+        inner = view.curves[0]["inner"]
+        top = c.items[bars[5]]["coords"][3]
+        self.assertAlmostEqual(top, inner.y + inner.h - (60.0 / 90.0) * inner.h, msg="-30 dB in a -90..0 window")
+        self.assertEqual(self.images, built, "a frame makes no image")
+
+    def test_a_transfer_curve_takes_no_spectrum(self):
+        view, c, zctrls, _ = self.panel("omx-comp")
+        self.assertFalse(view.set_spectrum(next(iter(view.curves)), None, "post", False, (-90.0, 0.0, 10.0)))
+
 
 class Meters(TkPanelCase):
 
