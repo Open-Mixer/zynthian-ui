@@ -23,9 +23,9 @@
 # panel reads the screen (EvdevSource) beside MultiTouch, as on a Zynthian whose touch device it may open.
 # TOUCH_SABOTAGE: "unbind-pointer" (the canvas's pointer handlers unbound), "no-slots" (the panel's slots dropped).
 #
-# TOUCH_FEED: "uinput" (default), a kernel device through /dev/uinput, the proof; "pipe", the same input_event bytes
-# written to the two readers through pipes, for a machine whose /dev/uinput is refused (no kernel node: device
-# discovery and the kernel's delivery are not exercised). A uinput run needs /dev/uinput and the device's node:
+# TOUCH_FEED: "uinput" (default), a kernel device through /dev/uinput, the proof; "pipe", the input_event bytes written
+# to the two readers through pipes, filtered as the kernel's input core filters a multi-touch device's (Touchscreen.write),
+# for a machine whose /dev/uinput is refused (no kernel node: device discovery and the kernel itself are not exercised). A uinput run needs /dev/uinput and the device's node:
 #
 #   sudo modprobe uinput
 #   sudo tools/shots/capture.sh --touch --script tools/panel_touch.py --plugins "eq8 comp" --sizes 480x320 \
@@ -85,6 +85,7 @@ class Touchscreen:
             self.pipes = []
         else:
             self.ui = None
+            self.slot, self.sent_slot, self.held = 0, 0, {}  # the input core's state, see write
             self.pipes = [os.pipe(), os.pipe()]  # MultiTouch's, the panel's
             for _, w in self.pipes:
                 os.set_blocking(w, False)
@@ -94,6 +95,24 @@ class Touchscreen:
         if self.ui:
             self.ui.write(etype, code, value)
             return
+        # what the kernel's input core does to a multi-touch device's stream (uinput sets its slots up): a value equal to
+        # the one the slot (or the axis, or the key) holds is not sent, and ABS_MT_SLOT is sent only before a value of
+        # another slot than the last one sent; so a finger that lands where its slot's last finger was carries no X or Y
+        if etype == E.EV_ABS and code == E.ABS_MT_SLOT:
+            self.slot = value
+            return
+        if etype in (E.EV_ABS, E.EV_KEY):
+            mt = etype == E.EV_ABS and E.ABS_MT_SLOT < code <= E.ABS_MT_TOOL_Y
+            held = self.held.setdefault(self.slot if mt else None, {})
+            if held.get((etype, code)) == value:
+                return
+            held[(etype, code)] = value
+            if mt and self.slot != self.sent_slot:
+                self.sent_slot = self.slot
+                self.emit(E.EV_ABS, E.ABS_MT_SLOT, self.slot)
+        self.emit(etype, code, value)
+
+    def emit(self, etype, code, value):
         now = time.time()
         raw = struct.pack(self.FORMAT, int(now), int((now % 1) * 1e6), etype, code, value)
         for _, w in self.pipes:
