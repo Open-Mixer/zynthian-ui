@@ -288,6 +288,27 @@ class Meters(TkPanelCase):
         span = 6 - (-60)
         self.assertAlmostEqual((fell - top) / b.h, 18.0 / span, places=6, msg="the fall is omx-dsp's: 18 dB/s")
 
+    def test_a_gain_reduction_meter_hangs_from_the_top(self):
+        # METER_DECIMATION keeps a gainReduction's deepest value: 0 dB is no reduction, an empty bar, and the bar grows
+        # down from the top as the reduction deepens (omx-comp's compGr, -60..0 dB). Drawn as a level, 0 dB filled it.
+        door = build_door()
+        if door is None:
+            self.skipTest("no compiler or no omx-dsp header to build the door from")
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_OMX_METER_VIEW": door}):
+            self.module.meter_view._door.clear()
+            view, c, _, _ = self.panel("omx-comp")
+        i = next(i for i, m in enumerate(recorded("omx-comp")["meters"]) if m["symbol"] == "compGr")
+        part = view.meter_parts[i]
+        b = part["box"]
+        view.set_meter(i, 0.0, 0.0)
+        x0, y0, x1, y1 = c.items[part["fill"]]["coords"]
+        self.assertAlmostEqual(y1 - y0, 0.0, msg="no reduction: an empty bar")
+        view.set_meter(i, -12.0, 0.0)
+        x0, y0, x1, y1 = c.items[part["fill"]]["coords"]
+        self.assertAlmostEqual(y0, b.y, msg="the bar hangs from the top")
+        self.assertAlmostEqual((y1 - y0) / b.h, 12.0 / 60.0, places=6, msg="12 dB of a 60 dB span")
+        self.assertAlmostEqual(c.items[part["marker"]]["coords"][1], y1, msg="the marker takes the deepest at once")
+
 
 class Input(TkPanelCase):
 
