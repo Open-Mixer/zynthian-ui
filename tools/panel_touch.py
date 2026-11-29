@@ -283,8 +283,8 @@ class Touch(panel_screens.Screens):
         screen.set_mode_control()
         screen.select(page)
         self.pump(screen)
-        widget = next(w for w in screen.widgets.values() if hasattr(w, "tk_view") and w.shown)
-        view = widget.tk_view()
+        widget = next(w for w in screen.widgets.values() if hasattr(w, "build_drawn") and w.shown)
+        view = widget.drawn
         self.assertIsNotNone(view, f"{stem}: the panel is not drawn by Zynthian's Tk view")
         for k, curve in view.curves.items():
             if curve.get("handles") and "frame" not in curve:

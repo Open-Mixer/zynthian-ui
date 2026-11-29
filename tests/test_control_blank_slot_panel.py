@@ -2,13 +2,13 @@
 #
 # A control page with a blank slot, through the control screen to the panel (zynthian-ui#76): plugin-hostd's pages keep
 # a slot omx-panel leaves empty as None (zynthian-ui#52), and the control screen hands the page's four slots to the
-# panel widget, which reads every one of them: for the renderer's part of the panel (page_keys), for the strips it
-# draws without the renderer (zynthian_panel_gestures.Panel), and on every refresh. A blank slot is drawn empty: the
-# renderer's part holds the page's controls and no other, a strip stays in its own slot's row, and the screen opens
+# panel widget, which reads every one of them: for the Tk panel's part of the panel (page_keys), for the strips it
+# draws for a plugin with no drawn part (zynthian_panel_gestures.Panel), and on every refresh. A blank slot is drawn
+# empty: the Tk panel's part holds the page's controls and no other, a strip stays in its own slot's row, and the screen opens
 # the next page.
 #
 # The control screen (set_controller_screen, show_widget, plot_zctrls), the panel widget, the gestures and the
-# processor are the real files; tkinter, the widget's base, the touch layer and the renderer's view are stand-ins.
+# processor are the real files; tkinter, the widget's base, the touch layer and the Tk panel are stand-ins.
 #
 # Copyright (C) 2026 Pau Aliagas
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -50,7 +50,7 @@ def no_touch():
 
 
 def load_widget():
-    """zyngui/zynthian_widget_omx_panel.py over the real gestures and panel view; (its module, the modules it saw)."""
+    """zyngui/zynthian_widget_omx_panel.py over the real gestures and panel data; (its module, the modules it saw)."""
     engine = types.ModuleType("zyngine")
     engine.__path__ = [os.path.join(ROOT, "zyngine")]
     config = stand_in("zyngui.zynthian_gui_config", color_bg="#000000", color_tx="#ffffff", color_tx_off="#888888",
@@ -62,8 +62,7 @@ def load_widget():
         "zyngui.zynthian_gui_config": config,
         "zyngui.zynthian_widget_base": stand_in("b", zynthian_widget_base=base),
     }
-    for name in ("zyngine.zynthian_omx_panel_view", "zyngine.zynthian_panel_gestures", "zyngine.zynthian_position_law",
-                 "zyngui.zynthian_gui_omx_panel_image"):
+    for name in ("zyngine.zynthian_omx_panel_data", "zyngine.zynthian_panel_gestures", "zyngine.zynthian_position_law"):
         modules[name] = None  # this tree's own, imported afresh
     with mock.patch.dict(sys.modules, modules):
         for name in [n for n, m in modules.items() if m is None]:
@@ -71,9 +70,6 @@ def load_widget():
         spec = importlib.util.spec_from_file_location("zynthian_widget_omx_panel", WIDGET)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-    # the renderer's path, which these tests hold, is drawn only when ZYNTHIAN_OMX_PANEL_DRAW is "image" (kept until
-    # zynthian-ui#93 stage 3, #117); the Tk panel's tests are tests/test_omx_panel_tk.py
-    module.draws_with = lambda: "image"
     return module
 
 
@@ -114,12 +110,11 @@ class GuiController:
 
 
 class FakeView:
-    """The renderer's view: the part of the panel it was opened with, and what it was given."""
+    """The Tk panel (zynthian_omx_panel_tk.TkPanel): the part of the panel it was opened with, and what it was given."""
     opened = []
 
-    def __init__(self, part, look=None):
-        self.symbols, self.meters, self.values, self.drew = list(part["keys"]), [], {}, 0
-        self.look = look  # the UI look the widget opens the view with (#70)
+    def __init__(self, canvas, part, width, height, zctrls, on_word=None):
+        self.symbols, self.meters, self.values = list(part["keys"]), [], {}
         FakeView.opened.append(self)
 
     def set_title(self, *a): pass
@@ -127,10 +122,6 @@ class FakeView:
     def set_travel(self, *a): pass
     def close(self): pass
     def set_value(self, i, fraction, text): self.values[self.symbols[i]] = fraction
-
-    def draw(self, w, h):
-        self.drew += 1
-        return bytes(w * h * 4), None
 
 
 class BlankSlotPage(unittest.TestCase):
@@ -193,13 +184,12 @@ class BlankSlotPage(unittest.TestCase):
         self.assertEqual(self.slots(), [None, None, None, None])
         self.assertEqual(widget.panel.rows, [], "a page of blank slots draws no strip")
 
-    def test_the_renderers_part_of_a_page_with_a_blank_slot_and_then_another_page(self):
+    def test_the_panels_part_of_a_page_with_a_blank_slot_and_then_another_page(self):
         self.proc.engine.drawn = ({"controls": []},)
         FakeView.opened = []
-        for module, name, value in ((self.module.panel_view, "View", FakeView),
-                                    (self.module.panel_view, "screen_part",
-                                     lambda layout, keys: ({"keys": sorted(keys)}, {})),
-                                    (self.module.panel_image, "PanelImage", mock.MagicMock())):
+        for module, name, value in ((self.module.panel_tk, "TkPanel", FakeView),
+                                    (self.module.panel_data, "screen_part",
+                                     lambda layout, keys: ({"keys": sorted(keys)}, {}))):
             patch = mock.patch.object(module, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -207,10 +197,8 @@ class BlankSlotPage(unittest.TestCase):
         self.assertEqual(self.slots(), [None, "hpf_mix", None, None])
         self.assertEqual(widget.drawn.symbols, ["hpf_mix"], "the page's control and no other")
         self.assertEqual(widget.drawn.values, {"hpf_mix": 0.5})
-        self.assertEqual(widget.drawn.drew, 1)
         widget = self.open("HPF")
         self.assertEqual(widget.drawn.symbols, ["hpf_freq", "hpf_on", "hpf_q", "hpf_slope"])
-        self.assertEqual(widget.drawn.drew, 1)
         self.assertEqual(len(FakeView.opened), 2)
 
     def test_a_forced_refresh_plots_the_controls_and_passes_the_blank_slots(self):

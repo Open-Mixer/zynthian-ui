@@ -133,27 +133,32 @@ jobs:
             echo "READER FROM $ref"
           fi
 
-      - name: Install omx-panel, its gesture declaration and its renderer from the channel
+      - name: Install omx-panel, its gesture declaration, and omx-dsp's meter view door from the channel
         run: |
           # omx-panel as the channel levels serve it, the packages a Pi installs: the gesture declaration and the
-          # schema (omx-panel), the renderer (libomx-panel-render1) and the real command with its tools (omx-panel).
-          # Never a tag or a commit of its source: a devel wave serves versions no tag names yet (0.17.3 on
-          # devel-wave-2026-11-27-n3, tagged at staging), so a checkout of v<served version> found nothing there
-          apt-get install -y -qq --no-install-recommends omx-panel omx-panel-contract libomx-panel-render1 nodejs
-          dpkg-query -W omx-panel omx-panel-contract libomx-panel-render1
+          # schema (omx-panel) and the real command (omx-panel). Never a tag or a commit of its source: a devel wave
+          # serves versions no tag names yet (0.17.3 on devel-wave-2026-11-27-n3, tagged at staging), so a checkout of
+          # v<served version> found nothing there
+          apt-get install -y -qq --no-install-recommends omx-panel omx-panel-contract nodejs
+          dpkg-query -W omx-panel omx-panel-contract
           share=/usr/share/omx-panel
           test -f "$share/schema/gestures.json"
           echo "ZYNTHIAN_OMX_GESTURES=$share/schema/gestures.json" >> "$GITHUB_ENV"
-          # the renderer's soname is the package's own (.so.1 from omx-panel 0.17): read from what it installs
-          so=$(dpkg -L libomx-panel-render1 | grep -E '/libomx-panel-render\.so\.[0-9]+$' | head -1)
-          test -f "$so"
-          echo "renderer $so"
           # the real command: the two tests that run it compare the recorded cut with it and drive the engine
           # through it, and skip without OMX_PANEL_REAL, so the recordings could drift unseen
           test -f "$share/bin/omx-panel.mjs"
           echo "OMX_PANEL_REAL=node $share/bin/omx-panel.mjs" >> "$GITHUB_ENV"
-          echo "ZYNTHIAN_OMX_PANEL_RENDER=$so" >> "$GITHUB_ENV"
-          echo "ZYNTHIAN_OMX_PANEL_TOOLS=$share/tools" >> "$GITHUB_ENV"
+          # the Tk panel's meters are drawn through omx-dsp's view law, libomxdsp-view.so.0 (omx-dsp#200): the meter
+          # test runs on the shipped door where the channel serves it, and on one built from the header otherwise
+          if apt-cache show libomxdsp-view0 >/dev/null 2>&1; then
+            apt-get install -y -qq --no-install-recommends libomxdsp-view0
+            door=$(dpkg -L libomxdsp-view0 | grep -E '/libomxdsp-view\.so\.0$' | head -1)
+            test -f "$door"
+            echo "ZYNTHIAN_OMX_METER_VIEW=$door" >> "$GITHUB_ENV"
+            echo "meter view door $door"
+          else
+            echo "::notice::the channel serves no libomxdsp-view0 yet: the meter test builds the door from omx-dsp's header"
+          fi
 
       - name: Assemble the contract root the literal gate reads (#4)
         run: |
@@ -179,6 +184,6 @@ jobs:
           python3 -m pytest -q -rs -o timeout_method=thread --durations=30 tests/ | tee /tmp/pytest.log
           # a test that needs the real omx-panel and skipped ran nothing: refused
           ! grep -q 'OMX_PANEL_REAL is' /tmp/pytest.log || { echo "::error::a test that needs the real omx-panel was skipped"; exit 1; }
-          # the Tk controller tests need PIL (python3-pil above), no display (the canvas is a recording stand-in); the look fixture's drift
-          # check needs omx-panel's tools directory: skipped, they ran nothing
-          ! grep -qE 'no PIL|no omx-panel tools directory' /tmp/pytest.log || { echo "::error::a Tk controller or look-fixture test was skipped"; exit 1; }
+          # the Tk controller and panel tests need PIL (python3-pil above), no display (the canvas is a recording
+          # stand-in): skipped, they ran nothing
+          ! grep -qE 'no PIL' /tmp/pytest.log || { echo "::error::a Tk controller or panel test was skipped"; exit 1; }

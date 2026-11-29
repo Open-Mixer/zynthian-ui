@@ -403,3 +403,30 @@ def _hex(c):
 def _toward(colour, other, t):
     """A groove's wall: <colour> mixed toward <other> (black: the shaded wall, white: the lit one) by <t>."""
     return _hex(_mix(_rgb(colour), other, t))
+
+
+# ---- The status icon's colour ----
+
+# the look's meter colours, green, amber and red (the console's --meter-green, --meter-amber and --meter-red tokens, which
+# the vintage preset gives these zynthian_gui_config colours)
+METER_COLOURS = ("color_midi", "color_alt2", "color_error")
+
+
+def cpu_colour(colors, cpu_load):
+    """The status icon's colour under a look: the look's meter green below 50 % CPU load, green to amber up to 75 %, amber
+    to red up to 100 %, each stop a METER_COLOURS colour of <colors> (zynthian_gui_config). None under stock, whose
+    gradient is upstream's (zynthian_gui_base.refresh_status)."""
+    if getattr(colors, "ui_look", "stock") == "stock":
+        return None
+    green, amber, red = (_rgb_hex(getattr(colors, name)) for name in METER_COLOURS)
+    load = min(max(cpu_load, 0), 100)
+    if load <= 50:
+        return _hex(green)
+    if load <= 75:
+        return _hex(_mix(green, amber, (load - 50) / 25))
+    return _hex(_mix(amber, red, (load - 75) / 25))
+
+
+def _rgb_hex(colour):
+    """#rrggbb as (r, g, b), without PIL: the status bar is drawn under stock too."""
+    return tuple(int(colour[k:k + 2], 16) for k in (1, 3, 5))

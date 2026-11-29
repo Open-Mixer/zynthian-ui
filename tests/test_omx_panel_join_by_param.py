@@ -3,12 +3,12 @@
 # The panel widget joins its controllers to the layout's controls by the layout's `param` (#47). omx-panel's layout
 # (`describe --layout`) names a CLAP control by the symbol its parameter contract states (omx-comp's threshold is
 # thresholdDb) and carries the parameter's number as `param`; plugin-hostd's controllers are keyed by that number ("0").
-# Keyed as p<number>, no controller of a contracted plugin bound: the renderer drew every knob at its minimum, every
+# Keyed as p<number>, no controller of a contracted plugin bound: the panel drew every knob at its minimum, every
 # value box blank, a page's part empty (omx-comp on Zynthian, 2026-11-28). The layout below is omx-panel 0.17's for
 # omx-comp's first four controls, as `describe --layout` prints it.
 #
-# The widget, the real panel view's screen_part and the real gestures are this tree's; tkinter, the widget's base and
-# the renderer's view are stand-ins (tests/test_control_blank_slot_panel.py's).
+# The widget, the real panel data's screen_part and the real gestures are this tree's; tkinter, the widget's base and
+# the Tk panel are stand-ins (tests/test_control_blank_slot_panel.py's).
 #
 # Copyright (C) 2026 Pau Aliagas
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -33,10 +33,10 @@ LAYOUT = {
 
 
 class View:
-    """The renderer's view: its controls are the part's, in order, by the layout's symbol (omx_panel_view_symbol)."""
+    """The Tk panel: its controls are the part's, in order, by the layout's symbol (TkPanel.symbols)."""
     opened = []
 
-    def __init__(self, part, look=None):
+    def __init__(self, canvas, part, width, height, zctrls, on_word=None):
         self.symbols = [c["symbol"] for c in part["controls"]]
         self.meters, self.values, self.travels = [], {}, {}
         View.opened.append(self)
@@ -51,20 +51,14 @@ class View:
     def set_value(self, i, fraction, text):
         self.values[self.symbols[i]] = (round(fraction, 3), text)
 
-    def draw(self, w, h):
-        return bytes(w * h * 4), None
-
 
 class JoinByParam(unittest.TestCase):
 
     def setUp(self):
         self.module = load_widget()
-        for module, name, value in ((self.module.panel_view, "View", View),
-                                    (self.module.ui_look, "look_for", lambda *a: None),
-                                    (self.module.panel_image, "PanelImage", mock.MagicMock())):
-            patch = mock.patch.object(module, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(self.module.panel_tk, "TkPanel", View)
+        patch.start()
+        self.addCleanup(patch.stop)
         # plugin-hostd's controllers of a CLAP plugin: keyed by the parameter's number, as the daemon sets it
         self.zctrls = {}
         for number, value in (("0", -18.0), ("1", 4.0), ("2", 6.0), ("10", 80.0)):
@@ -78,8 +72,8 @@ class JoinByParam(unittest.TestCase):
         widget.processor = types.SimpleNamespace(engine=engine)
         widget.zyngui_control = types.SimpleNamespace(zcontrollers=[self.zctrls["0"], self.zctrls["1"],
                                                                     self.zctrls["2"], None])
-        widget.width, widget.height, widget.stopped, widget.shown = 400, 240, None, False
-        widget.drawn = widget.drawn_state = widget.panel_image = widget.spectrum = None
+        widget.width, widget.height, widget.shown = 400, 240, False
+        widget.drawn = widget.drawn_state = widget.spectrum = None
         widget.widget_canvas = mock.MagicMock()
         self.widget = widget
 

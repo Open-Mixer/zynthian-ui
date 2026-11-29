@@ -27,7 +27,7 @@ FIXTURES = os.path.join(HERE, "fixtures", "omx_panel")
 DESCRIPTOR = os.path.join(FIXTURES, "scanned-clap-omx-eq8.descriptor.json")
 RECORDED = os.path.join(FIXTURES, "scanned-clap-omx-eq8.describe.omx-panel-2db00a9.json")
 
-_spec = importlib.util.spec_from_file_location("panel_view_units", os.path.join(ROOT, "zyngine", "zynthian_omx_panel_view.py"))
+_spec = importlib.util.spec_from_file_location("panel_data_units", os.path.join(ROOT, "zyngine", "zynthian_omx_panel_data.py"))
 view = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(view)
 

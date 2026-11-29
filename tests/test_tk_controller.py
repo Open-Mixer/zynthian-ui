@@ -100,7 +100,7 @@ def load_tk_controller(environ):
                "zyngine": engine, "zyngine.zynthian_position_law": law, "zyncoder": zyncoder, "zyncoder.zyncore": zyncore}
     with mock.patch.dict(sys.modules, modules):
         for name in [m for m in sys.modules if m.startswith("zyngui.zynthian_gui_controller_") or m in
-                     ("zyngine.zynthian_panel_gestures", "zyngine.zynthian_ui_look", "zyngine.zynthian_omx_panel_view")]:
+                     ("zyngine.zynthian_panel_gestures",)]:
             del sys.modules[name]
         module = load_module("zynthian_gui_controller_tk_under_test", CONTROLLER)
         loaded = dict(sys.modules)
@@ -343,9 +343,7 @@ class TheKnob(TkControllerCase):
         self.assertEqual(len(self.tkmod.BUILDS), 2)
         self.assertEqual(len(a.of("image")), 1, "the old face does not pile up")
 
-    def test_the_renderer_is_not_asked_for_anything(self):
-        self.assertNotIn("zyngine.zynthian_omx_panel_view", self.loaded)
-        self.assertNotIn("zyngine.zynthian_ui_look", self.loaded)
+    def test_the_old_drawn_controller_is_not_loaded(self):
         self.assertNotIn("zyngui.zynthian_gui_controller_drawn", self.loaded)
 
 
@@ -593,11 +591,6 @@ class TheRemovals(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(ROOT, "zyngui", "zynthian_gui_controller_drawn.py")))
         self.assertIn("zynthian_gui_controller_tk", open(CONTROLLER).read())
         self.assertNotIn("controller_drawn", open(CONTROLLER).read())
-
-    def test_the_tk_look_imports_no_renderer_and_no_look_table(self):
-        text = open(TK).read()
-        for word in ("zynthian_omx_panel_view", "zynthian_ui_look", "libomx-panel-render", "RendererAbsent"):
-            self.assertNotIn(word, text)
 
     def test_the_old_controller_tests_of_the_renderer_path_are_gone(self):
         text = open(os.path.join(ROOT, "tests", "test_ui_look_widgets.py")).read()

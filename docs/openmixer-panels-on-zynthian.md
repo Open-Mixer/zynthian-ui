@@ -11,10 +11,10 @@ engine of this fork. Its controls reach the screen in one of two ways:
   own pages, a group kept whole. When plugin-hostd runs the plugin, the pages are the ones the plugin declares (CLAP
   remote-controls), cut again at four.
 - **The panel screen.** A plugin whose panel has a curve, a meter or a bar group also gets
-  `zyngui/zynthian_widget_omx_panel.py` in the list's place: omx-panel's renderer
-  (`libomx-panel-render.so.1`) draws the sections of the page's controls with their values, the curve's section above
-  them on every page (plugin-hostd computes the curve from the plugin's values: `curve_bind`, `curve_points`), and the
-  meters. omx-comp, omx-eq8, omx-geq, omx-multiband, omx-delay and omx-reverb have one; omx-strip has none and shows
+  `zyngui/zynthian_widget_omx_panel.py` in the list's place: Zynthian's own toolkit (Tk and PIL,
+  `zyngui/zynthian_omx_panel_tk.py`) draws the sections of the page's controls with their values, the curve's section
+  above them on every page (plugin-hostd computes the curve from the plugin's values: `curve_bind`, `curve_points`),
+  and the meters, through omx-dsp's meter view law (`libomxdsp-view.so.0`, the package `libomxdsp-view0`). omx-comp, omx-eq8, omx-geq, omx-multiband, omx-delay and omx-reverb have one; omx-strip has none and shows
   the controller pages alone.
 
 A page is named by the labels the panel declares: `Gate`, `Gate 2/3`, `EQ: EQ 1`, `Bands: Band 1 – Band 2`. A
@@ -35,7 +35,7 @@ trixie with the OpenMixer staging channel and the devel waves `devel-wave-2026-1
 
 | Package | Version | From |
 |---|---|---|
-| omx-panel, libomx-panel-render1 | 0.17.4 | staging |
+| omx-panel, its renderer package | 0.17.4 | staging |
 | plugin-hostd | 0.22.4 | devel n3 |
 | omx-clap-host | 0.36.0 | an overlay of debs built from omx-clap-core lane/param-of-contract-symbol (the version devel bc2 publishes) |
 | omx-plugins-clap | 0.22.4 | an overlay of its debs: no channel carries it for amd64 yet |
@@ -61,13 +61,15 @@ or music in a loop into the plugin's inputs, and `omx-rta-read` is the staging p
 Since #116 the panel screen is drawn by Zynthian's own toolkit (`zyngui/zynthian_omx_panel_tk.py`). It reads the
 panel's layout as data, never as pixels, and draws a curve with its axis from the description, a matrix section as
 heads x rows, a bar group as columns filled from 0 dB, and each control the way the controller is drawn: the PIL face
-under vintage, the arc under stock. Each EQ band gets its handle on the curve. Every other picture on this page
-predates it and shows omx-panel's renderer, which `ZYNTHIAN_OMX_PANEL_DRAW=image` still selects until stage 3 (#117)
-removes it.
+under vintage, the arc under stock. Each EQ band gets its handle on the curve. Stage 3 (#117) removed omx-panel's
+renderer, which drew the panel before; every other picture on this page predates stage 2 and shows that renderer.
+Since stage 3 a panel's meters are drawn too, through omx-dsp's meter view law (a gain reduction hangs from the top):
+
+![omx-comp, meters, Tk](panels/tk/omx-comp-800x480-vintage-02-comp-meters.png)
 
 The pictures below were taken with `tools/shots/capture.sh` (tools/shots/README.md) over lane/tk-panel-stage2, with
 the vintage preset zynthian-sys generates (`config/ui-looks/vintage.sh`, b58e377) and plugin-hostd 0.22.4. The renderer's
-picture of the same page is beside each one (`--env PANEL_DRAW=image`).
+picture of the same page, taken on the same tree before stage 3 removed it, is beside each one.
 
 | Tk | omx-panel's renderer |
 |---|---|
@@ -421,8 +423,8 @@ omx-dsp's slope-unit fix, omx-clap-host's contract-symbol fix):
 - **omx-strip showed two Easy pages.** omx-panel derived one Easy page from the scanned descriptor and kept the one
   omx-strip declares; the plugin's declared Easy page is the one Easy page now (omx-panel
   lane/easy-from-declared-page, docs/panel-layout.md there).
-- **This fork loaded `libomx-panel-render.so.0`**, which omx-panel 0.17 does not ship: a device drew no panel
-  screen. It loads `.so.1` (lane/zynthian-ui-47-rta-dual-trace-so1, #51), and these pictures set no override.
+- **This fork loaded omx-panel's renderer by its 0.x soname**, which omx-panel 0.17 does not ship: a device drew no
+  panel screen. It loaded `.so.1` (lane/zynthian-ui-47-rta-dual-trace-so1, #51) until stage 3 removed the renderer.
 - **omx-eq8's response curve was an empty frame.** Its description gives the head filters' slope roles the unit
   `dBPerOct` (`hpf_slope=hpf_slope:dBPerOct`), the PARAM_UNITS id of the parameter, and omx-dsp's curve had no such
   unit, so plugin-hostd refused the binding (-538, reply.plugin-hostd.curve-unit-refused). omx-dsp reads a head

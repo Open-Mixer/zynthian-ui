@@ -1,13 +1,12 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
 # ******************************************************************************
-# ZYNTHIAN PROJECT: an OpenMixer plugin panel drawn with Tk and PIL (docs/ui-look-tk-widgets.md, zynthian-ui#93 stage 2)
+# ZYNTHIAN PROJECT: an OpenMixer plugin panel drawn with Tk and PIL (docs/ui-look-tk-widgets.md, zynthian-ui#93)
 #
-# The part of a panel a screen shows (zynthian_omx_panel_view.screen_part of `omx-panel describe --layout`), drawn by
-# Zynthian's own toolkit: the layout is read as DATA, never as pixels, and nothing of omx-panel's renderer is asked.
+# The part of a panel a screen shows (zynthian_omx_panel_data.screen_part of `omx-panel describe --layout`), drawn by
+# Zynthian's own toolkit: the layout is read as DATA, never as pixels.
 # The view answers what zynthian_widget_omx_panel gives a view (set_value, set_choice, set_curve, set_stems,
-# set_meter, set_spectrum, symbols, meters), so the widget's refresh is the renderer's; what differs is that every
-# value moves canvas items (coords, itemconfig) and makes no image.
+# set_meter, set_spectrum, symbols, meters); every value moves canvas items (coords, itemconfig) and makes no image.
 #
 #   sections  a title and the controls of each section, laid out in Zynthian's own numbers (rows of cells in the
 #             screen's width); a section with `bars` is its bar group, one column per bar
@@ -20,7 +19,7 @@
 #             (zynthian_meter_view, owner ruling Q6); without the door the meter is not drawn, said once
 #
 # Input: pointer, wheel and keys reach the controls through zynthian_panel_gestures (Gestures per control, BarGroup per
-# bar group), the gesture table omx-panel declares; no renderer call.
+# bar group), the gesture table omx-panel declares.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 #
@@ -33,7 +32,7 @@ import logging
 import math
 
 from zyngine import zynthian_meter_view as meter_view
-from zyngine import zynthian_omx_panel_view as panel_view  # the panel's DATA helpers only: curve_words
+from zyngine import zynthian_omx_panel_data as panel_data  # the panel's data: the curve's and the panel domain's words
 from zyngine import zynthian_panel_gestures as gestures
 from zyngui import zynthian_gui_config
 from zyngui import zynthian_gui_controller_tk as tk_look
@@ -45,7 +44,7 @@ AXIS_LINEAR, AXIS_LOG_FREQUENCY, AXIS_TIME = 0, 1, 2
 
 def axes():
     """{code: word} of the axes the panel domain declares."""
-    return panel_view.panel_words("PANEL_DISPLAY_AXES")
+    return panel_data.panel_words("PANEL_DISPLAY_AXES")
 _said = set()
 
 
@@ -105,7 +104,7 @@ class TkPanel:
     def lay_out(self):
         m, gap = self.MARGIN, self.GAP
         W, H = self.width, self.height
-        kinds = panel_view.curve_words()[0]
+        kinds = panel_data.curve_words()[0]
         displays = self.part.get("displays") or []
         curve_ds = [k for k, d in enumerate(displays) if d.get("kind") in kinds]
         meter_ds = [k for k, d in enumerate(displays) if d.get("kind") not in kinds]
@@ -500,7 +499,7 @@ class TkPanel:
             self.text(b.x + b.w / 2, box.y + box.h, label, cfg.color_tx_off, anchor="s", size=max(6, lh - 2))
             part = {"box": b}
             try:
-                part["view"] = meter_view.Meter(m.get("min", -60), m.get("max", 0))
+                part["view"] = meter_view.Meter(m.get("min", -60), m.get("max", 0), kind=m.get("kind"))
             except meter_view.Absent as e:
                 say_once(("meter", str(e)), "%s: the panel's meters are not drawn", e)
                 self.meter_parts[n] = part
@@ -515,8 +514,12 @@ class TkPanel:
             return
         fill, marker = part["view"].tick(value, elapsed)
         b = part["box"]
-        self.c.coords(part["fill"], b.x, b.y + b.h * (1 - fill), b.x + b.w, b.y + b.h)
-        y = b.y + b.h * (1 - marker)
+        if part["view"].down:  # a gain reduction hangs from the top
+            self.c.coords(part["fill"], b.x, b.y, b.x + b.w, b.y + b.h * fill)
+            y = b.y + b.h * marker
+        else:
+            self.c.coords(part["fill"], b.x, b.y + b.h * (1 - fill), b.x + b.w, b.y + b.h)
+            y = b.y + b.h * (1 - marker)
         self.c.coords(part["marker"], b.x, y, b.x + b.w, y)
 
     # ---- values: items move, no image

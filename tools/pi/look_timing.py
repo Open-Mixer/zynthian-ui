@@ -4,7 +4,7 @@
 # docs/ui-look-tk-widgets.md (zynthian-ui#93), stage 1 (the controller) and stage 2 (the plugin panel). The control
 # screen is the UI's own (zyngui/zynthian_gui_control.py) over a REAL plugin in plugin-hostd, built exactly as
 # tools/panel_screens.py builds it (this file reuses its harness and its settings: W H LOOK VINTAGE WIRING PHD_PORT
-# PHD_URIS PANEL_DRAW). For each plugin, on its first page:
+# PHD_URIS). For each plugin, on its first page:
 #
 #   controller  each of the page's controllers turned through N values (TIMING_N, 200): the value is set outside the
 #               clock, then that controller's plot (calculate_plot_values, plot_value) and Tk's idle drawing are timed
@@ -15,7 +15,7 @@
 #
 # Each measure prints one line "TIMING {json}" (count, p50, p99, max in ms) and they are all written to
 # $OUT/timing-<W>x<H>-<LOOK>.json. The budgets: a controller update p99 under 1 ms (docs/ui-look-tk-widgets.md,
-# "Cost on the Pi 5"), a panel update p99 at most one display frame, 16.7 ms (docs/blit-per-frame-on-the-pi.md). Over
+# "Cost on the Pi 5"), a panel update p99 at most one display frame, 16.7 ms (the Pi 5 at 60 Hz). Over
 # budget fails the run, naming the measure; TIMING_REPORT=1 reports and never fails (the base's own walk, to compare).
 #
 #   On x86, the smoke run: tools/shots/capture.sh --script tools/pi/look_timing.py --plugins "comp eq8" --sizes 800x480
@@ -135,7 +135,7 @@ class Timing(ps.Screens):
             screen.hide()
             screen.destroy()
         for r in results:
-            r.update(W=ps.W, H=ps.H, look=ps.LOOK, draw=getattr(ps, "PANEL_DRAW", "image"))
+            r.update(W=ps.W, H=ps.H, look=ps.LOOK, draw="tk")
             print("TIMING " + json.dumps(r), flush=True)
             budget = BUDGET_MS.get(r["measure"])
             if budget is not None and r["p99"] > budget:
