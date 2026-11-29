@@ -482,6 +482,13 @@ class Touch(panel_screens.Screens):
         self.assertEqual(got["key"], [("zynswitch 4,P",), ("zynswitch 4,R",)], "the keypad's first button no longer works")
 
 
+def tearDownModule():
+    """MultiTouch's thread is not a daemon: stopped here, or the run never exits (pytest 124 on the runner's uinput)."""
+    if Touch.mt is not None:
+        Touch.mt.stop()
+    SCREEN.close()
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()
