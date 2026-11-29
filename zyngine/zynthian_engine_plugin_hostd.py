@@ -1499,19 +1499,23 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return rta_sharing(processor)
 
     def meter(self, symbol):
-        """The last reading of output `symbol` (a meter) from the feedback port, None until one came. The monitor is
-        asked once per feedback connection."""
+        """The last reading of meter `symbol` of the drawn layout from the feedback port, None until one came: a meter
+        of more than one channel is one output per channel (panel_view.meter_outputs), read as one value
+        (panel_view.meter_reading). Each output's monitor is asked once per feedback connection."""
         if self.instance is None:
             return None
         fb = daemon.client.feedback
-        if fb.sock is not None and self.monitored.get(symbol) != fb.generation:
-            self.monitored[symbol] = fb.generation
-            try:
-                daemon.call(command("monitor_output", self.instance, symbol))
-            except (OSError, *FAILURES) as e:
-                log_once(("meter", self.plugin_uri, symbol), "plugin-hostd monitors no %s for %s: %s", symbol,
-                         self.plugin_uri, e)
-        return fb.values.get((self.instance, symbol))
+        facts = next((m for m in (self.drawn[0].get("meters") or [] if self.drawn else []) if m.get("symbol") == symbol), {})
+        outputs = panel_view.meter_outputs(symbol, facts.get("channels"))
+        for output in outputs:
+            if fb.sock is not None and self.monitored.get(output) != fb.generation:
+                self.monitored[output] = fb.generation
+                try:
+                    daemon.call(command("monitor_output", self.instance, output))
+                except (OSError, *FAILURES) as e:
+                    log_once(("meter", self.plugin_uri, output), "plugin-hostd monitors no %s for %s: %s", output,
+                             self.plugin_uri, e)
+        return panel_view.meter_reading(facts.get("kind"), [fb.values.get((self.instance, o)) for o in outputs])
 
     def replay_lines(self):
         """What puts the instance back in a daemon that lost it: the add, the preset, every value, the values of the
