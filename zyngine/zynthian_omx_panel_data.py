@@ -309,6 +309,29 @@ def rta_window(root=None):
         return None
 
 
+_rta_deadband_said = set()
+
+
+def rta_deadband(root=None):
+    """The gap in dB under which the delta is drawn as no change: RTA_DELTA_DEADBAND_DB of omx-dsp's rta.json, never
+    restated here; 0.0, said once, when it cannot be read (every gap is then a boost or a cut)."""
+    try:
+        path = zynthian_contract_dir.find(*RTA_PATH, dirs=None if root is None else [root])
+        if path is None:
+            raise OSError(f"no contract directory holds {os.path.join(*RTA_PATH)}")
+        with open(path) as f:
+            v = json.load(f)["constants"]["RTA_DELTA_DEADBAND_DB"]
+        v = v.get("value") if isinstance(v, dict) else v
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+            raise ValueError(f"RTA_DELTA_DEADBAND_DB {v!r} is no deadband")
+        return float(v)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        if root not in _rta_deadband_said:
+            _rta_deadband_said.add(root)
+            logging.warning("omx-dsp's rta.json declares no readable delta deadband (%s): every gap is drawn", e)
+        return 0.0
+
+
 def rta_bands(width_px):
     """As many bands as the display's width supports: one per 6 px, 16 to 64."""
     return max(16, min(64, int(width_px) // 6))
