@@ -478,8 +478,11 @@ class TkPanel:
         curve = self.curves.get(k)
         if not curve or curve.get("refused") or curve["axis"] != AXIS_LOG_FREQUENCY or not window:
             return False
+        if "spectrum_line" not in curve:  # the input over the output's fill, in both
+            curve["spectrum_line"] = self.c.create_line(0, 0, 0, 0, fill=zynthian_gui_config.color_tx_off, width=1,
+                                                        state="hidden")
         if frame is None:
-            for item in curve["spectrum"]:
+            for item in curve["spectrum"] + [curve["spectrum_line"]]:
                 self.c.itemconfig(item, state="hidden")
             return True
         cfg = zynthian_gui_config
@@ -487,7 +490,10 @@ class TkPanel:
         db_min, db_max, _ = window
         hz = frame["hz"]
         tap = frame.get("diff") if delta and frame.get("diff") is not None else None
-        levels = tap or (frame.get("post") or frame.get("pre") or ((), ()))[0]
+        post, pre = frame.get("post"), frame.get("pre")
+        levels = tap or (((pre or post) if mode == "pre" else (post or pre)) or ((), ()))[0]
+        line = pre[0] if mode == "both" and tap is None and post and pre else None  # both: the input as a line
+        deadband = panel_data.rta_deadband() if tap is not None else 0.0
         if len(curve["spectrum"]) != len(hz):
             for item in curve["spectrum"]:
                 self.c.delete(item)
@@ -510,7 +516,25 @@ class TkPanel:
             l, r = max(inner.x, l), min(inner.x + inner.w, r - 1)
             bottom = inner.y + inner.h if tap is None else inner.y + inner.h / 2
             self.c.coords(item, l, bottom, r, inner.y + inner.h - u * inner.h)
-            self.c.itemconfig(item, state="normal" if r > l else "hidden")
+            if tap is None:
+                colour = cfg.color_low_on
+            elif not math.isfinite(db) or abs(db) <= deadband:
+                colour = cfg.color_off  # within omx-dsp's deadband: no change
+            else:
+                colour = cfg.color_hl if db > 0 else cfg.color_info  # a boost, a cut
+            self.c.itemconfig(item, state="normal" if r > l else "hidden", fill=colour)
+        if line is None:
+            self.c.itemconfig(curve["spectrum_line"], state="hidden")
+        else:
+            points = []
+            for n, f in enumerate(hz):
+                db = line[n] if n < len(line) else float("-inf")
+                u = (min(db_max, max(db_min, db)) - db_min) / (db_max - db_min) if math.isfinite(db) else 0.0
+                points += [inner.x + (math.log10(f) - x0) / (x1 - x0) * inner.w, inner.y + inner.h - u * inner.h]
+            self.c.coords(curve["spectrum_line"], *points)
+            self.c.itemconfig(curve["spectrum_line"], state="normal")
+            self.c.tag_raise(curve["spectrum_line"])
+            self.c.tag_lower(curve["spectrum_line"], curve["line"])
         return True
 
     # ---- the meters: omx-dsp's view law through its door
@@ -614,7 +638,8 @@ class TkPanel:
         for item in self.items:
             self.c.delete(item)
         for curve in self.curves.values():
-            for item in curve.get("stems", []) + curve.get("spectrum", []):
+            line = [curve["spectrum_line"]] if "spectrum_line" in curve else []
+            for item in curve.get("stems", []) + curve.get("spectrum", []) + line:
                 self.c.delete(item)
         self.items, self.photos, self.cells, self.curves, self.meter_parts = [], [], {}, {}, {}
 
