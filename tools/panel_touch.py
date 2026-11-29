@@ -197,6 +197,11 @@ class PipeSource:
         self.fd, self.ranges, self.buf = fd, ((0, MAX), (0, MAX)), b""
         os.set_blocking(fd, False)
 
+    def positions(self):
+        """EVIOCGMTSLOTS of the pipe feed: the positions its input core filter holds."""
+        return {k: [v.get((E.EV_ABS, E.ABS_MT_POSITION_X), 0), v.get((E.EV_ABS, E.ABS_MT_POSITION_Y), 0)]
+                for k, v in SCREEN.held.items() if k is not None}
+
     def poll(self, slots):
         got = False
         try:
