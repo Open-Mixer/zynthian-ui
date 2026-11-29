@@ -416,6 +416,8 @@ class Touch(panel_screens.Screens):
     # ---- T2: a pinch on a band handle
 
     def test_t2_pinch_on_a_band_handle_scales_its_q(self):
+        if ARM == "pointer":
+            self.skipTest("TOUCH_ARM=pointer: Tk's pointer is one finger; a pinch is read from the panel's slots")
         proc, screen, widget, view = self.open("omx-eq8", "Bands: Band 1 – Band 2")
         _, handles = self.controls_of(widget, view)
         self.assertTrue(handles, "the eq8 curve placed no band handle")
