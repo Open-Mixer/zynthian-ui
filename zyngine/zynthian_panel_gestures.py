@@ -683,7 +683,35 @@ def widget_of(zctrl):
     return "selector" if zctrl.ticks else "fader"
 
 
-class Panel:
+class Held:
+    """The pointers of a set of controls: a press belongs to the control `target(x, y)` it lands on, and its motion and
+    release follow that control. A later press while that control is held (a second finger) is the held control's, which
+    takes it as a pinch or refuses it (Gestures.press_second), wherever it lands: never a press of another control. The
+    strips (Panel) and the Tk panel (zynthian_omx_panel_tk.TkPanel) route their pointers so."""
+
+    pressed = None
+
+    def press(self, x, y, t, pid="mouse1", ptype="mouse"):
+        held = self.pressed
+        if held is not None and getattr(held, "owner", None) and pid not in getattr(held, "pointers", {}):
+            return held.press(x, y, t, pid, ptype)
+        self.pressed = self.target(x, y)
+        if self.pressed:
+            self.pressed.press(x, y, t, pid, ptype)
+
+    def motion(self, x, y, t, pid="mouse1", fine=False):
+        if self.pressed:
+            self.pressed.motion(x, y, t, pid, fine)
+
+    def release(self, x, y, t, pid="mouse1"):
+        held = self.pressed
+        if held:
+            held.release(x, y, t, pid)
+            if getattr(held, "owner", None) is None:  # a pinch's first finger still holds it
+                self.pressed = None
+
+
+class Panel(Held):
     """The rows of a page. A row is a horizontal strip of the canvas, `margin` px in from each side, whose drawn length is
     the travel of its drag; a press belongs to the row it lands in, and the motion and the release follow that row.
     A blank slot of the page (None) keeps its place and has no row: the others stay in their own slots."""
@@ -710,23 +738,8 @@ class Panel:
             if g.inside(0, y):
                 return g
 
-    def press(self, x, y, t, pid="mouse1", ptype="mouse"):
-        if self.pressed and pid not in self.pressed.pointers and self.pressed.owner:
-            return self.pressed.press(x, y, t, pid, ptype)  # a second finger belongs to the row the first holds
-        self.pressed = self.row_at(y)
-        if self.pressed:
-            self.pressed.press(x, y, t, pid, ptype)
-
-    def motion(self, x, y, t, pid="mouse1", fine=False):
-        if self.pressed:
-            self.pressed.motion(x, y, t, pid, fine)
-
-    def release(self, x, y, t, pid="mouse1"):
-        row = self.pressed
-        if row:
-            row.release(x, y, t, pid)
-            if row.owner is None:
-                self.pressed = None
+    def target(self, x, y):
+        return self.row_at(y)
 
     def tick(self, t):
         for _, g in self.rows:

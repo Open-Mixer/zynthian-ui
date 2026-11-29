@@ -1,6 +1,8 @@
 # The image tools/shots/capture.sh takes every picture in: Debian trixie (the Zynthian's own base), the OpenMixer
 # channel the run names, the packages the UI's control screens draw with, Xvfb and ImageMagick to take the display,
-# jackd and plugin-hostd to run the plugins, and the signal generator's numpy and JACK client.
+# jackd and plugin-hostd to run the plugins, and the signal generator's numpy and JACK client; python3-evdev and xinput,
+# which a Zynthian reads its touch screen with (zyngui/multitouch.py, zynthian_touch_layer), and python3-cairosvg, which
+# draws the touch keypad's icons (a keypad that fails half-built covers the screen), for tools/panel_touch.py.
 #
 #   CHANNELS  the apt channels the OpenMixer packages come from, besides production: staging, devel/<wave>, in any
 #             number ("staging devel/devel-wave-2026-11-27-n3"). Every channel is one more source at the same priority,
@@ -29,7 +31,7 @@ RUN apt-get update -qq \
       python3 python3-tk python3-pil python3-pil.imagetk python3-pytest python3-pytest-timeout python3-yaml \
       python3-numpy python3-psutil python3-pexpect python3-requests python3-scipy python3-bs4 python3-levenshtein \
       python3-jack-client python3-alsaaudio python3-liblo python3-websocket python3-lilv jackd2 nodejs fontconfig liblilv-dev procps pkgconf \
-      vorbis-tools \
+      vorbis-tools python3-evdev xinput python3-cairosvg \
       plugin-hostd python3-plugin-hostd-protocol python3-plugin-hostd-client python3-omx-contract omx-contract-data \
       plugin-hostd-contract plugin-hostd-protocol-contract \
       python3-plugin-db omx-panel omx-plugins-clap omx-clap-host \

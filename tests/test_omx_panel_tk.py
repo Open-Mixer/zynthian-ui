@@ -325,6 +325,36 @@ class Input(TkPanelCase):
         view.release(x, y - 80, 300.0)
         self.assertGreater(z.value, before, "dragged up: the value rose, through the gesture table's knob")
 
+    def test_a_second_touch_elsewhere_neither_steals_nor_strands_the_drag(self):
+        """zynthian-ui#176: the view's press re-targeted on every press, so a second finger landing on another control
+        while one dragged a knob dropped the drag and left the knob owned by a finger that had lifted: every later press
+        on it was refused. The second finger is the held knob's, which refuses it; the drag goes on."""
+        view, c, zctrls, _ = self.panel("omx-comp")
+        knobs = [i for i, cell in view.cells.items() if cell["kind"] == "knob"]
+        z, other = zctrls[view.symbols[knobs[0]]], zctrls[view.symbols[knobs[1]]]
+        b, o = view.cells[knobs[0]]["box"], view.cells[knobs[1]]["box"]
+        x, y = b.x + b.w / 2, b.y + b.h / 2
+        before, other_before = z.value, other.value
+        view.press(x, y, 0.0, "touch1", "touch")
+        for k in range(1, 6):
+            view.motion(x, y - 4 * k, 10.0 * k, "touch1")
+        view.press(o.x + o.w / 2, o.y + o.h / 2, 60.0, "touch2", "touch")
+        mid = z.value
+        for k in range(6, 20):
+            view.motion(x, y - 4 * k, 10.0 * k, "touch1")
+        view.release(o.x + o.w / 2, o.y + o.h / 2, 250.0, "touch2")
+        view.release(x, y - 80, 300.0, "touch1")
+        self.assertGreater(mid, before, "the drag moved the knob before the second touch")
+        self.assertGreater(z.value, mid, "the drag went on after the second touch")
+        self.assertEqual(other.value, other_before, "the second touch moved nothing")
+        self.assertIsNone(view.pressed, "both fingers lifted: nothing is held")
+        again = z.value
+        view.press(x, y, 1000.0, "touch3", "touch")
+        for k in range(1, 10):
+            view.motion(x, y + 4 * k, 1000.0 + 10.0 * k, "touch3")
+        view.release(x, y + 40, 1200.0, "touch3")
+        self.assertLess(z.value, again, "a later drag on the knob is taken: it was not left owned")
+
     def test_a_drag_on_a_bar_paints_its_column(self):
         view, c, zctrls, _ = self.panel("omx-geq")
         b = view.cells[0]["box"]
@@ -377,6 +407,25 @@ class Handles(TkPanelCase):
         x, y = (sum(c.items[h["item"]]["coords"][0::2]) / 2, sum(c.items[h["item"]]["coords"][1::2]) / 2)
         view.step(x, y, 1, 1000.0)
         self.assertNotEqual(zctrls["b4_q"].value, q0, "the wheel is the handle's second: the band's Q")
+
+    def test_a_second_touch_on_the_held_handle_pinches_its_q(self):
+        """zynthian-ui#176: the view's press re-targeted on every press, so a second finger never reached the handle the
+        first held. Both fingers begin inside the handle's target within the palm guard; the spread triples, so does Q."""
+        view, c, zctrls = self.eq8()
+        h = view.curves[0]["handles"][3]
+        tx, ty, tw, th = h["gesture"].target
+        a, b = (tx + tw * 0.2, ty + th / 2), (tx + tw * 0.8, ty + th / 2)
+        f0, q0 = zctrls["b4_freq"].value, zctrls["b4_q"].value
+        view.press(*a, 0.0, "touch1", "touch")
+        view.press(*b, 40.0, "touch2", "touch")
+        spread = b[0] - a[0]
+        for k in range(1, 11):
+            view.motion(b[0] + 2 * spread * k / 10, b[1], 40.0 + 10 * k, "touch2")
+        view.release(b[0] + 2 * spread, b[1], 200.0, "touch2")
+        view.release(*a, 210.0, "touch1")
+        self.assertAlmostEqual(zctrls["b4_q"].value, 3 * q0, places=6, msg="the pinch scales Q by the spread's ratio")
+        self.assertEqual(zctrls["b4_freq"].value, f0, "a pinch moves no frequency")
+        self.assertIsNone(view.pressed, "both fingers lifted: nothing is held")
 
 
 def np_log(x):

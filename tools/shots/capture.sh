@@ -7,7 +7,10 @@
 #                          [--sizes "480x320 800x480"] [--looks "stock vintage"] [--wirings "V4 V5"]
 #                          [--rta "post pre both delta"] [--sig "music=wav:/path.ogg sine1k=sine:1000"]
 #                          [--values FILE] [--out DIR] [--channels "staging devel/<wave>"] [--debs DIR] [--image TAG]
-#                          [--door LIB] [--env NAME=VALUE]... [--script tools/pi/look_timing.py] [--dump] [--dry-run]
+#                          [--door LIB] [--env NAME=VALUE]... [--script tools/pi/look_timing.py] [--touch] [--dump] [--dry-run]
+#
+# --touch: the container may create a uinput device and read /dev/input (privileged, the host's /dev/input bound), for
+# tools/panel_touch.py's virtual touch screen; run as root (sudo) on a host with the uinput module (modprobe uinput).
 #
 # Heavy: run it on a build host, never on the machine that runs the console.
 #
@@ -18,7 +21,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ZUI=$(cd "$HERE/../.." && pwd)
 SYS="" PRESET="" PLUGINS="strip comp eq8 delay reverb geq multiband" URIS="" SNAPSHOT=""
 SIZES="480x320 800x480" LOOKS="stock vintage" WIRINGS="V4" RTA="" SIGS="" VALUES="" OUT=""
-CHANNELS=staging DEBS="" IMAGE="" DOOR="" DUMP="" DRY="" EXTRA_ENV=()
+CHANNELS=staging DEBS="" IMAGE="" DOOR="" DUMP="" DRY="" EXTRA_ENV=() RUN_OPTS=()
 die() { echo "capture.sh: $*" >&2; exit 2; }
 locked() {  # <log> <command...>: run it, again (up to 6 times) while podman says its database is locked (a busy host)
   local log=$1 n; shift
@@ -50,9 +53,10 @@ while [ $# -gt 0 ]; do
     --door) DOOR=$(readlink -f "$2"); shift 2;;
     --env) EXTRA_ENV+=(-e "$2"); shift 2;;
     --script) EXTRA_ENV+=(-e "SCRIPT=$2"); shift 2;;
+    --touch) RUN_OPTS+=(--privileged -v /dev/input:/dev/input); shift;;
     --dump) DUMP=1; shift;;
     --dry-run) DRY=1; shift;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0;;
     *) die "unknown argument $1 (see --help)";;
   esac
 done
@@ -111,7 +115,7 @@ one() {  # wiring size look rta-mode sig-tag sig
   [ -n "$SNAPSHOT" ] && env+=(-e "SNAPSHOT=$SNAPSHOT")
   runs=$((runs + 1))
   if [ -n "$DRY" ]; then echo "  would take $name"; return; fi
-  locked "$OUT/logs/$name.log" nice -n 19 podman run --rm --shm-size=512m --security-opt label=disable "${mounts[@]}" \
+  locked "$OUT/logs/$name.log" nice -n 19 podman run --rm --shm-size=512m --security-opt label=disable "${RUN_OPTS[@]}" "${mounts[@]}" \
     -w "$ZUI" "${env[@]}" "${EXTRA_ENV[@]}" "$IMAGE" bash "$ZUI/tools/shots/inside.sh"
   local rc; rc=$(sed -n 's/^PYTEST //p' "$OUT/logs/$name.log" | tail -1)
   [ "$rc" = 0 ] || bad=$((bad + 1))
