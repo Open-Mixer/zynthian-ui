@@ -47,6 +47,10 @@ from zyngui import zynthian_omx_panel_tk as panel_tk
 from zyngui.zynthian_widget_base import zynthian_widget_base
 
 MARGIN = 10
+# A Zynthian makes Tk pointer events of its touch screen's touches (zyngui.multitouch, ~100 ms after the finger; X's own
+# pointer too where xinput did not disable it). While the panel reads the screen's fingers itself (EvdevSource), a
+# pointer event while a finger is down, or this long after the last finger moved or lifted, is one of those: dropped.
+TOUCH_ECHO_S = 0.3
 _said = set()
 
 
@@ -83,6 +87,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         c.bind("<Key>", self.on_key)
         self.touch = self.slots = None
         self.polling = False
+        self.touch_at = float("-inf")  # time.monotonic() of the last finger the slots gave the panel
         self.drawn = None  # the renderer's view of the screen's part of the panel, see build_drawn
         self.build_due = False  # a build asked from another thread waits for Tk's
         self.stopped = None  # how the renderer stopped: the panel is strips until it is opened again
@@ -92,7 +97,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         self.meter_at = {}
         self.spectrum = None  # the panel's omx-rta-read child (panel_view.SpectrumFeed) while it is shown
         self.rta_mode, self.rta_delta = "post", False
-        try:  # Tk sees one pointer; a multi-touch screen's fingers come from the evdev slots (a pinch needs two)
+        try:  # Tk sees one pointer; a multi-touch screen's fingers come from the evdev slots (a pinch needs two), see listen_touch
             self.touch = touch.EvdevSource()
         except touch.NoTouchDevice as e:
             logging.info("no multi-touch for the panel's pinch: %s", e)
@@ -110,6 +115,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             return
         self.build_due = False
         if self.build_drawn():
+            self.listen_touch(self.tk_view() if self.touch else None)  # the renderer's image takes the pointer alone
             return
         try:
             self.panel = gestures.Panel(self.zctrls(), self.width, self.height, MARGIN, on_word=self.on_word)
@@ -117,21 +123,52 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         except gestures.GestureTableAbsent as e:
             self.panel, self.table_error = None, str(e)
             logging.error(e)
-        if self.touch and self.panel:
-            self.slots = touch.Slots(touch.route(self.panel), self.touch.ranges, (self.width, self.height))
-            if not self.polling:
-                self.polling = True
-                self.after(15, self.poll_touch)
+        self.listen_touch(self.panel)
+
+    def listen_touch(self, target):
+        """The screen's fingers to <target>, the Tk view or the strips, whichever this build made (never one it replaced):
+        the device's range is the display's, and each finger is put on the canvas by where the canvas is on the screen.
+        None without a touch device or a target."""
+        self.slots = None
+        if not (self.touch and target):
+            return
+        size = (zynthian_gui_config.display_width, zynthian_gui_config.display_height)
+        self.slots = touch.Slots(self.finger(touch.route(target)), self.touch.ranges, size)
+        if not self.polling:
+            self.polling = True
+            self.after(15, self.poll_touch)
+
+    def finger(self, route):
+        """A finger of the slots to <route>, on the canvas, timed as the pointer is (time.monotonic, not the device's
+        clock). A finger that lands while the panel is hidden is not its; one that began on it is followed to its lift."""
+        def emit(kind, pid, x, y, t):
+            self.touch_at = time.monotonic()
+            if kind == "down" and not self.shown:
+                return
+            c = self.widget_canvas
+            route(kind, pid, x - c.winfo_rootx(), y - c.winfo_rooty(), self.touch_at * 1000.0)
+        return emit
+
+    def pointer_is_touch(self):
+        """Whether this pointer event is a touch the slots gave the panel already (see TOUCH_ECHO_S); the slots are read
+        first, so a finger that came before the event is known."""
+        if not self.slots:
+            return False
+        if self.touch.poll(self.slots):
+            self.refresh_gui()
+        return bool(self.slots.live) or time.monotonic() - self.touch_at < TOUCH_ECHO_S
 
     def build_if_due(self):
         if self.build_due:
             self.build()
 
     def poll_touch(self):
-        if self.slots and self.touch.poll(self.slots):
+        if not self.slots:
+            self.polling = False  # a later build with a target starts it again
+            return
+        if self.touch.poll(self.slots):
             self.refresh_gui()
-        if self.slots:
-            self.after(15, self.poll_touch)
+        self.after(15, self.poll_touch)
 
     def on_size(self, event):
         if super().on_size(event):
@@ -372,6 +409,8 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def on_press(self, e):
         self.widget_canvas.focus_set()
+        if self.pointer_is_touch():
+            return
         if self.tk_view():
             self.drawn.press(e.x, e.y, time.monotonic() * 1000.0)
             self.refresh_gui()
@@ -384,6 +423,8 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.refresh_gui()
 
     def on_motion(self, e):
+        if self.pointer_is_touch():
+            return
         if self.tk_view():
             self.drawn.motion(e.x, e.y, time.monotonic() * 1000.0, fine=bool(e.state & 0x1))
             self.refresh_gui()
@@ -396,6 +437,8 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.refresh_gui()
 
     def on_release(self, e):
+        if self.pointer_is_touch():
+            return
         if self.tk_view():
             self.drawn.release(e.x, e.y, time.monotonic() * 1000.0)
             self.refresh_gui()
