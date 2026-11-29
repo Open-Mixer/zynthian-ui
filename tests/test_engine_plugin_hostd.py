@@ -1026,11 +1026,11 @@ class test_pages(plugin_hostd_case):
         proc = self.plugin("big")
         want = self.recorded("big", 4)
         # the meters `gr` and `out` are read-only: their slots stay, blank
-        self.assertEqual(self.screens(proc), [("Easy", ["p0", "p1", "p2", "p3"]), ("Main: Freq 4 - Freq 7", ["p4", "p5", "p6", "p7"]),
-                                              ("Main: Freq 8 - Output Level", ["p8", "p9", None, None])])
+        self.assertEqual(self.screens(proc), [("Easy", ["p0", "p1", "p2", "p3"]), ("Main", ["p4", "p5", "p6", "p7"]),
+                                              ("Main 2/2", ["p8", "p9", None, None])])
         self.assertEqual([n for n, _ in self.screens(proc)], [n for n, _ in want])
         self.assertTrue(all(len(k) == 4 for _, k in self.screens(proc)), "every screen is exactly four slots")
-        self.assertEqual([z.symbol if z else None for z in proc.get_ctrl_screen("Main: Freq 8 - Output Level")], ["p8", "p9", None, None])
+        self.assertEqual([z.symbol if z else None for z in proc.get_ctrl_screen("Main 2/2")], ["p8", "p9", None, None])
         p0 = proc.controllers_dict["p0"]
         self.assertEqual((p0.name, p0.value_min, p0.value_max, p0.group_name), ("Freq 0 Hz", 0, 100, "Easy"))
         self.assertNotIn("gr", proc.controllers_dict, "a meter is not a control")
@@ -1456,6 +1456,50 @@ class test_compare(plugin_hostd_case):
         proc.controllers_dict["p1"].set_value(75.0)
         self.assertIsNone(engine.compare_step(("switch", "A")))
         self.assertEqual(fake.params[1000]["p1"], 25.0)
+
+
+class test_rta_mode(plugin_hostd_case):
+    # The spectrum's mode is the processor's (docs/openmixer-panels-on-zynthian.md, RTA, Switching the mode): the
+    # options list it while the panel shows a spectrum, and a snapshot keeps it beside the Compare slots
+
+    easy_plugin = test_easy.easy_plugin
+
+    def test_no_spectrum_shown_no_rows(self):
+        fake, proc = self.easy_plugin()
+        self.assertEqual(proc.engine.rta_options(), [])
+
+    def test_the_rows_check_the_mode_shown_post_by_default(self):
+        fake, proc = self.easy_plugin()
+        engine = proc.engine
+        engine.rta_offered = True
+        rows = engine.rta_options()
+        self.assertEqual([t for _, t, _ in rows],
+                         ["\u2612 Spectrum post", "\u2610 Spectrum pre", "\u2610 Spectrum both", "\u2610 Spectrum delta"])
+        self.assertEqual(engine.rta(), ("post", False))
+        engine.choose_rta(rows[3][0])
+        self.assertEqual(engine.rta(), ("both", True), "the delta is both, drawn as the gap")
+        self.assertEqual([t for _, t, _ in engine.rta_options()][3], "\u2612 Spectrum delta")
+        engine.choose_rta("pre")
+        self.assertEqual(engine.rta(), ("pre", False))
+
+    def test_a_word_that_is_no_mode_is_refused(self):
+        fake, proc = self.easy_plugin()
+        with self.assertRaises(ValueError):
+            proc.engine.choose_rta("sideways")
+        self.assertEqual(proc.engine.rta(), ("post", False))
+
+    def test_a_snapshot_keeps_the_mode(self):
+        fake, proc = self.easy_plugin()
+        proc.engine.choose_rta("delta")
+        xconfig = json.loads(json.dumps(proc.engine.get_extended_config()))
+        self.assertEqual(xconfig["rta"], "delta")
+        again = self.add(self.chain(), "PH/Big", xconfig=xconfig)
+        self.assertEqual(again.engine.rta(), ("both", True))
+
+    def test_a_processor_that_never_chose_stores_nothing_for_it(self):
+        fake, proc = self.easy_plugin()
+        fake.verb_state_save = lambda directory: "resp -902"
+        self.assertIsNone(proc.engine.get_extended_config())
 
 
 class test_snapshot(plugin_hostd_case):
