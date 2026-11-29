@@ -39,7 +39,6 @@ ARMS = {
     "the cap gradient the wrong way": ('_mix(t["color_knob_face"], t["color_knob_cap_hi"], u)', '_mix(t["color_knob_cap_hi"], t["color_knob_face"], u)'),
     "a tick in the wrong colour": ('g["KNOB_TICK_IN"], g["KNOB_TICK_OUT"], t["color_hl"]', 'g["KNOB_TICK_IN"], g["KNOB_TICK_OUT"], t["color_knob_edge"]'),
     "a bipolar control's zero not put back": ('plot -= z.value_min / z.value_range', 'pass'),
-    "the renderer is asked for": ('import tkinter\n', 'import tkinter\nfrom zyngine import zynthian_omx_panel_view  # noqa\n'),
     "a canvas call from the value's thread": ('        def plot_value(self):\n            refresh', '        def calculate_plot_values(self):\n            super().calculate_plot_values()\n            self.draw()\n\n        def plot_value(self):\n            refresh'),
     "the stock arc shown": ('            self.itemconfig(self.graph, state=tkinter.HIDDEN)\n            getattr', '            getattr'),
     "the items above the text": ('                self.tag_lower(item)', '                self.tag_raise(item)'),

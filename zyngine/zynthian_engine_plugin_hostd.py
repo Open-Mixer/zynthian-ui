@@ -38,7 +38,7 @@ from zyngine import zynthian_plugin_hostd_estimate
 from zyngine import zynthian_plugin_qualification
 from zyngine import zynthian_plugin_tiers
 from plugin_db import vocabulary as plugin_db_words
-from zyngine import zynthian_omx_panel_view as panel_view
+from zyngine import zynthian_omx_panel_data as panel_data
 from zyngine.zynthian_engine import zynthian_engine
 from zyngine.zynthian_controller import zynthian_controller
 from zyngine.zynthian_plugin_hostd_catalogue import clap_plugins
@@ -214,7 +214,7 @@ class plugin_hostd_feedback:
             buf += chunk
             *lines, buf = buf.split(b"\0")
             for line in lines:
-                out = panel_view.output_set(line.decode(errors="replace"))
+                out = panel_data.output_set(line.decode(errors="replace"))
                 if out:
                     self.values[out[:2]] = out[2]
 
@@ -533,7 +533,7 @@ def head_client(members):
 def rta_sharing(processor):
     """The instances run as `processor`'s jack client, in chain order (the order its worker runs them: the members
     lists clients are made from are the chain's); [its instance] for a client of its own. The RTA's taps read it
-    (zynthian_omx_panel_view.rta_taps): only the first member answers PRE and only the last POST."""
+    (zynthian_omx_panel_data.rta_taps): only the first member answers PRE and only the last POST."""
     client = processor.get_jackname()
     shared = [i for i, c in daemon.clients.get(processor.chain_id, {}).items() if c == client]
     return shared or [processor.engine.instance]
@@ -1066,9 +1066,9 @@ def panel_meters(layout, panel):
     for m in meters:
         symbol = str(m.get("symbol") or m.get("id"))
         drawn.append({**m, **facts.get(symbol, {}), "symbol": symbol})
-    own = {}  # the panel's displays by kind word: omx-clap-scan prints the kind's code (panel_view.panel_word)
+    own = {}  # the panel's displays by kind word: omx-clap-scan prints the kind's code (panel_data.panel_word)
     for d in declared.get("displays") or []:
-        own.setdefault(panel_view.panel_word("PANEL_DISPLAY_KINDS", d.get("kind")), []).append(d)
+        own.setdefault(panel_data.panel_word("PANEL_DISPLAY_KINDS", d.get("kind")), []).append(d)
     displays = []
     for d in layout.get("displays") or []:
         mine = own.get(d.get("kind")) or []
@@ -1443,7 +1443,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if declared:
             return declared
         drawn = getattr(self, "drawn", None)
-        if drawn and panel_view.drawn_parts(drawn[0]):
+        if drawn and panel_data.drawn_parts(drawn[0]):
             return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zyngui",
                                 "zynthian_widget_omx_panel.py")
         return None
@@ -1461,7 +1461,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if not self.drawn or self.instance is None:
             return [], None
         description = self.drawn[1]
-        line = panel_view.curve_bind_line(self.instance, display, description)
+        line = panel_data.curve_bind_line(self.instance, display, description)
         if not line:
             return [], None
         for attempt in (0, 1):
@@ -1470,7 +1470,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                     daemon.call(line)
                     self.curves_bound[display] = line
                 reply = daemon.call(command("curve_points", self.instance, display, 96))[1]
-                return panel_view.curve_points(reply), panel_view.curve_stems(reply)
+                return panel_data.curve_points(reply), panel_data.curve_stems(reply)
             except plugin_hostd_error as e:
                 # a respawned instance lost its binding: bind again, once
                 self.curves_bound.pop(display, None)

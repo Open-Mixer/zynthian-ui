@@ -33,7 +33,7 @@ if "zyngine" not in sys.modules:
 
 from zyngine import zynthian_contract_dir as contract_dir  # noqa: E402
 from zyngine import zynthian_plugin_hostd_grouping as grouping  # noqa: E402
-from zyngine import zynthian_omx_panel_view as view  # noqa: E402
+from zyngine import zynthian_omx_panel_data as view  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "contract_dir")
 GROUPING = os.path.join(FIXTURE, "plugin-hostd", "grouping", "grouping.json")

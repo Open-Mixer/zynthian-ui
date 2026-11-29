@@ -104,7 +104,6 @@ SCAN = ("zyngine/zynthian_plugin_*.py", "zyngine/zynthian_engine_plugin_hostd*.p
         "zyngine/zynthian_touch_layer.py", "zyngine/ctrldev/zynthian_ctrldev_base_surface.py",
         "zynautoconnect/mod_ui_routes.py", "zyngui/zynthian_widget_omx_*.py", "zyngui/zynthian_gui_controller_tk.py",
         "zyngui/zynthian_omx_panel_tk.py", "zyngine/zynthian_meter_view.py",
-        "zyngine/zynthian_ui_look.py",
         # upstream's own modules that call into the fork's declarations
         "zyngine/zynthian_chain_manager.py", "zynautoconnect/zynthian_autoconnect.py", "zyngui/zynthian_gui_admin.py", "zyngui/zynthian_gui_engine.py",
         "zyngui/zynthian_widget_drawbar.py", "zyngui/zynthian_gui_control_xy.py")
@@ -116,7 +115,7 @@ QUALIFICATION = "zyngine/zynthian_plugin_qualification.py"
 TIERS = "zyngine/zynthian_plugin_tiers.py"
 ESTIMATE = "zyngine/zynthian_plugin_hostd_estimate.py"
 POSITION = "zyngine/zynthian_position_law.py"
-PANEL = "zyngine/zynthian_omx_panel_view.py"
+PANEL = "zyngine/zynthian_omx_panel_data.py"
 
 # group: (its owner, what replaces it)
 GROUPS = {

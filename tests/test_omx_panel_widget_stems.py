@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 #
-# A delay's taps reach omx-panel's renderer: its time_response display has no point, only the taps plugin-hostd answers
-# after the count ('stems ...'), and the panel widget gives them to the view (omx_panel_view_set_stems) on the refresh
-# that gives it the values. Before, the widget handed the view the points alone, so the delay's frame was drawn empty
-# while omx-panel's own picture drew the taps (omx-panel's renderer, reference picture of omx-delay).
+# A delay's taps reach the panel: its time_response display has no point, only the taps plugin-hostd answers after the
+# count ('stems ...'), and the panel widget gives them to the view (TkPanel.set_stems) on the refresh that gives it
+# the values. Before, the widget handed the view the points alone, so the delay's frame was drawn empty while
+# omx-panel's own picture drew the taps (the reference picture of omx-delay).
 #
 # The widget is the real file (tests/test_control_blank_slot_panel.load_widget); the engine and the view are stand-ins.
 #
@@ -19,10 +19,10 @@ TAPS = [(0.0, -4.44, 1.0, " "), (250.0, -7.96, 1.0, "L"), (500.0, -13.98, 0.538,
 
 
 class View:
-    """The renderer's view as the refresh uses it: what it was given."""
+    """The Tk panel as the refresh uses it: what it was given."""
 
     def __init__(self):
-        self.meters, self.curves, self.stems, self.drew = [], {}, {}, 0
+        self.meters, self.curves, self.stems = [], {}, {}
 
     def set_value(self, *a): pass
     def set_choice(self, *a): pass
@@ -39,8 +39,7 @@ class TapsReachTheView(unittest.TestCase):
         w.drawn, w.drawn_page, w.drawn_state, w.controls, w.meter_at = view, (), None, [], {}
         w.display_map = {0: 2}  # the screen's display 0 is the description's display 2
         w.page_keys = lambda: []
-        w.paint = lambda v: setattr(v, "drew", v.drew + 1)
-        w.panel_image = w.spectrum = None  # no measured spectrum under the display
+        w.spectrum = None  # no measured spectrum under the display
         asked = []
         w.processor = types.SimpleNamespace(engine=types.SimpleNamespace(
             curve_drawing=lambda d: (asked.append(d), drawing)[1], meter=lambda symbol: None))
@@ -52,7 +51,6 @@ class TapsReachTheView(unittest.TestCase):
         view = self.refresh(([], TAPS))
         self.assertEqual(view.stems, {0: TAPS}, "the taps, on the screen's display")
         self.assertEqual(view.curves, {}, "and no curve: a delay has no point")
-        self.assertEqual(view.drew, 1)
 
     def test_a_curve_with_no_taps_sets_none(self):
         points = [(20.0, 0.0), (20000.0, 0.0)]

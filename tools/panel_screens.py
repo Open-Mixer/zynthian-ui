@@ -2,7 +2,7 @@
 #
 # The control screens of REAL plugins as the UI draws them, by hand (not collected by CI): the screenshots of
 # docs/openmixer-panels-on-zynthian.md. The engine of this tree adds each plugin to a plugin-hostd already listening on
-# PHD_PORT (its feedback port PHD_PORT + 1, a jackd of its own), exactly as tools/pi/drawn_panel_on_the_pi.py does;
+# PHD_PORT (its feedback port PHD_PORT + 1, a jackd of its own);
 # then the UI's own control screen (zyngui/zynthian_gui_control.py, its four controllers and, for a panel with bars,
 # a curve or a meter, the panel's screen zynthian_widget_omx_panel) is built on a Tk display of the Zynthian's size and
 # walked through every page the screen lists. Each page is taken from the X display with ImageMagick's `import`.
@@ -17,8 +17,8 @@
 #   PHD_PORT=17556 PHD_URIS="clap:/usr/lib/clap/omx-strip.clap#org.openmixer.strip" \
 #   python3 -m pytest -s tools/panel_screens.py
 #
-# The renderer is libomx-panel-render.so.1 by its default name (zynthian_omx_panel_view.LIBRARY);
-# ZYNTHIAN_OMX_PANEL_RENDER names another build of it.
+# A plugin panel's meters are drawn through omx-dsp's meter view door, libomxdsp-view.so.0 by its default name
+# (zynthian_meter_view.LIBRARY); ZYNTHIAN_OMX_METER_VIEW names another build of it.
 #
 # LOOK=vintage sources zynthian-sys's config/ui-looks/vintage.sh (VINTAGE names the file). The daemon must run
 # the plugin (on a desk with no qualification records: `require_pins 0` in its -c file), or the page cut misses the
@@ -58,13 +58,10 @@ VALUES = json.loads(os.environ.get("VALUES") or "{}")
 RTA = os.environ.get("RTA")
 RTA_DELTA = os.environ.get("RTA_DELTA") == "1"
 RTA_PAGES = int(os.environ.get("RTA_PAGES", "0"))
-# PANEL_DRAW=image: the plugin panel drawn by omx-panel's renderer, the path zynthian-ui#93 stage 3 removes (the
-# reference pictures); else Zynthian's own Tk drawing (zynthian_omx_panel_tk)
-PANEL_DRAW = os.environ.get("PANEL_DRAW", "tk")
 
 # the UI's settings, after tests.bootstrap dropped every inherited ZYNTHIAN_* variable
 os.environ.update(DISPLAY_WIDTH=str(W), DISPLAY_HEIGHT=str(H), ZYNTHIAN_WIRING_LAYOUT=os.environ.get("WIRING", "V4"),
-                  ZYNTHIAN_UI_LOOK=LOOK, ZYNTHIAN_OMX_PANEL_DRAW=PANEL_DRAW)
+                  ZYNTHIAN_UI_LOOK=LOOK)
 if LOOK == "vintage":
     with open(os.environ["VINTAGE"]) as f:
         for line in f:

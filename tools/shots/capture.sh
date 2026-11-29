@@ -7,7 +7,7 @@
 #                          [--sizes "480x320 800x480"] [--looks "stock vintage"] [--wirings "V4 V5"]
 #                          [--rta "post pre both delta"] [--sig "music=wav:/path.ogg sine1k=sine:1000"]
 #                          [--values FILE] [--out DIR] [--channels "staging devel/<wave>"] [--debs DIR] [--image TAG]
-#                          [--render LIB] [--env NAME=VALUE]... [--script tools/pi/look_timing.py] [--dump] [--dry-run]
+#                          [--door LIB] [--env NAME=VALUE]... [--script tools/pi/look_timing.py] [--dump] [--dry-run]
 #
 # Heavy: run it on a build host, never on the machine that runs the console.
 #
@@ -18,7 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ZUI=$(cd "$HERE/../.." && pwd)
 SYS="" PRESET="" PLUGINS="strip comp eq8 delay reverb geq multiband" URIS="" SNAPSHOT=""
 SIZES="480x320 800x480" LOOKS="stock vintage" WIRINGS="V4" RTA="" SIGS="" VALUES="" OUT=""
-CHANNELS=staging DEBS="" IMAGE="" RENDER="" DUMP="" DRY="" EXTRA_ENV=()
+CHANNELS=staging DEBS="" IMAGE="" DOOR="" DUMP="" DRY="" EXTRA_ENV=()
 die() { echo "capture.sh: $*" >&2; exit 2; }
 locked() {  # <log> <command...>: run it, again (up to 6 times) while podman says its database is locked (a busy host)
   local log=$1 n; shift
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
     --channels) CHANNELS=$2; shift 2;;
     --debs) DEBS=$(cd "$2" && pwd) || die "no directory $2"; shift 2;;
     --image) IMAGE=$2; shift 2;;
-    --render) RENDER=$(readlink -f "$2"); shift 2;;
+    --door) DOOR=$(readlink -f "$2"); shift 2;;
     --env) EXTRA_ENV+=(-e "$2"); shift 2;;
     --script) EXTRA_ENV+=(-e "SCRIPT=$2"); shift 2;;
     --dump) DUMP=1; shift;;
@@ -91,7 +91,7 @@ common=$(git -C "$ZUI" rev-parse --path-format=absolute --git-common-dir 2>/dev/
 case "$common" in ""|"$ZUI"/*) ;; *) mounts+=(-v "$common:$common:ro");; esac
 [ -n "$PRESET" ] && mounts+=(-v "$PRESET:$PRESET:ro")
 [ -n "$SNAPSHOT" ] && mounts+=(-v "$SNAPSHOT:$SNAPSHOT:ro")
-[ -n "$RENDER" ] && mounts+=(-v "$RENDER:$RENDER:ro") && EXTRA_ENV+=(-e "ZYNTHIAN_OMX_PANEL_RENDER=$RENDER")
+[ -n "$DOOR" ] && mounts+=(-v "$DOOR:$DOOR:ro") && EXTRA_ENV+=(-e "ZYNTHIAN_OMX_METER_VIEW=$DOOR")
 for s in $SIGS; do f=${s#*=}; f=${f#wav:}; f=${f%%:*}; [ -f "$f" ] && mounts+=(-v "$f:$f:ro"); done
 values_json=""; [ -n "$VALUES" ] && values_json=$(cat "$VALUES")
 

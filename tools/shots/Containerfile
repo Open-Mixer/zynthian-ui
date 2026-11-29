@@ -44,9 +44,9 @@ RUN for v in $(apt-cache madison omx-dsp-contract | awk '{print $3}'); do \
       apt-get install -y -qq --no-install-recommends "omx-dsp-contract=$v" >/dev/null 2>&1 \
         && { echo "shots: omx-dsp-contract $v installed"; break; }; \
     done; dpkg-query -W omx-dsp-contract; apt-get clean
-# optional: the RTA's reader (omx-dsp's omx-rta-read) and the panel renderer (stages 1-2 of zynthian-ui#93 only);
-# a channel without one is named here, and capture.sh says which pictures it cannot take
-RUN for p in omx-rta-read libomx-panel-render1; do \
+# optional: the RTA's reader (omx-dsp's omx-rta-read) and the meter view door the Tk panel's meters are drawn through
+# (omx-dsp's libomxdsp-view0, omx-dsp#200); a channel without one is named here, and the pictures miss what it draws
+RUN for p in omx-rta-read libomxdsp-view0; do \
       apt-get install -y -qq --no-install-recommends $p >/dev/null 2>&1 && echo "shots: $p installed" \
         || echo "shots: $p is not in this channel"; \
     done; apt-get clean

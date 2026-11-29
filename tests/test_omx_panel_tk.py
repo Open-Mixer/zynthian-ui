@@ -4,8 +4,8 @@
 # recorded `describe --layout` documents of omx-eq8 (a curve and bands), omx-geq (a bar group) and omx-comp (a transfer
 # curve and metered levels), zyngui/zynthian_omx_panel_tk.py makes one item set per section, control, bar, curve and
 # meter; a value, a curve's points and a meter's reading move items and make no image; pointer, wheel and keys reach the
-# controllers through zynthian_panel_gestures with no renderer call; no module of the panel imports the renderer's
-# door or zynthian_ui_look; the curve's axis is the description's word (Q7), the meter's marker omx-dsp's view law (Q6).
+# controllers through zynthian_panel_gestures; the widget draws only this panel (stage 3, #117: the renderer is gone,
+# tests/test_panel_renderer_gone.py); the curve's axis is the description's word (Q7), the meter's marker omx-dsp's view law (Q6).
 #
 # The canvas is the recording one of tests/test_ui_look_widgets.py; the config is zynthian_gui_config's own lines under
 # the vintage and the stock presets; PIL is real; the gesture table is omx-panel's (ZYNTHIAN_OMX_GESTURES).
@@ -112,7 +112,7 @@ class TkPanelCase(unittest.TestCase):
         self.module, self.config, self.images = load_panel(self.environ)
 
     def panel(self, name, keys=None):
-        from zyngine import zynthian_omx_panel_view as panel_view
+        from zyngine import zynthian_omx_panel_data as panel_view
         layout = recorded(name)
         zctrls = zctrls_of(layout)
         part, display_map = panel_view.screen_part(layout, set(keys or zctrls))
@@ -163,7 +163,7 @@ class Structure(TkPanelCase):
     def test_a_display_with_no_axis_word_is_refused_by_name(self):
         layout = recorded("omx-eq8")
         layout["displays"] = [dict(layout["displays"][0], axis=None)]
-        from zyngine import zynthian_omx_panel_view as panel_view
+        from zyngine import zynthian_omx_panel_data as panel_view
         part, _ = panel_view.screen_part(layout, set(zctrls_of(layout)))
         with self.assertLogs(level="WARNING") as said:
             view = self.module.TkPanel(TkCanvas(), part, self.W, self.H, zctrls_of(layout))
@@ -318,7 +318,7 @@ class Input(TkPanelCase):
 class Handles(TkPanelCase):
 
     def eq8(self):
-        from zyngine import zynthian_omx_panel_view as panel_view
+        from zyngine import zynthian_omx_panel_data as panel_view
         layout = recorded("omx-eq8")
         zctrls = zctrls_of(layout)
         for k in range(1, 9):
@@ -375,14 +375,6 @@ class TheBoundary(unittest.TestCase):
                 out |= {a.name for a in n.names}
         return out
 
-    def test_the_tk_panel_imports_no_renderer_door_and_no_ui_look(self):
-        names = self.imports(PANEL) | self.imports(METER)
-        self.assertNotIn("zyngine.zynthian_ui_look", names)
-        self.assertNotIn("zyngui.zynthian_gui_omx_panel_image", names)
-        src = open(PANEL).read()
-        for door in ("panel_view.View", "panel_view.library", "panel_view.PanelImage", "libomx-panel-render"):
-            self.assertNotIn(door, src, door)
-
     def test_no_marker_is_computed_in_python(self):
         # Q6: the fall is the door's; this tree types no rule for it
         for path in (PANEL, METER):
@@ -390,20 +382,24 @@ class TheBoundary(unittest.TestCase):
             self.assertNotIn("elapsed_s +=", src)
             self.assertNotRegex(src, r"peak\s*-\s*\w*fall")
 
-    def test_the_widget_draws_with_tk_unless_told_image(self):
+    def test_the_widget_draws_with_tk(self):
         src = open(WIDGET).read()
         self.assertIn("panel_tk.TkPanel(", src)
-        self.assertIn('"ZYNTHIAN_OMX_PANEL_DRAW") == "image"', src)
 
 
 _built = {}
 
 
 def build_door():
-    """omx-dsp's meter view law as the shared door asked of omx-dsp (#200), built here from its installed header so the
-    adapter is held against the real law; None without a compiler or the header."""
+    """omx-dsp's meter view door: the shipped libomxdsp-view.so.0 when $ZYNTHIAN_OMX_METER_VIEW names it (omx-dsp#200,
+    the omx-dsp-view / libomxdsp-view0 package), else one built here from omx-dsp's installed header, so the adapter is
+    held against the real law; None without either."""
     if "door" in _built:
         return _built["door"]
+    shipped = os.environ.get("ZYNTHIAN_OMX_METER_VIEW", "")
+    if os.path.isfile(shipped):
+        _built["door"] = shipped
+        return shipped
     # OMXDSP_INCLUDE: an include directory holding omxdsp/ and omxcontract/ (a source tree's), else the installed ones
     include = os.environ.get("OMXDSP_INCLUDE", "/usr/include")
     header = os.path.join(include, "omxdsp", "mix", "omx_meter_view.h")

@@ -52,8 +52,8 @@ mounted too. The vintage look comes from zynthian-sys's preset (`--sys <zynthian
 | `--channels` | `staging` | e.g. `"staging devel/devel-wave-2026-11-27-n3"` |
 | `--debs DIR` | | an overlay of `.deb` files |
 | `--image TAG` | | skip the build and use this image |
-| `--render LIB` | | another `libomx-panel-render` build (`ZYNTHIAN_OMX_PANEL_RENDER`) |
-| `--env NAME=VALUE` | | any other variable for the run, e.g. `ZYNTHIAN_OMX_PANEL_DRAW=image` |
+| `--door LIB` | | another build of omx-dsp's meter view door, `libomxdsp-view.so.0` (`ZYNTHIAN_OMX_METER_VIEW`) |
+| `--env NAME=VALUE` | | any other variable for the run, e.g. `TIMING_REPORT=1` |
 | `--script F` | `tools/panel_screens.py` | another script of the same harness: `tools/pi/look_timing.py` times the look (`tools/pi/README.md`) |
 | `--dump` | | print every controller and each curve's reply |
 | `--dry-run` | | list the runs and take nothing |
@@ -71,9 +71,8 @@ tools/shots/capture.sh --plugins eq8 --sizes 800x480 --wirings "V4 V5" --rta "po
 # the channel-strip example snapshot
 tools/shots/capture.sh --snapshot ../zynthian-sys/examples/channel-strip/004-Channel\ strip\ \(omx-strip\).zss
 
-# the omx-panel renderer's picture beside the Tk panel's (zynthian-ui#93 stage 2, until stage 3)
-tools/shots/capture.sh --plugins comp --env ZYNTHIAN_OMX_PANEL_DRAW=image --out /tmp/shots-image
-tools/shots/capture.sh --plugins comp --out /tmp/shots-tk
+# omx-comp's meters through a meter view door built from an omx-dsp tree (before the channel serves libomxdsp-view0)
+tools/shots/capture.sh --plugins comp --door ../omx-dsp/build/view-door/libomxdsp-view.so.0 --out /tmp/shots-tk
 ```
 
 ## Known, 2026-11-28

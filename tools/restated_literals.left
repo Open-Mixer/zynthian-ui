@@ -13,7 +13,7 @@ zyngine/zynthian_chain_manager.py reply.plugin-hostd.worker-spawn 1 issue=Open-M
 # a verb or a line compared with a decoded word
 zyngine/zynthian_engine_plugin_hostd.py hide_external_ui 1 issue=Open-Mixer/plugin-hostd-protocol#24
 zyngine/zynthian_engine_plugin_hostd.py show_external_ui 2 issue=Open-Mixer/plugin-hostd-protocol#24
-zyngine/zynthian_omx_panel_view.py output_set 1 issue=Open-Mixer/plugin-hostd-protocol#24
+zyngine/zynthian_omx_panel_data.py output_set 1 issue=Open-Mixer/plugin-hostd-protocol#24
 
 # a grouping reason compared with a decoded word
 zyngine/zynthian_engine_plugin_hostd.py grouping-off 1 issue=Open-Mixer/plugin-hostd#67
