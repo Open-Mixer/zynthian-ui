@@ -29,26 +29,28 @@ through this tree's engine, and takes every page the screen lists from the X dis
 stand-in. `tools/shots/capture.sh` runs it in one command, in a container, once per wiring, size, look and RTA mode
 (`tools/shots/README.md`; #166).
 
-Every picture here was taken again on 2026-11-29 that way, over this fork's `openmixer` at 12f18f8e (the Tk
-controller of #114, its geometry read from the look of #155, the RTA mode chooser of #162). The image is debian
-trixie with the OpenMixer staging channel and the devel waves `devel-wave-2026-11-27-bc2` and `-n3`:
+Every picture here was taken again on 2026-11-29 (evening) that way, over the Zynthian upstream series' tip
+(`upstream-series-t20261129b/11-docs`, a00872df: the Tk panel of stages 2 and 3 with this fork's #180 to #183), in an
+image built by `capture.sh --channels "staging devel/devel-wave-2026-11-29-n12"` (`localhost/zynthian-shots:23240f5d183b`),
+with no overlay:
 
 | Package | Version | From |
 |---|---|---|
-| omx-panel, its renderer package | 0.17.4 | staging |
-| plugin-hostd | 0.22.4 | devel n3 |
-| omx-clap-host | 0.36.0 | an overlay of debs built from omx-clap-core lane/param-of-contract-symbol (the version devel bc2 publishes) |
-| omx-plugins-clap | 0.22.4 | an overlay of its debs: no channel carries it for amd64 yet |
-| libplugin-hostd-protocol0, python3-plugin-hostd-client | 0.21.4 | an overlay: the protocol library rebuilt over omx-dsp lane/curve-slope-unit-word (omx-eq8's curve, see What was fixed) |
-| omx-dsp-contract, omx-rta-read | 0.34.6 | staging |
+| omx-panel | 0.17.5 | staging |
+| plugin-hostd | 0.22.5 | staging |
+| omx-clap-host | 0.36.0 | staging |
+| omx-plugins-clap | 0.22.5 | staging |
+| omx-dsp-contract, omx-rta-read, libomxdsp-view0 (the meter view door) | 0.34.10 | devel n12 |
 
-The overlay is the one of 2026-11-28 (`zynthian-shots-overlay-1128`, `capture.sh --debs`); the image is
-`localhost/zynthian-shots:f5c2ac43bbbc`.
+**No curve is drawn in these pictures**: with the packages published today plugin-hostd computes no curve for
+omx-plugins 0.22.5 (on the Pi: curve-term-missing for omx-eq8's `curve_points`, invalid-operation for omx-comp's
+`curve_bind`), so a curve frame is empty and omx-delay and omx-comp get no display. The curves come back with devel wave n13 (plugin-qualify#229) and n14 (omx-clap 0.36.1);
+the pictures will be taken again then. The meters are drawn through the packaged door (n12).
 
 The looks are zynthian-sys's `config/ui-looks/stock.sh` and `vintage.sh` (zynthian-sys `openmixer` c4ea15e: generated
-from omx-panel's skins, zynthian-sys#51). Sizes 480x320 and 800x480 with the knobs at the corners
+from omx-panel's skins, zynthian-sys#51; the series' copy of `vintage.sh` holds the same values). Sizes 480x320 and 800x480 with the knobs at the corners
 (`ZYNTHIAN_WIRING_LAYOUT=V4`), and 800x480 with every knob on the right (`ZYNTHIAN_WIRING_LAYOUT=V5`, the pictures
-marked `z2`); the stock look unless said; the renderer loaded by its default name. Every value shown was set through
+marked `z2`); the stock look unless said. Every value shown was set through
 the engine and read back from plugin-hostd. The pictures under
 [Wide panels](#wide-panels-a-panel-with-room-grows-omx-panel312) were taken with an unpublished omx-panel, built from
 its pull request; that section says which.
