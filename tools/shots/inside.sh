@@ -1,6 +1,6 @@
 #!/bin/bash
 # Inside the shots image (tools/shots/Containerfile), one display size and one look: Xvfb, jackd (dummy), plugin-hostd,
-# the signal generator when SIG is set, then tools/panel_screens.py over the zynthian-ui tree mounted at $ZUI. Every
+# the signal generator when SIG is set, then tools/panel_screens.py (or SCRIPT, e.g. tools/pi/look_timing.py) over the zynthian-ui tree mounted at $ZUI. Every
 # setting is panel_screens.py's own environment (W H LOOK WIRING OUT PHD_URIS SNAPSHOT VALUES RTA RTA_DELTA RTA_PAGES
 # SETTLE DUMP VINTAGE); capture.sh sets them. The last line is "PYTEST <exit status>".
 #
@@ -26,7 +26,7 @@ if [ -n "${SIG:-}" ]; then
 fi
 cd "$ZUI" || exit 2
 timeout "${TIMEOUT:-900}" python3 -W ignore -m pytest -x -q -s -p no:cacheprovider -o timeout=0 ${PYTEST_EXTRA:-} \
-  tools/panel_screens.py 2>&1 | grep -v '^$'
+  "${SCRIPT:-tools/panel_screens.py}" 2>&1 | grep -v '^$'
 rc=${PIPESTATUS[0]}
 [ -n "${SIG:-}" ] && cat /tmp/sig.log
 tail -"${PHDN:-5}" /tmp/phd.log

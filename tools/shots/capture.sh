@@ -7,7 +7,7 @@
 #                          [--sizes "480x320 800x480"] [--looks "stock vintage"] [--wirings "V4 V5"]
 #                          [--rta "post pre both delta"] [--sig "music=wav:/path.ogg sine1k=sine:1000"]
 #                          [--values FILE] [--out DIR] [--channels "staging devel/<wave>"] [--debs DIR] [--image TAG]
-#                          [--render LIB] [--env NAME=VALUE]... [--dump] [--dry-run]
+#                          [--render LIB] [--env NAME=VALUE]... [--script tools/pi/look_timing.py] [--dump] [--dry-run]
 #
 # Heavy: run it on a build host, never on the machine that runs the console.
 #
@@ -49,6 +49,7 @@ while [ $# -gt 0 ]; do
     --image) IMAGE=$2; shift 2;;
     --render) RENDER=$(readlink -f "$2"); shift 2;;
     --env) EXTRA_ENV+=(-e "$2"); shift 2;;
+    --script) EXTRA_ENV+=(-e "SCRIPT=$2"); shift 2;;
     --dump) DUMP=1; shift;;
     --dry-run) DRY=1; shift;;
     -h|--help) sed -n '2,13p' "$0"; exit 0;;

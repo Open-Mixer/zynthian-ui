@@ -54,6 +54,7 @@ mounted too. The vintage look comes from zynthian-sys's preset (`--sys <zynthian
 | `--image TAG` | | skip the build and use this image |
 | `--render LIB` | | another `libomx-panel-render` build (`ZYNTHIAN_OMX_PANEL_RENDER`) |
 | `--env NAME=VALUE` | | any other variable for the run, e.g. `ZYNTHIAN_OMX_PANEL_DRAW=image` |
+| `--script F` | `tools/panel_screens.py` | another script of the same harness: `tools/pi/look_timing.py` times the look (`tools/pi/README.md`) |
 | `--dump` | | print every controller and each curve's reply |
 | `--dry-run` | | list the runs and take nothing |
 
