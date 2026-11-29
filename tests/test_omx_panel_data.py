@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 #
-# The drawn view of a plugin-hostd panel (zyngine/zynthian_omx_panel_view.py): which part of the panel a screen shows,
-# the curve_bind line plugin-hostd draws a display from, the replies it reads back, and, where omx-panel's renderer is
-# installed ($ZYNTHIAN_OMX_PANEL_RENDER and $ZYNTHIAN_OMX_PANEL_TOOLS in CI, built from the omx-panel commit the
-# workflow names), the renderer drawing the bars, a curve and a meter by value. The fixtures are `omx-panel describe
-# --layout` and `omx-panel describe` of omx-plugins' omx-eq8, omx-geq and omx-comp descriptors.
+# A plugin-hostd panel as data (zyngine/zynthian_omx_panel_data.py): which part of the panel a screen shows, the
+# curve_bind line plugin-hostd draws a display from, the replies it reads back, the feedback lines and the spectrum
+# reader's lines and child. The fixtures are `omx-panel describe --layout` and `omx-panel describe` of omx-plugins'
+# omx-eq8, omx-geq and omx-comp descriptors.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -25,7 +24,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "fixtures", "omx_panel")
-_spec = importlib.util.spec_from_file_location("omx_panel_view", os.path.join(HERE, "..", "zyngine", "zynthian_omx_panel_view.py"))
+_spec = importlib.util.spec_from_file_location("omx_panel_data", os.path.join(HERE, "..", "zyngine", "zynthian_omx_panel_data.py"))
 view = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(view)
 
@@ -33,14 +32,6 @@ _spec.loader.exec_module(view)
 def fixture(name):
     with open(os.path.join(FIXTURES, f"{name}.json")) as f:
         return json.load(f)
-
-
-def renderer():
-    try:
-        view.library()
-        return True
-    except view.RendererAbsent:
-        return False
 
 
 class ScreenPart(unittest.TestCase):
@@ -156,15 +147,6 @@ class CurveBinding(unittest.TestCase):
             self.assertNotIn(f'"{word}"', source)
         self.assertFalse(hasattr(view, "WORDS"))
 
-    def test_a_library_that_is_not_the_renderer_is_refused_as_not_installed(self):
-        # any library that lacks the renderer's functions is no renderer here
-        with mock.patch.dict(os.environ, {"ZYNTHIAN_OMX_PANEL_RENDER": "libm.so.6"}), \
-                mock.patch.object(view, "_lib", None), mock.patch.object(view, "_lib_error", None):
-            with self.assertRaises(view.RendererAbsent) as refused:
-                view.library()
-            self.assertIn("is not installed", str(refused.exception))
-            self.assertNotIn("older", str(refused.exception))
-
     def test_the_points_of_a_reply(self):
         """curve_points' reply is '<count> <marks> <x>,<y> ...' (plugin-hostd-protocol's curve-points-reply): the marks
         one word after the count, '-' when none, and a delay's taps after the points ('stems ...'). These are the
@@ -210,84 +192,6 @@ class CurveBinding(unittest.TestCase):
         self.assertIsNone(view.output_set("output_set 2 compGr x"))
 
 
-@unittest.skipUnless(renderer(), "omx-panel's renderer is not installed")
-class Drawn(unittest.TestCase):
-    """The renderer itself, through this module: what a value, a curve and a meter change in the pixels."""
-
-    W, H = 480, 300
-
-    def draw(self, v):
-        return v.draw(self.W, self.H)[0]
-
-    def differs(self, a, b):
-        """The rows where two drawings differ."""
-        rows = set()
-        for y in range(self.H):
-            if a[y * self.W * 4:(y + 1) * self.W * 4] != b[y * self.W * 4:(y + 1) * self.W * 4]:
-                rows.add(y)
-        return rows
-
-    def test_a_bar_moves_with_its_value_and_nothing_else_does(self):
-        part, _ = view.screen_part(fixture("omx-geq")["layout"], {"band01"})
-        v = view.View(part)
-        i = v.symbols.index("band01")
-        for k in range(len(v.symbols)):
-            v.set_value(k, 0.5, "0 dB")
-        before = self.draw(v)
-        v.set_value(i, 1.0, "+12 dB")
-        after = self.draw(v)
-        self.assertTrue(self.differs(before, after), "the bar moved")
-        v.set_value(i, 0.5, "0 dB")
-        self.assertEqual(self.draw(v), before, "and came back")
-
-    def test_a_curve_is_drawn_from_the_points_given(self):
-        part, displays = view.screen_part(fixture("omx-comp")["layout"], {"thresholdDb"})
-        v = view.View(part)
-        empty = self.draw(v)
-        self.assertTrue(v.set_curve(0, [(-80.0, -80.0), (-18.0, -18.0), (0.0, -13.5)]))
-        drawn = self.draw(v)
-        self.assertTrue(self.differs(empty, drawn))
-        self.assertFalse(v.set_curve(0, [(0.0, 1.0)]), "one point is refused")
-        self.assertEqual(self.draw(v), drawn, "and changes nothing")
-
-    def test_a_meter_fills_to_its_reading(self):
-        part, _ = view.screen_part(fixture("omx-comp")["layout"], {"thresholdDb"})
-        v = view.View(part)
-        frame = self.draw(v)
-        self.assertTrue(v.set_meter(0, -12.0, 0.0))
-        self.assertTrue(self.differs(frame, self.draw(v)))
-
-    def test_the_word_names_are_the_librarys_in_the_declared_order(self):
-        # omx-panel's schema/gestures.json, the file the gesture tests read too
-        with open(os.environ["ZYNTHIAN_OMX_GESTURES"]) as f:
-            words = list(json.load(f)["words"])
-        # OMX_PANEL_WORD_NONE is 0, the declared words follow it in gestures.json's order
-        self.assertEqual([view.word_name(k + 1) for k in range(len(words))], words)
-        self.assertEqual(view.word_name(0), "")
-        self.assertIsNone(view.word_name(len(words) + 1))
-
-    def test_a_drag_moves_a_bar_through_the_gestures(self):
-        part, _ = view.screen_part(fixture("omx-geq")["layout"], {"band01"})
-        v = view.View(part)
-        v.set_surface(self.W, self.H)
-        i = v.symbols.index("band01")
-        v.set_travel(i, -12.0, 12.0, 0.0)
-        v.set_value(i, 0.5, "0 dB")
-        (x, y, w, h), travel = v.target_rect(i)
-        # a press on the bar's track and a drag up, past the drag's threshold, by half its travel
-        cx, cy = x + w / 2, y + h / 2
-        v.input(view.EVENT_DOWN, 0.0, cx, cy)
-        for k in range(1, 11):
-            changes, word, _ = v.input(view.EVENT_MOVE, 10.0 * k, cx, cy - k * travel / 20)
-        v.input(view.EVENT_UP, 120.0, cx, cy - travel / 2)
-        self.assertEqual(word, "drag")
-        self.assertTrue(changes, "a press and a drag on a bar moved it")
-        self.assertEqual([c[0] for c in changes], [i])
-        _, fraction, value = changes[0]
-        self.assertGreater(fraction, 0.5)
-        self.assertAlmostEqual(value, -12.0 + 24.0 * fraction, places=6)  # the value is the travel's, -12..12
-
-
 STUB_READER = os.path.join(HERE, "stub_omx_rta_read.py")
 
 
@@ -298,106 +202,6 @@ def alive(pid):
             return f.read().split(") ")[-1][:1] != "Z"
     except OSError:
         return False
-
-
-class SpectrumCall(unittest.TestCase):
-    """_LibraryView.set_spectrum (what View.set_spectrum forwards to) against omx-panel 0.14.0's entry: omx_panel_view_set_spectrum(view, display, hz, pre_db, post_db,
-    peak_db, n, mode, delta, db_min, db_max, grid_db), mode omx_panel_tap_mode_t (PRE 0, POST 1, BOTH 2), the delta only
-    with both; the library is libomx-panel-render.so.1, the soname that signature moved to."""
-
-    WINDOW = (-72.0, 0.0, 12.0)
-    FRAME = {"hz": [100.0, 1000.0, 10000.0], "pre": ([-30.0, -24.0, float("-inf")], [-27.0, -21.0, float("-inf")]),
-             "post": ([-30.0, -12.0, float("-inf")], [-27.0, 0.0, float("-inf")]), "diff": [0.0, 12.0, None]}
-
-    class Lib:
-        def __init__(self):
-            self.calls = []
-
-        def omx_panel_view_set_spectrum(self, *args):
-            # what ctypes would pass: arrays read back as lists, NULL as None
-            self.calls.append(tuple(list(a) if hasattr(a, "_length_") else a for a in args))
-            return True
-
-        def omx_panel_view_destroy(self, v):
-            pass
-
-    def view(self):
-        # the renderer process's side of View.set_spectrum (View forwards the call to it): the ctypes call itself
-        v = view._LibraryView.__new__(view._LibraryView)
-        v.lib, v.view = self.Lib(), "the view"
-        return v
-
-    def test_the_library_is_the_soname_the_new_entry_has(self):
-        self.assertEqual(view.LIBRARY, "libomx-panel-render.so.1")
-
-    def test_the_entry_is_declared_with_both_taps_the_mode_and_the_delta(self):
-        lib = types.SimpleNamespace(omx_panel_view_set_spectrum=types.SimpleNamespace())
-        view._declare_spectrum(lib)
-        f = lib.omx_panel_view_set_spectrum
-        self.assertEqual(f.restype, view.ctypes.c_bool)
-        DP = view.ctypes.POINTER(view.ctypes.c_double)
-        self.assertEqual(f.argtypes, [view.ctypes.c_void_p, view.ctypes.c_uint32, DP, DP, DP, DP, view.ctypes.c_uint32,
-                                      view.ctypes.c_int, view.ctypes.c_bool, view.ctypes.c_double, view.ctypes.c_double,
-                                      view.ctypes.c_double])
-
-    def test_each_mode_hands_the_renderer_the_taps_it_shows(self):
-        hz, pre, post = self.FRAME["hz"], self.FRAME["pre"], self.FRAME["post"]
-        for mode, delta, want in (
-                ("pre", False, (pre[0], None, pre[1], 0, False)),
-                ("post", False, (None, post[0], post[1], 1, False)),
-                ("both", False, (pre[0], post[0], post[1], 2, False)),
-                ("both", True, (pre[0], post[0], post[1], 2, True)),
-                ("post", True, (None, post[0], post[1], 1, False))):
-            v = self.view()
-            self.assertTrue(v.set_spectrum(3, self.FRAME, mode, delta, self.WINDOW))
-            self.assertEqual(v.lib.calls, [("the view", 3, hz, *want[:3], 3, *want[3:], *self.WINDOW)], (mode, delta))
-
-    def test_both_with_one_tap_answered_draws_that_tap_alone(self):
-        v = self.view()
-        v.set_spectrum(0, dict(self.FRAME, pre=None), "both", True, self.WINDOW)
-        self.assertEqual(v.lib.calls[-1][3:9], (None, self.FRAME["post"][0], self.FRAME["post"][1], 3, 1, False))
-
-    def test_no_frame_clears_it(self):
-        v = self.view()
-        self.assertTrue(v.set_spectrum(0, None, "both", True, self.WINDOW))
-        self.assertEqual(v.lib.calls, [("the view", 0, None, None, None, None, 0, 1, False, *self.WINDOW)])
-
-    def test_a_mode_that_is_none_of_the_three_is_refused_without_a_call(self):
-        v = self.view()
-        self.assertFalse(v.set_spectrum(0, self.FRAME, "sideways", False, self.WINDOW))
-        self.assertEqual(v.lib.calls, [])
-
-
-@unittest.skipUnless(renderer(), "omx-panel's renderer is not installed")
-class SpectrumDrawn(unittest.TestCase):
-    """The renderer itself: the modes and the delta change the pixels, and the delta is refused without both."""
-
-    W, H = 480, 300
-    WINDOW = (-72.0, 0.0, 12.0)
-
-    def frame(self):
-        hz = [20.0 * 1000.0 ** (k / 15) for k in range(16)]
-        post = [-30.0 - (6.0 if 6 <= k <= 9 else 0.0) for k in range(16)]
-        pre = [-30.0] * 16
-        return {"hz": hz, "pre": (pre, [p + 3 for p in pre]), "post": (post, [p + 3 for p in post]), "diff": None}
-
-    def view(self):
-        layout = fixture("omx-eq8")["layout"]
-        part, displays = view.screen_part(layout, {layout["controls"][0]["symbol"]})
-        return view.View(part), displays
-
-    def test_both_and_the_delta_each_draw_something_else(self):
-        v, displays = self.view()
-        d = next(iter(displays))
-        f = self.frame()
-        pics = {}
-        for mode, delta in (("post", False), ("both", False), ("both", True)):
-            self.assertTrue(v.set_spectrum(d, f, mode, delta, self.WINDOW), (mode, delta))
-            pics[(mode, delta)] = v.draw(self.W, self.H)[0]  # the pixels; the second item is the rectangles it repainted
-        self.assertNotEqual(pics[("post", False)], pics[("both", False)], "PRE's dim line is drawn in both")
-        self.assertNotEqual(pics[("both", False)], pics[("both", True)], "the delta's wedges are drawn")
-        self.assertTrue(v.set_spectrum(d, f, "post", False, self.WINDOW))
-        self.assertEqual(v.draw(self.W, self.H)[0], pics[("post", False)], "and post alone comes back")
 
 
 class FakeView:

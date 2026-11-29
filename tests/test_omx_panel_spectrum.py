@@ -32,7 +32,7 @@ if "zyngine" not in sys.modules:  # the package without its __init__ (the engine
     _pkg = types.ModuleType("zyngine")
     _pkg.__path__ = [os.path.join(ROOT, "zyngine")]
     sys.modules["zyngine"] = _pkg
-from test_omx_panel_view import FakeView, alive  # noqa: E402
+from test_omx_panel_data import FakeView, alive  # noqa: E402
 
 
 def _graph(pattern, is_input=None):

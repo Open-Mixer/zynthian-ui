@@ -3,8 +3,8 @@
 # The status icon at the top right of every screen (the heart, or the refresh arrow when an update is available) takes its
 # colour from the CPU load. Stock is upstream's: a gradient from a bright green (0, 0xCC, 0) through yellow to red, written
 # in zynthian_gui_base.refresh_status. Under the vintage look the colour follows the look's meter roles instead
-# (zynthian-ui#87): green below 50 %, green to amber to 75 %, amber to red to 100 %, the three colours the look table
-# (zyngine/zynthian_ui_look.py) already takes from zynthian_gui_config, never a colour typed in the screen.
+# (zynthian-ui#87): green below 50 %, green to amber to 75 %, amber to red to 100 %, the three meter colours the Tk look
+# (zyngui/zynthian_gui_controller_tk.py METER_COLOURS) takes from zynthian_gui_config, never a colour typed in the screen.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -12,21 +12,33 @@
 import ast
 import importlib.util
 import os
+import sys
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 
 def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # the Tk look's module, over stand-ins for what it imports (no display, no gesture table: cpu_colour needs neither)
+    engine = types.ModuleType("zyngine")
+    engine.__path__ = []
+    engine.zynthian_panel_gestures = types.ModuleType("zyngine.zynthian_panel_gestures")
+    gui = types.ModuleType("zyngui")
+    gui.__path__ = []
+    gui.zynthian_gui_config = types.ModuleType("zyngui.zynthian_gui_config")
+    modules = {"tkinter": mock.MagicMock(), "zyngine": engine, "zyngine.zynthian_panel_gestures": engine.zynthian_panel_gestures,
+               "zyngui": gui, "zyngui.zynthian_gui_config": gui.zynthian_gui_config}
+    with mock.patch.dict(sys.modules, modules):
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
     return module
 
 
-look = load("zynthian_ui_look_status", os.path.join(ROOT, "zyngine", "zynthian_ui_look.py"))
+look = load("zynthian_gui_controller_tk_status", os.path.join(ROOT, "zyngui", "zynthian_gui_controller_tk.py"))
 
 GREEN, AMBER, RED = "#34d17b", "#f2b632", "#ff5a4d"
 
@@ -65,9 +77,8 @@ class CpuColour(unittest.TestCase):
         self.assertEqual(look.cpu_colour(other, 75), "#0a0b0c")
         self.assertEqual(look.cpu_colour(other, 100), "#a0b0c0")
 
-    def test_the_roles_are_the_look_tables_meter_roles(self):
-        roles = dict(look.ROLES)
-        self.assertEqual((roles["--meter-green"], roles["--meter-amber"], roles["--meter-red"]), ("color_midi", "color_alt2", "color_error"))
+    def test_the_stops_are_the_looks_meter_colours(self):
+        self.assertEqual(look.METER_COLOURS, ("color_midi", "color_alt2", "color_error"))
 
     def test_a_load_off_the_scale_is_held_to_it(self):
         self.assertEqual(look.cpu_colour(colours(), -5), GREEN)
@@ -84,8 +95,8 @@ class StatusScreen(unittest.TestCase):
         self.src = ast.unparse(self.refresh)
 
     def test_the_icon_asks_the_look_for_its_colour_under_a_look(self):
-        calls = [n for n in ast.walk(self.refresh) if isinstance(n, ast.Call) and ast.unparse(n.func) == "ui_look.cpu_colour"]
-        self.assertEqual(len(calls), 1, "refresh_status asks zyngine.zynthian_ui_look.cpu_colour for the icon's colour")
+        calls = [n for n in ast.walk(self.refresh) if isinstance(n, ast.Call) and ast.unparse(n.func) == "cpu_colour"]
+        self.assertEqual(len(calls), 1, "refresh_status asks the Tk look's cpu_colour for the icon's colour")
         self.assertIn("zynthian_gui_config.ui_look", self.src, "and only under a look: stock draws upstream's gradient")
 
     def test_stock_gradient_is_still_upstreams(self):
@@ -96,7 +107,7 @@ class StatusScreen(unittest.TestCase):
 
     def test_the_module_imports_the_look(self):
         imported = [ast.unparse(n) for n in self.tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
-        self.assertIn("from zyngine import zynthian_ui_look as ui_look", imported)
+        self.assertIn("from zyngui.zynthian_gui_controller_tk import cpu_colour", imported)
 
 
 if __name__ == "__main__":

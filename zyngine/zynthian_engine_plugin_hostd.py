@@ -38,7 +38,7 @@ from zyngine import zynthian_plugin_hostd_estimate
 from zyngine import zynthian_plugin_qualification
 from zyngine import zynthian_plugin_tiers
 from plugin_db import vocabulary as plugin_db_words
-from zyngine import zynthian_omx_panel_view as panel_view
+from zyngine import zynthian_omx_panel_data as panel_data
 from zyngine.zynthian_engine import zynthian_engine
 from zyngine.zynthian_controller import zynthian_controller
 from zyngine.zynthian_plugin_hostd_catalogue import clap_plugins
@@ -222,7 +222,7 @@ class plugin_hostd_feedback:
             buf += chunk
             *lines, buf = buf.split(b"\0")
             for line in lines:
-                out = panel_view.output_set(line.decode(errors="replace"))
+                out = panel_data.output_set(line.decode(errors="replace"))
                 if out:
                     self.values[out[:2]] = out[2]
 
@@ -541,7 +541,7 @@ def head_client(members):
 def rta_sharing(processor):
     """The instances run as `processor`'s jack client, in chain order (the order its worker runs them: the members
     lists clients are made from are the chain's); [its instance] for a client of its own. The RTA's taps read it
-    (zynthian_omx_panel_view.rta_taps): only the first member answers PRE and only the last POST."""
+    (zynthian_omx_panel_data.rta_taps): only the first member answers PRE and only the last POST."""
     client = processor.get_jackname()
     shared = [i for i, c in daemon.clients.get(processor.chain_id, {}).items() if c == client]
     return shared or [processor.engine.instance]
@@ -1074,9 +1074,9 @@ def panel_meters(layout, panel):
     for m in meters:
         symbol = str(m.get("symbol") or m.get("id"))
         drawn.append({**m, **facts.get(symbol, {}), "symbol": symbol})
-    own = {}  # the panel's displays by kind word: omx-clap-scan prints the kind's code (panel_view.panel_word)
+    own = {}  # the panel's displays by kind word: omx-clap-scan prints the kind's code (panel_data.panel_word)
     for d in declared.get("displays") or []:
-        own.setdefault(panel_view.panel_word("PANEL_DISPLAY_KINDS", d.get("kind")), []).append(d)
+        own.setdefault(panel_data.panel_word("PANEL_DISPLAY_KINDS", d.get("kind")), []).append(d)
     displays = []
     for d in layout.get("displays") or []:
         mine = own.get(d.get("kind")) or []
@@ -1453,7 +1453,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if declared:
             return declared
         drawn = getattr(self, "drawn", None)
-        if drawn and panel_view.drawn_parts(drawn[0]):
+        if drawn and panel_data.drawn_parts(drawn[0]):
             return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zyngui",
                                 "zynthian_widget_omx_panel.py")
         return None
@@ -1471,7 +1471,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if not self.drawn or self.instance is None:
             return [], None
         description = self.drawn[1]
-        line = panel_view.curve_bind_line(self.instance, display, description)
+        line = panel_data.curve_bind_line(self.instance, display, description)
         if not line:
             return [], None
         for attempt in (0, 1):
@@ -1480,7 +1480,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                     daemon.call(line)
                     self.curves_bound[display] = line
                 reply = daemon.call(command("curve_points", self.instance, display, 96))[1]
-                return panel_view.curve_points(reply), panel_view.curve_stems(reply)
+                return panel_data.curve_points(reply), panel_data.curve_stems(reply)
             except plugin_hostd_error as e:
                 # a respawned instance lost its binding: bind again, once
                 self.curves_bound.pop(display, None)
@@ -1500,13 +1500,13 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def meter(self, symbol):
         """The last reading of meter `symbol` of the drawn layout from the feedback port, None until one came: a meter
-        of more than one channel is one output per channel (panel_view.meter_outputs), read as one value
-        (panel_view.meter_reading). Each output's monitor is asked once per feedback connection."""
+        of more than one channel is one output per channel (panel_data.meter_outputs), read as one value
+        (panel_data.meter_reading). Each output's monitor is asked once per feedback connection."""
         if self.instance is None:
             return None
         fb = daemon.client.feedback
         facts = next((m for m in (self.drawn[0].get("meters") or [] if self.drawn else []) if m.get("symbol") == symbol), {})
-        outputs = panel_view.meter_outputs(symbol, facts.get("channels"))
+        outputs = panel_data.meter_outputs(symbol, facts.get("channels"))
         for output in outputs:
             if fb.sock is not None and self.monitored.get(output) != fb.generation:
                 self.monitored[output] = fb.generation
@@ -1515,7 +1515,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                 except (OSError, *FAILURES) as e:
                     log_once(("meter", self.plugin_uri, output), "plugin-hostd monitors no %s for %s: %s", output,
                              self.plugin_uri, e)
-        return panel_view.meter_reading(facts.get("kind"), [fb.values.get((self.instance, o)) for o in outputs])
+        return panel_data.meter_reading(facts.get("kind"), [fb.values.get((self.instance, o)) for o in outputs])
 
     def replay_lines(self):
         """What puts the instance back in a daemon that lost it: the add, the preset, every value, the values of the
@@ -1945,11 +1945,11 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def rta(self):
         """(mode, delta) the panel's reader and view take."""
-        return panel_view.RTA_CHOICES[self.rta_word]
+        return panel_data.RTA_CHOICES[self.rta_word]
 
     def choose_rta(self, word):
         """One of RTA_CHOICES' words; any other is refused."""
-        if word not in panel_view.RTA_CHOICES:
+        if word not in panel_data.RTA_CHOICES:
             raise ValueError(f"no spectrum mode {word!r}")
         self.rta_word = word
 
@@ -1958,7 +1958,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if not self.rta_offered:
             return []
         return [(w, f"{chr(0x2612) if w == self.rta_word else chr(0x2610)} Spectrum {w}", RTA_HELP[w])
-                for w in panel_view.RTA_CHOICES]
+                for w in panel_data.RTA_CHOICES]
 
     # ---- Presets ----
     # Every plugin shows the same two banks, whatever its format: Factory, the presets the
@@ -2146,7 +2146,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if not xconfig or xconfig.get("plugin") != self.plugin_uri:
             return
         self.compare_doc = xconfig.get("compare")
-        if xconfig.get("rta") in panel_view.RTA_CHOICES:
+        if xconfig.get("rta") in panel_data.RTA_CHOICES:
             self.rta_word = xconfig["rta"]
         if "state" not in xconfig:
             return

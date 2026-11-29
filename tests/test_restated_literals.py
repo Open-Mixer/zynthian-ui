@@ -71,7 +71,7 @@ class test_restated_literals(unittest.TestCase):
     def test_every_scanned_module_is_one_this_fork_wrote_and_every_importer_of_one_is_scanned(self):
         scanned = set(check.scanned(ROOT))
         self.assertEqual({row[1] for row in check.TABLE} - scanned, set(), "a module of TABLE is not scanned")
-        fork = re.compile(r"\b(zynthian_plugin_\w+|zynthian_panel_gestures|zynthian_omx_panel_view|omx_contract\w*|"
+        fork = re.compile(r"\b(zynthian_plugin_\w+|zynthian_panel_gestures|zynthian_omx_panel_data|omx_contract\w*|"
                           r"plugin_db\w*)\b")
         for here, dirs, files in os.walk(ROOT):
             dirs[:] = [d for d in dirs if d not in (".git", "tests", "tools")]

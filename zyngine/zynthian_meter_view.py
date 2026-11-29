@@ -22,6 +22,7 @@ import ctypes
 import json
 import math
 import os
+import re
 
 from zyngine import zynthian_contract_dir
 
@@ -57,6 +58,23 @@ def fall_db_per_second(root=None):
     return float(v)
 
 
+def hangs(kind, root=None):
+    """Whether a meter of <kind> (the panel description's wire word, `gain-reduction`) grows down from the top: the kind
+    whose METER_DECIMATION keeps the deepest value, the smallest dB, in METER_KINDS order (omx-dsp's meter.json). A
+    level grows up from the bottom; so does a kind the declaration does not name, or any kind without the declaration."""
+    path = zynthian_contract_dir.find(*DECLARATION, dirs=None if root is None else [root])
+    if path is None or not isinstance(kind, str):
+        return False
+    try:
+        with open(path) as f:
+            doc = json.load(f)
+        kinds, keeps = doc["METER_KINDS"]["ids"], doc["METER_DECIMATION"]["ids"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    word = re.sub(r"-(\w)", lambda m: m.group(1).upper(), kind)  # the wire's gain-reduction is the id gainReduction
+    return word in kinds and kinds.index(word) < len(keeps) and keeps[kinds.index(word)] == "deepest"
+
+
 def door(library=None, root=None):
     """(the loaded door, the declared fall), once per library and contract root; Absent, the same each time, when
     either cannot be had."""
@@ -87,17 +105,24 @@ def door(library=None, root=None):
 
 class Meter:
     """One drawn meter's view: its own state, the meter's range (min, max: a dB scale whose span is the law's floor),
-    and the door. tick(value, elapsed) gives (fill, marker), both 0..1; clip(seen) the clip word."""
+    its kind and the door. tick(value, elapsed) gives (fill, marker), both 0..1, measured from the top for a meter that
+    hangs (a gain reduction: the fill is the depth below max), else from the bottom; clip(seen) the clip word."""
 
-    def __init__(self, lo, hi, library=None, root=None):
+    def __init__(self, lo, hi, library=None, root=None, kind=None):
         self.lib, self.fall = door(library, root)
+        self.down = hangs(kind, root)
         self.lo, self.hi = float(lo), float(hi)
         if not self.hi > self.lo:
             raise Absent(f"a meter's range {lo}..{hi} is empty")
         self.state = ctypes.create_string_buffer(max(ctypes.sizeof(_State), self.lib.omxdsp_meter_view_size()))
 
     def tick(self, value, elapsed):
-        fill = (value - self.lo) / (self.hi - self.lo) if math.isfinite(value) else 0.0
+        if not math.isfinite(value):
+            fill = 0.0
+        elif self.down:
+            fill = (self.hi - value) / (self.hi - self.lo)
+        else:
+            fill = (value - self.lo) / (self.hi - self.lo)
         fill = min(1.0, max(0.0, fill))
         marker = self.lib.omxdsp_meter_view_step(self.state, fill, max(0.0, elapsed), self.fall, -(self.hi - self.lo))
         return fill, marker

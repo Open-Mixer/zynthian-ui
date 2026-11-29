@@ -5,13 +5,14 @@
 #
 # Zynthian Widget: a page of an OpenMixer panel's controls on a Tk canvas
 #
-# A plugin whose panel has a bar group, a curve or a meter is drawn by omx-panel's renderer, the one library every
-# OpenMixer surface draws a panel with (zynthian_omx_panel_view): the sections of the controls on the screen, a curve's
-# section above them on every page, and the meters, the same for a CLAP and an LV2 plugin. The renderer answers the
-# pointer, the wheel and the keys with the same gesture vocabulary; plugin-hostd computes each curve's points and its
-# feedback port gives the meters. Without the renderer the strips below are drawn, and the reason is logged once.
+# A plugin whose panel has a bar group, a curve or a meter is drawn by Zynthian's own toolkit, Tk and PIL
+# (zynthian_omx_panel_tk, docs/ui-look-tk-widgets.md), from omx-panel's description read as data
+# (zynthian_omx_panel_data): the sections of the controls on the screen, a curve's section above them on every page, and
+# the meters, through omx-dsp's view law (zynthian_meter_view), the same for a CLAP and an LV2 plugin. The pointer, the
+# wheel and the keys go through the one gesture vocabulary (zynthian_panel_gestures); plugin-hostd computes each curve's
+# points and its feedback port gives the meters. A plugin with none of these is drawn as the strips below.
 #
-# Under a curve the renderer can draw the measured spectrum (the Zynthian RTA's wiring): while the
+# Under a curve the Tk panel can draw the measured spectrum (the Zynthian RTA's wiring): while the
 # panel is shown and a display takes one, omx-rta-read runs as the panel's child, reading the taps the mode shows
 # (the console's pre | post | both, and the delta), and the newest frame is handed to the view on each refresh. The
 # child is ended and reaped when the panel is hidden, rebuilt or destroyed; a tap the mode shows that the engine
@@ -30,20 +31,18 @@
 # ******************************************************************************
 
 import logging
-import os
+import threading
 import time
 import tkinter
 import types
 
 import zynautoconnect
 
-from zyngine import zynthian_omx_panel_view as panel_view
+from zyngine import zynthian_omx_panel_data as panel_data
 from zyngine import zynthian_panel_gestures as gestures
 from zyngine import zynthian_position_law as position_law
 from zyngine import zynthian_touch_layer as touch
-from zyngine import zynthian_ui_look as ui_look
 from zyngui import zynthian_gui_config
-from zyngui import zynthian_gui_omx_panel_image as panel_image
 from zyngui import zynthian_omx_panel_tk as panel_tk
 from zyngui.zynthian_widget_base import zynthian_widget_base
 
@@ -55,10 +54,10 @@ TOUCH_ECHO_S = 0.3
 _said = set()
 
 
-def draws_with():
-    """How the panel is drawn: "tk", Zynthian's own drawing (zynthian_omx_panel_tk), unless ZYNTHIAN_OMX_PANEL_DRAW is
-    "image", omx-panel's renderer, kept only until zynthian-ui#93 stage 3 removes it (the reference pictures)."""
-    return "image" if os.environ.get("ZYNTHIAN_OMX_PANEL_DRAW") == "image" else "tk"
+def in_tk_thread():
+    """Whether the caller is Tk's thread, the main one: a panel is built, given its readings and torn down there; a page
+    change that reaches the widget from another thread (the CUIA thread) gives the build to Tk's (after_idle)."""
+    return threading.current_thread() is threading.main_thread()
 
 
 def log_once(key, msg, *args):
@@ -93,14 +92,12 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         self.pointer_held = False  # a press of the pointer the panel took and has not released  # the fingers the panel holds: those that landed on it while it was on the screen
         self.polling = False
         self.touch_at = float("-inf")  # time.monotonic() of the last finger the slots gave the panel
-        self.drawn = None  # the renderer's view of the screen's part of the panel, see build_drawn
+        self.drawn = None  # the Tk panel of the screen's part of the panel (panel_tk.TkPanel), see build_drawn
         self.build_due = False  # a build asked from another thread waits for Tk's
-        self.stopped = None  # how the renderer stopped: the panel is strips until it is opened again
         self.drawn_page = None
         self.drawn_state = None
-        self.panel_image = None  # the panel on the canvas, blitted where a draw changed (panel_image.PanelImage)
         self.meter_at = {}
-        self.spectrum = None  # the panel's omx-rta-read child (panel_view.SpectrumFeed) while it is shown
+        self.spectrum = None  # the panel's omx-rta-read child (panel_data.SpectrumFeed) while it is shown
         self.rta_mode, self.rta_delta = "post", False
         try:  # Tk sees one pointer; a multi-touch screen's fingers come from the evdev slots (a pinch needs two), see listen_touch
             self.touch = touch.EvdevSource()
@@ -112,15 +109,15 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         return [z for z in self.zyngui_control.zcontrollers if not getattr(z, "not_on_gui", False)]
 
     def build(self):
-        if not panel_view.in_owner_thread():
-            # the page change's thread (CUIA): the view is closed and opened by Tk's thread, which draws it
+        if not in_tk_thread():
+            # the page change's thread (CUIA): the panel is torn down and built by Tk's thread, which draws it
             # (zynthian-ui#79); by the first of its idle time and the plot task's next refresh
             self.build_due = True
             self.after_idle(self.build_if_due)
             return
         self.build_due = False
         if self.build_drawn():
-            self.listen_touch(self.tk_view() if self.touch else None)  # the renderer's image takes the pointer alone
+            self.listen_touch(self.drawn)
             return
         try:
             self.panel = gestures.Panel(self.zctrls(), self.width, self.height, MARGIN, on_word=self.on_word)
@@ -212,7 +209,6 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def set_processor(self, processor):
         super().set_processor(processor)
-        self.stopped = None  # opened again: the renderer is started again
         self.build()
 
     def on_word(self, zctrl, word):
@@ -221,7 +217,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         elif word == "more":
             self.zyngui_control.show_menu()  # the surface's menu: never a value change
 
-    # ---- The renderer's view ----
+    # ---- The Tk panel ----
 
     def page_keys(self):
         """The layout symbols of the controls on the screen, by their controller."""
@@ -236,37 +232,20 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         return keys
 
     def build_drawn(self):
-        """The renderer's view of the part of the panel this screen shows; False when there is none to draw."""
+        """The Tk panel of the part of the panel this screen shows; False when there is none to draw."""
         engine = self.processor.engine if self.processor else None
         drawn = getattr(engine, "drawn", None)
         self.stop_spectrum()
         if self.drawn:
             self.drawn.close()
         self.drawn = self.drawn_state = None
-        if self.panel_image:
-            self.panel_image.forget()
-        if not drawn or self.width < 2 or self.height < 2 or self.stopped:
+        if not drawn or self.width < 2 or self.height < 2:
             return False
         keys = self.page_keys()
-        part, self.display_map = panel_view.screen_part(drawn[0], set(keys))
+        part, self.display_map = panel_data.screen_part(drawn[0], set(keys))
         by_param = layout_keys(drawn[0])
         all_zctrls = {engine_key(str(sym), by_param): z for sym, z in engine.zctrls.items()}
-        if draws_with() == "tk":
-            view = panel_tk.TkPanel(self.widget_canvas, part, self.width, self.height, all_zctrls, on_word=self.on_word)
-            return self.opened(view, all_zctrls, keys)
-        try:
-            look = ui_look.look_for(zynthian_gui_config, panel_view.tools_dir())
-            view = panel_view.View(part, look=look)
-        except panel_view.RendererStopped as e:
-            self.renderer_stopped(e)
-            return False
-        except (panel_view.RendererAbsent, ui_look.LookShort) as e:
-            if not getattr(zynthian_widget_omx_panel, "said", False):
-                zynthian_widget_omx_panel.said = True
-                logging.warning("%s: the panel is drawn as strips", e)
-            return False
-        view.set_title("", engine.name)
-        view.set_surface(self.width, self.height)
+        view = panel_tk.TkPanel(self.widget_canvas, part, self.width, self.height, all_zctrls, on_word=self.on_word)
         return self.opened(view, all_zctrls, keys)
 
     def opened(self, view, all_zctrls, keys):
@@ -290,7 +269,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
     # ---- The spectrum under a curve ----
 
     def start_spectrum(self):
-        """Start the reader for the shown view when one of its displays takes a spectrum (the renderer says which: an
+        """Start the reader for the shown view when one of its displays takes a spectrum (the panel says which: an
         empty spectrum is refused on a display with no log axis) and the engine answers the taps the mode shows."""
         self.stop_spectrum()
         engine = self.processor.engine
@@ -298,20 +277,20 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         if hasattr(engine, "rta"):  # the processor's mode, chosen in its options (zynthian_gui_processor_options)
             self.rta_mode, self.rta_delta = engine.rta()
         view = self.drawn
-        window = panel_view.rta_window()
+        window = panel_data.rta_window()
         if not view or not window:
             return False
         displays = [k for k in self.display_map if view.set_spectrum(k, None, self.rta_mode, self.rta_delta, window)]
         if not displays:
             return False
-        post, pre, refusal = panel_view.rta_taps(self.processor.get_jackname(), getattr(engine, "rta_sharing", lambda p: [])(self.processor),
+        post, pre, refusal = panel_data.rta_taps(self.processor.get_jackname(), getattr(engine, "rta_sharing", lambda p: [])(self.processor),
                                                  getattr(engine, "instance", None), zynautoconnect.get_ports)
-        argv = panel_view.rta_argv(self.rta_mode, post, pre, panel_view.rta_bands(self.width))
+        argv = panel_data.rta_argv(self.rta_mode, post, pre, panel_data.rta_bands(self.width))
         if argv is None:
             log_once(("rta", engine.name, self.rta_mode), "%s shows no %s spectrum: %s", engine.name, self.rta_mode,
                      refusal or "its taps are not answered")
             return False
-        self.spectrum = panel_view.SpectrumFeed(view, displays, argv, self.rta_mode, self.rta_delta, window)
+        self.spectrum = panel_data.SpectrumFeed(view, displays, argv, self.rta_mode, self.rta_delta, window)
         if not self.spectrum.start():
             self.spectrum = None
             return False
@@ -329,7 +308,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         starts it with the taps the new mode shows."""
         choose = getattr(self.processor.engine, "choose_rta", None)
         if choose:
-            choose(panel_view.rta_choice_word(mode, delta))
+            choose(panel_data.rta_choice_word(mode, delta))
         if (mode, bool(delta)) != (self.rta_mode, self.rta_delta):
             self.rta_mode, self.rta_delta = mode, bool(delta)
             if self.spectrum or self.shown:
@@ -364,7 +343,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         return (z.value - z.value_min) / span if span else 0.0
 
     def refresh_drawn(self):
-        """Give the view the values, the curves and the meters as they are now, and draw it when anything moved."""
+        """Give the Tk panel the values, the curves and the meters as they are now: each moves its own items."""
         view, engine = self.drawn, self.processor.engine
         if tuple(sorted(self.page_keys())) != self.drawn_page:
             self.build()
@@ -373,8 +352,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
                 return False
         self.follow_rta_mode()
         values = tuple(z.value for _, z in self.controls)
-        changed = values != self.drawn_state
-        if changed:
+        if values != self.drawn_state:
             self.drawn_state = values
             for i, z in self.controls:
                 if z.labels and len(z.labels) > 2 and z.ticks:
@@ -388,8 +366,8 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
                     view.set_curve(k, points)
                 if stems is not None:  # a delay's taps: its time_response has no point but these
                     view.set_stems(k, stems)
-        if self.spectrum and self.spectrum.apply():
-            changed = True
+        if self.spectrum:
+            self.spectrum.apply()
         now = time.monotonic()
         for i, sym in enumerate(view.meters):
             value = engine.meter(sym)
@@ -397,61 +375,18 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
                 elapsed = now - self.meter_at.get(sym, now)
                 self.meter_at[sym] = now
                 view.set_meter(i, value, elapsed)
-                changed = True
-        if changed or self.panel_image is None or self.panel_image.last is None:
-            self.paint(view)
         return True
 
-    def paint(self, view):
-        """The draw on the canvas: only what it changed is converted and blitted, the renderer's own rectangles when it
-        gives them (omx-panel#78), else the rows that differ from the draw before. The Tk panel has nothing to blit:
-        its values moved its items."""
-        if isinstance(view, panel_tk.TkPanel):
-            return
-        w, h = self.width, self.height
-        if self.panel_image is None:
-            self.panel_image = panel_image.PanelImage(zynthian_gui_config.color_bg, self.widget_canvas)
-        self.panel_image.background = zynthian_gui_config.color_bg
-        pixels, dirty = view.draw(w, h)
-        self.panel_image.show(pixels, w, h, dirty)
-
-    def drawn_input(self, kind, e=None, **kw):
-        """An event to the renderer; the controls it moved are set, and `more` opens the surface's menu."""
-        x, y = (e.x, e.y) if e is not None else (0, 0)
-        try:
-            changes, word, _ = self.drawn.input(kind, time.monotonic() * 1000.0, x, y, **kw)
-        except panel_view.RendererStopped as e:
-            self.renderer_stopped(e)
-            self.refresh_gui()
-            return
-        by_index = dict(self.controls)
-        for index, fraction, value in changes:
-            z = by_index.get(index)
-            if z is None:
-                continue
-            if z.position_law:
-                value = position_law.scale_value(z.position_law, fraction)
-            z.set_value(value)
-        if word == "more":
-            self.zyngui_control.show_menu()
-        self.refresh_gui()
-
     # ---- Pointer, wheel and keys ----
-
-    def tk_view(self):
-        return self.drawn if isinstance(self.drawn, panel_tk.TkPanel) else None
 
     def on_press(self, e):
         self.widget_canvas.focus_set()
         if self.pointer_is_touch() or not self.touch_visible():
             return
         self.pointer_held = True
-        if self.tk_view():
+        if self.drawn:
             self.drawn.press(e.x, e.y, time.monotonic() * 1000.0)
             self.refresh_gui()
-            return
-        if self.drawn:
-            self.drawn_input(panel_view.EVENT_DOWN, e)
             return
         if self.panel:
             gestures.tk_press(_Routed(self.panel), e)
@@ -469,12 +404,9 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
     def on_motion(self, e):
         if self.pointer_is_touch() or self.pointer_away():
             return
-        if self.tk_view():
+        if self.drawn:
             self.drawn.motion(e.x, e.y, time.monotonic() * 1000.0, fine=bool(e.state & 0x1))
             self.refresh_gui()
-            return
-        if self.drawn:
-            self.drawn_input(panel_view.EVENT_MOVE, e, fine=bool(e.state & 0x1))
             return
         if self.panel:
             gestures.tk_motion(_Routed(self.panel), e)
@@ -484,26 +416,19 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         if not ended and (self.pointer_is_touch() or self.pointer_away()):
             return
         self.pointer_held = False
-        if self.tk_view():
+        if self.drawn:
             self.drawn.release(e.x, e.y, time.monotonic() * 1000.0)
             self.refresh_gui()
-            return
-        if self.drawn:
-            self.drawn_input(panel_view.EVENT_UP, e)
             return
         if self.panel:
             gestures.tk_release(_Routed(self.panel), e)
             self.refresh_gui()
 
     def on_wheel(self, e):
-        if self.tk_view():
+        if self.drawn:
             n = 1 if getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0 else -1
             self.drawn.step(e.x, e.y, n, time.monotonic() * 1000.0, coarse=bool(e.state & 0x1))
             self.refresh_gui()
-            return
-        if self.drawn:
-            n = 1 if getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0 else -1
-            self.drawn_input(panel_view.EVENT_WHEEL, e, n=n, coarse=bool(e.state & 0x1))
             return
         row = self.panel and self.panel.row_at(e.y)
         if row:
@@ -511,46 +436,22 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.refresh_gui()
 
     def on_key(self, e):
-        keys = {"BackSpace": panel_view.KEY_BACKSPACE, "Up": panel_view.KEY_UP, "Down": panel_view.KEY_DOWN,
-                "Left": panel_view.KEY_LEFT, "Right": panel_view.KEY_RIGHT}
-        if self.tk_view():
+        if self.drawn:
             selected = next((z for z in self.zctrls() if z is not None and z.symbol == self.selected), None)
             self.drawn.key(e.keysym, time.monotonic() * 1000.0, shift=bool(e.state & 0x1), selected=selected)
             self.refresh_gui()
-            return
-        if self.drawn:
-            if e.keysym in keys:
-                self.drawn_input(panel_view.EVENT_KEY, key=keys[e.keysym], shift=bool(e.state & 0x1))
             return
         row = self.panel and self.selected and next((g for z, g in self.panel.rows if z.symbol == self.selected), None)
         if row:
             gestures.tk_key(row, e)
             self.refresh_gui()
 
-    def renderer_stopped(self, e):
-        """The renderer stopped under this panel: the view is dropped and the panel is strips, saying so, until it is
-        opened again (a renderer that faults on this panel is not started again on every refresh)."""
-        if self.drawn:
-            self.drawn.close()
-        self.drawn = self.drawn_state = None
-        self.stopped = str(e)
-        self.build()
-
     def refresh_gui(self):
         self.build_if_due()
-        if self.drawn:
-            try:
-                if self.refresh_drawn():
-                    return
-            except panel_view.RendererStopped as e:
-                self.renderer_stopped(e)
+        if self.drawn and self.refresh_drawn():
+            return
         c = self.widget_canvas
         c.delete("all")
-        if self.panel_image:
-            self.panel_image.forget()
-        if self.stopped:
-            c.create_text(self.width / 2, self.height - MARGIN, anchor="s", text="omx-panel's renderer stopped",
-                          fill=zynthian_gui_config.color_tx_off)
         if not self.panel:
             c.create_text(self.width / 2, self.height / 2, text=self.table_error or "", fill=zynthian_gui_config.color_tx_off)
             return
