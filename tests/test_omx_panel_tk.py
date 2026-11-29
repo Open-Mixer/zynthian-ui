@@ -139,6 +139,31 @@ class Structure(TkPanelCase):
         curve_top = view.curves[0]["box"].y + view.curves[0]["box"].h
         self.assertTrue(all(cell["box"].y >= curve_top for cell in view.cells.values()), "the curve is above the controls")
 
+    def test_a_matrixs_heads_never_overlap_on_a_small_screen(self):
+        """At 480x320 omx-eq8's ten band columns are about 22 px wide: the heads were drawn at the 7 px floor whatever
+        they measured, and "HPF", "Band 1", "Band 2" ran into each other. A head is measured (here a character is 0.75
+        of the font's height, about what Zynthian's font is); one that does not fit drops the words its neighbours
+        share ("Band 1" -> "1"), and the font is the largest at which every head fits its column."""
+        self.module.TkPanel.measure = lambda view, text, px: len(text) * 0.75 * px
+        self.addCleanup(delattr, self.module.TkPanel, "measure")
+        self.W, self.H = 250, 200
+        view, c, zctrls, _ = self.panel("omx-eq8")
+        heads = sorted((o for o in c.of("text") if o.get("anchor") == "n" and o.get("fill") == self.config.color_tx),
+                       key=lambda o: o["coords"][0])
+        self.assertEqual(len(heads), 10)
+        spans = [(o["coords"][0] - len(o["text"]) * 0.75 * -o["font"][1] / 2,
+                  o["coords"][0] + len(o["text"]) * 0.75 * -o["font"][1] / 2) for o in heads]
+        for (a, b), (l, r), o in zip(spans, spans[1:], heads):
+            self.assertLessEqual(b, l, f"{o['text']!r} runs into the next head: {spans}")
+        self.assertEqual([o["text"] for o in heads][:3], ["HPF", "1", "2"], "the shared word goes, the band's number stays")
+
+    def test_a_matrixs_heads_keep_their_words_where_they_fit(self):
+        self.module.TkPanel.measure = lambda view, text, px: len(text) * 0.6 * px
+        self.addCleanup(delattr, self.module.TkPanel, "measure")
+        view, c, zctrls, _ = self.panel("omx-eq8")  # 800 px wide: every head fits whole
+        heads = [o["text"] for o in c.of("text") if o.get("anchor") == "n" and o.get("fill") == self.config.color_tx]
+        self.assertEqual(heads[:3], ["HPF", "Band 1", "Band 2"])
+
     def test_geq_a_bar_per_band_and_no_knob(self):
         view, c, zctrls, _ = self.panel("omx-geq")
         self.assertEqual(sorted({cell["kind"] for cell in view.cells.values()}), ["bar"])
