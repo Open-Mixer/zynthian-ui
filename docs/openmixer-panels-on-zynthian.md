@@ -1,5 +1,7 @@
 # OpenMixer plugin panels on Zynthian
 
+PH, the engine these panels run on, has its own user and admin chapter: [ph/](ph/README.md).
+
 An OpenMixer plugin (the `omx-*` CLAP and LV2 plugins of omx-plugins) runs on Zynthian in plugin-hostd, the `PH/`
 engine of this fork. Its controls reach the screen in one of two ways:
 
