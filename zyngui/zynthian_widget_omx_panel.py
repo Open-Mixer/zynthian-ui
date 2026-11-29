@@ -162,21 +162,37 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         first, so a finger that came before the event is known."""
         if not self.slots:
             return False
-        if self.touch.poll(self.slots):
+        if self.read_touch():
             self.refresh_gui()
+        if not self.slots:
+            return False
         return bool(self.slots.live) or time.monotonic() - self.touch_at < TOUCH_ECHO_S
 
     def build_if_due(self):
         if self.build_due:
             self.build()
 
+    def read_touch(self):
+        """Feed the reader what the device has now; True when anything came. A device that went away (unplugged, its
+        driver reloaded: the kernel answers ENODEV) is dropped, said once naming it: the panel goes on with the pointer
+        and no later build reads it."""
+        try:
+            return self.touch.poll(self.slots)
+        except OSError as e:
+            name = getattr(getattr(self.touch, "device", None), "name", None) or "the touch device"
+            log_once(("touch-gone", name), "%s cannot be read any more (%s): the panel takes no more touch", name, e)
+            self.touch = self.reader = self.slots = self.touch_route = None
+            self.polling = False
+            return False
+
     def poll_touch(self):
         if not self.slots:
             self.polling = False  # a later build with a target starts it again
             return
-        if self.touch.poll(self.slots):
+        if self.read_touch():
             self.refresh_gui()
-        self.after(15, self.poll_touch)
+        if self.slots:
+            self.after(15, self.poll_touch)
 
     def on_size(self, event):
         if super().on_size(event):
