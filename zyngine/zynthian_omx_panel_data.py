@@ -219,8 +219,31 @@ def output_set(line):
 
 # ---- The spectrum under a curve: omx-rta-read as the panel's child (the Zynthian RTA's reader and wiring) ----
 
+def meter_outputs(symbol, channels):
+    """The outputs a meter's reading comes from: its symbol for one channel, `<symbol>_<channel>` from 0 for more, the
+    host's naming (omx-clap-host doc/reference.md, Meters; omx-plugins' LV2 face names its output ports the same)."""
+    n = channels if isinstance(channels, int) and not isinstance(channels, bool) and channels > 1 else 1
+    return [symbol] if n == 1 else [f"{symbol}_{c}" for c in range(n)]
+
+
+def meter_reading(kind, readings):
+    """One reading of a meter's channels: a level's louder leg, a gain reduction's deepest; None until one came."""
+    got = [r for r in readings if r is not None]
+    if not got:
+        return None
+    return min(got) if kind == "gain-reduction" else max(got)
+
+
 READER = "omx-rta-read"
 MODES = ("pre", "post", "both")
+# the four choices a user is offered, in the console's order, each the (mode, delta) the reader and the view take: the
+# delta is both, drawn as the gap (docs/openmixer-panels-on-zynthian.md, RTA)
+RTA_CHOICES = {"post": ("post", False), "pre": ("pre", False), "both": ("both", False), "delta": ("both", True)}
+
+
+def rta_choice_word(mode, delta):
+    """The choice's word of a (mode, delta): its key in RTA_CHOICES."""
+    return next(w for w, md in RTA_CHOICES.items() if md == (mode, bool(delta)))
 
 
 def rta_argv(mode, post_ports, pre_ports, bands, exe=None):

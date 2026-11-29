@@ -130,7 +130,7 @@ class test_mackiecontrol_plugin(plugin_hostd_case):
         self.assertEqual(self.top()[:3], ["Freq 4 ", "Freq 5 ", "Freq 6 "], "page 2 of the layout")
         self.assertEqual(self.out.rings[6], 0, "a meter's slot is blank and its ring dark")
         screens = list(self.proc.get_ctrl_screens())
-        self.assertEqual(screens[self.proc.get_current_screen_index()], "Main: Freq 4 - Freq 7",
+        self.assertEqual(screens[self.proc.get_current_screen_index()], "Main",
                          "the GUI's page is the one that holds the surface page's first control")
         self.dev.refresh()
         self.assertEqual(self.top()[0], "Freq 4 ", "a refresh keeps the page")

@@ -115,7 +115,7 @@ class PanelSpectrum(unittest.TestCase):
         w.shown, w.width, w.height = True, 480, 300
         w.drawn, w.display_map, w.spectrum = FakeView(takes), {0: 0}, None
         w.rta_mode, w.rta_delta = "post", False
-        engine = types.SimpleNamespace(name="Fx", instance=instance, rta_sharing=lambda p: list(sharing))
+        engine = types.SimpleNamespace(name="Fx", instance=instance, rta_sharing=lambda p: list(sharing), rta_offered=False)
         w.processor = types.SimpleNamespace(engine=engine, get_jackname=lambda: "fx")
         self.addCleanup(w.stop_spectrum)
         return w
@@ -180,9 +180,52 @@ class PanelSpectrum(unittest.TestCase):
         self.assertFalse(alive(first), "the post reader was ended")
         self.assertEqual(self.argv(), ["--pre", "fx:in_1", "--bands", "64"])
 
+    def test_the_mode_is_the_processors_chosen_in_its_options(self):
+        # the options choose on the engine (zynthian_gui_processor_options, Spectrum): shown again, the panel reads it
+        w = self.widget()
+        engine = w.processor.engine
+        engine.rta = lambda: ("pre", False)
+        w.start_spectrum()
+        self.assertEqual(self.argv(), ["--pre", "fx:in_1", "--bands", "64"])
+        self.assertTrue(engine.rta_offered, "the options list the modes of a panel that shows a spectrum")
+        w.hide()
+        self.assertTrue(engine.rta_offered, "the options are opened over the hidden panel: they still list them")
+        os.unlink(self.pidfile), os.unlink(self.argvfile)
+        engine.rta = lambda: ("both", True)
+        w.show()
+        self.assertEqual(self.argv(), ["--post", "fx:out_1", "--post", "fx:out_2", "--pre", "fx:in_1", "--bands", "64"])
+        self.assertEqual((w.rta_mode, w.rta_delta), ("both", True))
+        w.destroy()
+        self.assertFalse(engine.rta_offered)
+
+    def test_a_mode_chosen_while_the_panel_stays_shown_is_followed(self):
+        # the options are shown over the control screen, which never hides its widget: the next refresh follows
+        w = self.widget()
+        engine = w.processor.engine
+        mode = ["post", False]
+        engine.rta = lambda: tuple(mode)
+        w.start_spectrum()
+        first = self.pid()
+        os.unlink(self.pidfile), os.unlink(self.argvfile)
+        w.follow_rta_mode()
+        self.assertFalse(os.path.exists(self.pidfile), "an unchanged mode starts no reader")
+        mode[0] = "pre"
+        w.follow_rta_mode()
+        self.assertFalse(alive(first), "the post reader was ended")
+        self.assertEqual(self.argv(), ["--pre", "fx:in_1", "--bands", "64"])
+
+    def test_set_rta_mode_chooses_on_the_processor(self):
+        w = self.widget()
+        chosen = []
+        w.processor.engine.choose_rta = chosen.append
+        w.set_rta_mode("both", True)
+        self.assertEqual(chosen, ["delta"])
+
     def test_a_panel_whose_displays_take_no_spectrum_starts_no_reader(self):
         w = self.widget(takes=())
+        w.processor.engine.rta_offered = True  # a page before had one
         self.assertFalse(w.start_spectrum())
+        self.assertFalse(w.processor.engine.rta_offered, "no spectrum, no modes in the options")
         time.sleep(0.2)
         self.assertFalse(os.path.exists(self.pidfile))
 
