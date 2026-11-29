@@ -13,8 +13,9 @@
 import importlib.util
 import os
 import re
-import subprocess
 import unittest
+
+from tests import tree_files
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -26,8 +27,7 @@ DATA = os.path.join(ROOT, "zyngine", "zynthian_omx_panel_data.py")
 
 
 def tracked():
-    out = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], capture_output=True, check=True).stdout
-    return [p for p in out.decode().split("\0") if p and p not in NOT_HELD and not p.startswith("docs/panels/")]
+    return [p for p in tree_files.tracked(ROOT) if p not in NOT_HELD and not p.startswith("docs/panels/")]
 
 
 class TheRendererIsGone(unittest.TestCase):

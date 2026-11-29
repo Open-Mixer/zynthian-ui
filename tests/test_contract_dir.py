@@ -16,7 +16,6 @@ import ast
 import json
 import os
 import re
-import subprocess
 import sys
 import types
 import unittest
@@ -34,6 +33,7 @@ if "zyngine" not in sys.modules:
 from zyngine import zynthian_contract_dir as contract_dir  # noqa: E402
 from zyngine import zynthian_plugin_hostd_grouping as grouping  # noqa: E402
 from zyngine import zynthian_omx_panel_data as view  # noqa: E402
+from tests import tree_files  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "contract_dir")
 GROUPING = os.path.join(FIXTURE, "plugin-hostd", "grouping", "grouping.json")
@@ -117,19 +117,7 @@ SCANNED = (".py", ".sh", ".yml", ".yaml", ".md", ".txt", ".json")
 
 
 def tracked():
-    """The tree's files: git's tracked files in a git checkout, else every file of the tree, which is then the archive
-    of a commit (actions/checkout in a container with no git yet downloads the archive, with no .git)."""
-    if not os.path.exists(os.path.join(ROOT, ".git")):
-        out = []
-        for here, dirs, files in os.walk(ROOT):
-            dirs[:] = sorted(d for d in dirs if d not in ("__pycache__", ".pytest_cache"))
-            out += [os.path.relpath(os.path.join(here, f), ROOT) for f in sorted(files) if not f.endswith(".pyc")]
-        return out
-    # safe.directory: a checkout owned by another user (a container as root over a runner's workspace) is refused by git
-    # as dubious ownership
-    out = subprocess.run(["git", "-c", "safe.directory=" + ROOT, "-C", ROOT, "ls-files", "-z"], capture_output=True,
-                         text=True, check=True).stdout
-    return [p for p in out.split("\0") if p]
+    return tree_files.tracked(ROOT)
 
 
 def literal_paths(source):
