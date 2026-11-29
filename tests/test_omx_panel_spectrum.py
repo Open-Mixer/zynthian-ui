@@ -171,6 +171,43 @@ class PanelSpectrum(unittest.TestCase):
         self.assertNotEqual(self.pid(), first)
         self.assertTrue(w.spectrum.running)
 
+    def test_leaving_the_control_screen_ends_the_reader(self):
+        """Another screen shown over the control screen (the main menu, the mixer, the options) hides the control screen
+        and leaves its widget shown: upstream's control screen hides no widget. The reader went on reading the JACK
+        ports behind every other screen (the Pi run of 2026-11-29). The widget watches its screen while a reader runs."""
+        w = self.widget()
+        w.zyngui_control = types.SimpleNamespace(shown=True)
+        scheduled = []
+        w.after = lambda ms, f: scheduled.append(f)
+        self.assertTrue(w.start_spectrum())
+        pid = self.pid()
+        self.assertTrue(scheduled, "a running reader has its screen watched")
+        scheduled.pop()()
+        self.assertTrue(alive(pid), "the control screen is shown: the reader goes on")
+        w.zyngui_control.shown = False
+        scheduled.pop()()
+        self.assertFalse(alive(pid), "the reader outlived its control screen")
+        self.assertIsNone(w.spectrum)
+        self.assertTrue(w.processor.engine.rta_offered, "the options still list the modes: they may be the screen over it")
+        self.assertEqual(scheduled, [], "no reader, no watch")
+
+    def test_back_on_the_control_screen_the_reader_starts_again(self):
+        w = self.widget()
+        w.zyngui_control = types.SimpleNamespace(shown=True)
+        scheduled = []
+        w.after = lambda ms, f: scheduled.append(f)
+        w.start_spectrum()
+        first = self.pid()
+        w.zyngui_control.shown = False
+        scheduled.pop()()
+        os.unlink(self.pidfile)
+        w.follow_rta_mode()
+        self.assertIsNone(w.spectrum, "still behind another screen: no reader")
+        w.zyngui_control.shown = True
+        w.follow_rta_mode()  # the control screen's refresh, the first after it is shown again
+        self.assertNotEqual(self.pid(), first)
+        self.assertTrue(w.spectrum.running)
+
     def test_a_mode_change_reads_the_new_taps_and_ends_the_old_reader(self):
         w = self.widget()
         w.start_spectrum()
