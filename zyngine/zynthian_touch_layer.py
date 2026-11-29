@@ -38,10 +38,13 @@ class Slots:
     """The multi-touch protocol's slots as pointers. `emit(kind, id, x, y, t)` gets kind 'down', 'move' or 'up'; (x, y) are
     on the canvas: the device's range (`ranges` = ((xmin, xmax), (ymin, ymax))) scaled to `size` = (width, height)."""
 
-    def __init__(self, emit, ranges, size):
+    def __init__(self, emit, ranges, size, held=None):
         self.emit, self.ranges, self.size = emit, ranges, size
         self.slot = 0
         self.live = {}  # slot => {id, x, y, moved, new}
+        # slot => [x, y]: the slot's position as the device last sent it (protocol B: a value persists); <held>, the
+        # positions the device holds when the reader starts (EvdevSource.positions)
+        self.held = {k: list(v) for k, v in (held or {}).items()}
 
     def feed(self, etype, code, value, t_ms=0):
         if etype == EV_ABS:
@@ -53,11 +56,17 @@ class Slots:
                     if s:
                         s["gone"] = True
                 else:
-                    self.live[self.slot] = {"id": f"touch{value}", "x": None, "y": None, "new": True, "moved": False}
-            elif code in (ABS_MT_POSITION_X, ABS_MT_POSITION_Y) and self.slot in self.live:
-                s = self.live[self.slot]
-                s["x" if code == ABS_MT_POSITION_X else "y"] = value
-                s["moved"] = True
+                    # a finger that lands where its slot's last one lifted gets no X or Y from the kernel, which sends a
+                    # slot's value only when it changes: it starts at the slot's held position
+                    x, y = self.held.get(self.slot, (None, None))
+                    self.live[self.slot] = {"id": f"touch{value}", "x": x, "y": y, "new": True, "moved": False}
+            elif code in (ABS_MT_POSITION_X, ABS_MT_POSITION_Y):
+                axis = 0 if code == ABS_MT_POSITION_X else 1
+                self.held.setdefault(self.slot, [None, None])[axis] = value
+                if self.slot in self.live:
+                    s = self.live[self.slot]
+                    s["x" if axis == 0 else "y"] = value
+                    s["moved"] = True
         elif etype == EV_SYN and code == SYN_REPORT:
             self.report(t_ms)
 
@@ -121,6 +130,18 @@ class EvdevSource:
                 return
             dev.close()
         raise NoTouchDevice("no input device reports multi-touch slots" + (f" ({'; '.join(refused)})" if refused else ""))
+
+    def positions(self):
+        """{slot: [x, y]}: each slot's position as the kernel holds it now (EVIOCGMTSLOTS), the values a finger that lands
+        where its slot's last one lifted is not sent again."""
+        import array
+        import fcntl
+        got = {}
+        for code in (ABS_MT_POSITION_X, ABS_MT_POSITION_Y):
+            buf = array.array("i", [code] + [0] * self.slots)
+            fcntl.ioctl(self.device.fd, (2 << 30) | (len(buf) * 4 << 16) | (ord("E") << 8) | 0x0A, buf, True)
+            got[code] = buf[1:]
+        return {k: [got[ABS_MT_POSITION_X][k], got[ABS_MT_POSITION_Y][k]] for k in range(self.slots)}
 
     def poll(self, slots):
         """Feed Slots what the device has now and return at once (for a Tk `after`); returns whether anything came."""

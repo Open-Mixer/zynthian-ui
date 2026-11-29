@@ -86,6 +86,8 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         c.bind("<Button-5>", self.on_wheel)
         c.bind("<Key>", self.on_key)
         self.touch = self.slots = None
+        self.reader = None  # the device's slots, one for the widget's life: a slot's position outlives a build
+        self.touch_route = None  # where the reader's fingers go, see listen_touch
         self.polling = False
         self.touch_at = float("-inf")  # time.monotonic() of the last finger the slots gave the panel
         self.drawn = None  # the renderer's view of the screen's part of the panel, see build_drawn
@@ -126,28 +128,37 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         self.listen_touch(self.panel)
 
     def listen_touch(self, target):
-        """The screen's fingers to <target>, the Tk view or the strips, whichever this build made (never one it replaced):
-        the device's range is the display's, and each finger is put on the canvas by where the canvas is on the screen.
-        None without a touch device or a target."""
-        self.slots = None
+        """The screen's fingers to <target>, the Tk view or the strips, whichever this build made (never one it replaced);
+        self.slots is the reader while there is a target, else None. The reader is made once, from the positions the device
+        holds then, and its positions outlive a build: the kernel sends a slot's value only when it changes, so a finger
+        that lands where its slot's last one lifted carries no position. The device's range is the display's."""
+        self.slots = self.touch_route = None
         if not (self.touch and target):
             return
-        size = (zynthian_gui_config.display_width, zynthian_gui_config.display_height)
-        self.slots = touch.Slots(self.finger(touch.route(target)), self.touch.ranges, size)
+        if self.reader is None:
+            size = (zynthian_gui_config.display_width, zynthian_gui_config.display_height)
+            try:
+                held = self.touch.positions() if hasattr(self.touch, "positions") else None
+            except OSError as e:  # the slots start empty: a finger at its slot's last place is missed until one moves
+                held = None
+                log_once(("touch-positions", str(e)), "the touch device's slot positions are not read: %s", e)
+            self.reader = touch.Slots(self.finger, self.touch.ranges, size, held)
+        self.touch_route = touch.route(target)
+        self.slots = self.reader
         if not self.polling:
             self.polling = True
             self.after(15, self.poll_touch)
 
-    def finger(self, route):
-        """A finger of the slots to <route>, on the canvas, timed as the pointer is (time.monotonic, not the device's
-        clock). A finger that lands while the panel is hidden is not its; one that began on it is followed to its lift."""
-        def emit(kind, pid, x, y, t):
-            self.touch_at = time.monotonic()
-            if kind == "down" and not self.shown:
-                return
-            c = self.widget_canvas
-            route(kind, pid, x - c.winfo_rootx(), y - c.winfo_rooty(), self.touch_at * 1000.0)
-        return emit
+    def finger(self, kind, pid, x, y, t):
+        """A finger of the reader to the target, on the canvas (where the canvas is on the screen), timed as the pointer is
+        (time.monotonic, not the device's clock). A finger that lands while the panel is hidden is not its; one that began
+        on it is followed to its lift."""
+        self.touch_at = time.monotonic()
+        route = self.touch_route
+        if route is None or (kind == "down" and not self.shown):
+            return
+        c = self.widget_canvas
+        route(kind, pid, x - c.winfo_rootx(), y - c.winfo_rooty(), self.touch_at * 1000.0)
 
     def pointer_is_touch(self):
         """Whether this pointer event is a touch the slots gave the panel already (see TOUCH_ECHO_S); the slots are read
