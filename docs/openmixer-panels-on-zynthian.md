@@ -56,6 +56,38 @@ its pull request; that section says which.
 The RTA pictures add a signal: a JACK client in the same container (`tools/shots/siggen.py`) plays a sine, pink noise
 or music in a loop into the plugin's inputs, and `omx-rta-read` is the staging package's.
 
+## The plugin panel drawn in Tk (zynthian-ui#93 stage 2)
+
+Since #116 the panel screen is drawn by Zynthian's own toolkit (`zyngui/zynthian_omx_panel_tk.py`). It reads the
+panel's layout as data, never as pixels, and draws a curve with its axis from the description, a matrix section as
+heads x rows, a bar group as columns filled from 0 dB, and each control the way the controller is drawn: the PIL face
+under vintage, the arc under stock. Each EQ band gets its handle on the curve. Every other picture on this page
+predates it and shows omx-panel's renderer, which `ZYNTHIAN_OMX_PANEL_DRAW=image` still selects until stage 3 (#117)
+removes it.
+
+The pictures below were taken with `tools/shots/capture.sh` (tools/shots/README.md) over lane/tk-panel-stage2, with
+the vintage preset zynthian-sys generates (`config/ui-looks/vintage.sh`, b58e377) and plugin-hostd 0.22.4. The renderer's
+picture of the same page is beside each one (`--env PANEL_DRAW=image`).
+
+| Tk | omx-panel's renderer |
+|---|---|
+| ![omx-eq8, bands, Tk](panels/tk/omx-eq8-800x480-vintage-02-bands-band-1-band-2.png) | ![omx-eq8, bands, renderer](panels/tk/omx-eq8-800x480-vintage-02-bands-band-1-band-2-image.png) |
+| ![omx-comp, V5, Tk](panels/tk/omx-comp-800x480-vintage-02-comp.png) | ![omx-comp, V5, renderer](panels/tk/omx-comp-800x480-vintage-02-comp-image.png) |
+
+![omx-geq, stock, Tk](panels/tk/omx-geq-800x480-stock-02-geq.png)
+![omx-delay taps, Tk](panels/tk/omx-delay-800x480-vintage-03-taps.png)
+![omx-delay taps at 480x320, Tk](panels/tk/omx-delay-480x320-vintage-03-taps.png)
+
+What is different from the renderer, and why:
+
+- **No meter is drawn yet.** A meter's marker is omx-dsp's view law (owner ruling Q6), reached through a door omx-dsp
+  does not ship yet (Open-Mixer/omx-dsp#200). Until it does, the meter column stays empty and the log says why. Raw
+  readings are never drawn as a meter.
+- **At 480x320 a cell drops its value text, then its label,** when it is too short for them. The four controllers
+  around the panel still carry the values.
+- **The layout uses Zynthian's own numbers:** the curve on top, then the sections, then the meters at the right. It
+  does not use omx-panel's geometry.
+
 ## omx-strip, the channel strip, page by page
 
 omx-strip is the console's channel strip in one plugin: input, filters, gate, a parametric EQ of up to 32 bands

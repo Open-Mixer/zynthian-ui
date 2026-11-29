@@ -73,4 +73,8 @@ def load_widget(**config_values):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         module.__dict__["Image"] = None
+
+        # the renderer's path, which these tests hold, is drawn only when ZYNTHIAN_OMX_PANEL_DRAW is "image" (kept until
+        # zynthian-ui#93 stage 3, #117); the Tk panel's tests are tests/test_omx_panel_tk.py
+        module.draws_with = lambda: "image"
     return module, panel_view, modules

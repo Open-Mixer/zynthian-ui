@@ -59,10 +59,13 @@ VALUES = json.loads(os.environ.get("VALUES") or "{}")
 RTA = os.environ.get("RTA")
 RTA_DELTA = os.environ.get("RTA_DELTA") == "1"
 RTA_PAGES = int(os.environ.get("RTA_PAGES", "0"))
+# PANEL_DRAW=image: the plugin panel drawn by omx-panel's renderer, the path zynthian-ui#93 stage 3 removes (the
+# reference pictures); else Zynthian's own Tk drawing (zynthian_omx_panel_tk)
+PANEL_DRAW = os.environ.get("PANEL_DRAW", "tk")
 
 # the UI's settings, after tests.bootstrap dropped every inherited ZYNTHIAN_* variable
 os.environ.update(DISPLAY_WIDTH=str(W), DISPLAY_HEIGHT=str(H), ZYNTHIAN_WIRING_LAYOUT=os.environ.get("WIRING", "V4"),
-                  ZYNTHIAN_UI_LOOK=LOOK)
+                  ZYNTHIAN_UI_LOOK=LOOK, ZYNTHIAN_OMX_PANEL_DRAW=PANEL_DRAW)
 if LOOK == "vintage":
     with open(os.environ["VINTAGE"]) as f:
         for line in f:
