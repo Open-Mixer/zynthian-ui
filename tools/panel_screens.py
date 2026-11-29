@@ -52,7 +52,8 @@ SETTLE = float(os.environ.get("SETTLE", "1.5"))
 # the engine before its pages are taken, read back from the daemon, as a snapshot's are; DUMP=1 prints its symbols
 VALUES = json.loads(os.environ.get("VALUES") or "{}")
 # RTA=pre|post|both (RTA_DELTA=1 for the delta): the curve panels' measured spectrum, the panel's omx-rta-read child
-# reading the taps the mode shows while a signal plays into the plugin; the screen refreshes as the UI's loop would
+# reading the taps the mode shows while a signal plays into the plugin, the mode chosen in the processor's options
+# (choose_rta: the options screen is taken too, ...-rta-<mode>-options); the screen refreshes as the UI's loop would
 # (plot_zctrls), so the newest frame is drawn. Pictures are named ...-rta-<mode>[-delta]-<page>; RTA_PAGES takes
 # only the first n pages (a curve's section is above every page).
 RTA = os.environ.get("RTA")
@@ -137,6 +138,31 @@ class Screens(plugin_hostd_case):
         subprocess.run(["import", "-window", "root", "-crop", f"{W}x{H}+0+0", "+repage", path], check=True)
         return path
 
+    def choose_rta(self, screen, proc, word, name):
+        """The spectrum's mode chosen the way a user does: the panel's long press opens the processor's options over
+        the control screen (show_menu), the Spectrum row of `word` is selected, and the control screen is shown again.
+        The options screen is the UI's own, drawn on this display and taken as a picture."""
+        from zyngui.zynthian_gui_processor_options import zynthian_gui_processor_options
+        screen.hide()
+        options = zynthian_gui_processor_options()
+        options.processor = proc
+        options.fill_list()
+        options.show()
+        rows = [i for i, row in enumerate(options.list_data) if row[0] == options.choose_rta and row[1] == word]
+        self.assertEqual(len(rows), 1, f"the options list no Spectrum {word}: {[row[2] for row in options.list_data]}")
+        options.select(rows[0])
+        path = self.take(name)
+        print(f"  options {[row[2] for row in options.list_data if row[0] == options.choose_rta]} -> "
+              f"{os.path.basename(path)}", flush=True)
+        options.select_action(rows[0])
+        print(f"  chose {word}: the processor's mode {proc.engine.rta()}", flush=True)
+        options.hide()
+        options.destroy()
+        screen.show()
+        for _ in range(3):
+            cfg.top.update()
+            screen.plot_zctrls(force=True)
+
     def snapshot_plugins(self):
         """[(uri, {symbol: value})] of the snapshot's PH processors, in its chains' order."""
         with open(SNAPSHOT) as f:
@@ -203,10 +229,11 @@ class Screens(plugin_hostd_case):
                     cfg.top.update()
                     screen.plot_zctrls(force=True)
                 if RTA:
+                    if k == 0:  # chosen as a user does: the processor's options, the Spectrum row (see choose_rta)
+                        self.choose_rta(screen, proc, "delta" if RTA_DELTA else RTA, f"{stem}-{W}x{H}-{LOOK}-{rta}options")
                     for widget in screen.widgets.values():
                         if hasattr(widget, "set_rta_mode"):
-                            widget.set_rta_mode(RTA, RTA_DELTA)
-                            print(f"  rta {RTA}{' delta' if RTA_DELTA else ''}: reader "
+                            print(f"  rta {widget.rta_mode}{' delta' if widget.rta_delta else ''}: reader "
                                   f"{widget.spectrum.argv if widget.spectrum else None}", flush=True)
                 title = screen.list_data[i][2]
                 zs = [z.short_name if z else "-" for z in (screen.zcontrollers or [])]

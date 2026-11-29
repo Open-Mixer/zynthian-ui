@@ -207,6 +207,10 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         """Start the reader for the shown view when one of its displays takes a spectrum (the renderer says which: an
         empty spectrum is refused on a display with no log axis) and the engine answers the taps the mode shows."""
         self.stop_spectrum()
+        engine = self.processor.engine
+        engine.rta_offered = False  # until a reader starts: the options list the modes of a panel that shows a spectrum
+        if hasattr(engine, "rta"):  # the processor's mode, chosen in its options (zynthian_gui_processor_options)
+            self.rta_mode, self.rta_delta = engine.rta()
         view = self.drawn
         window = panel_view.rta_window()
         if not view or not window:
@@ -214,7 +218,6 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         displays = [k for k in self.display_map if view.set_spectrum(k, None, self.rta_mode, self.rta_delta, window)]
         if not displays:
             return False
-        engine = self.processor.engine
         post, pre, refusal = panel_view.rta_taps(self.processor.get_jackname(), getattr(engine, "rta_sharing", lambda p: [])(self.processor),
                                                  getattr(engine, "instance", None), zynautoconnect.get_ports)
         argv = panel_view.rta_argv(self.rta_mode, post, pre, panel_view.rta_bands(self.width))
@@ -226,6 +229,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         if not self.spectrum.start():
             self.spectrum = None
             return False
+        engine.rta_offered = True  # kept while the panel is hidden: the options are opened over it
         return True
 
     def stop_spectrum(self):
@@ -235,11 +239,22 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             feed.stop()
 
     def set_rta_mode(self, mode, delta=False):
-        """The console's mode and delta: a change ends the reader and starts it with the taps the new mode shows."""
+        """The console's mode and delta, chosen on the processor (what its options do): a change ends the reader and
+        starts it with the taps the new mode shows."""
+        choose = getattr(self.processor.engine, "choose_rta", None)
+        if choose:
+            choose(panel_view.rta_choice_word(mode, delta))
         if (mode, bool(delta)) != (self.rta_mode, self.rta_delta):
             self.rta_mode, self.rta_delta = mode, bool(delta)
             if self.spectrum or self.shown:
                 self.start_spectrum()
+
+    def follow_rta_mode(self):
+        """The processor's mode, chosen in its options while this panel stays shown under them (the control screen
+        hides, its widget does not): a mode that differs from the reader's starts the reader again."""
+        rta = getattr(self.processor.engine, "rta", None)
+        if rta and self.shown and rta() != (self.rta_mode, self.rta_delta):
+            self.start_spectrum()
 
     def show(self):
         was = self.shown
@@ -253,6 +268,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def destroy(self):
         self.stop_spectrum()
+        self.processor.engine.rta_offered = False
         super().destroy()
 
     def fraction(self, z):
@@ -269,6 +285,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             view = self.drawn
             if not view:
                 return False
+        self.follow_rta_mode()
         values = tuple(z.value for _, z in self.controls)
         changed = values != self.drawn_state
         if changed:
