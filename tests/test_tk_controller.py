@@ -60,7 +60,7 @@ class TkCanvas(Canvas):
 
     def coords(self, item, *xy):
         self.threads.append(threading.get_ident())
-        super().coords(item, *xy)
+        return super().coords(item, *xy)
 
     def delete(self, item):
         self.threads.append(threading.get_ident())
