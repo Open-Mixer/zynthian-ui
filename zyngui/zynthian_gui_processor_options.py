@@ -116,6 +116,12 @@ class zynthian_gui_processor_options(zynthian_gui_selector_info):
             for word, title, info in spectrum:
                 self.list_data.append((self.choose_rta, word, title, [info, "info.png"]))
 
+        placement = getattr(engine, "placement_options", lambda: [])()
+        if placement:
+            self.list_data.append((None, None, "> Advanced: Placement"))
+            for mode, title, info in placement:
+                self.list_data.append((self.choose_placement, mode, title, [info, "info.png"]))
+
         self.list_data.append((None, None, "> Add to chain"))
         len_check = len(self.list_data)
         pos = "series" if self.processor.type in ["MIDI Synth", "MIDI Tool"] or self.processor.eng_code in ["MI", "MX"] else "parallel"
@@ -176,6 +182,15 @@ class zynthian_gui_processor_options(zynthian_gui_selector_info):
     def choose_rta(self, word):
         self.processor.engine.choose_rta(word)
         self.update_list()
+
+    def choose_placement(self, mode):
+        """Move the plugin where the person chose, after the warning that a move restarts it; the reason line, or the
+        refusal by name, said after it."""
+        self.zyngui.show_confirm(self.processor.engine.place_warning(), self.place_confirmed, mode)
+
+    def place_confirmed(self, mode):
+        failure = self.processor.engine.place(mode)
+        self.zyngui.show_info(failure or self.processor.engine.placement_text() or "Placement taken.")
 
     def toggle_window(self):
         failure = self.processor.engine.toggle_window()
