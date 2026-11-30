@@ -981,8 +981,8 @@ class test_grouping_texts(unittest.TestCase):
 
 
 class test_plugin_ports_beyond_main(plugin_hostd_case):
-    """A note input that reads MPE takes the chain's MPE switch: read off what plugin-hostd declares, never off the
-    plugin's name."""
+    """A plugin's auxiliary inputs are Zynthian side-chain inputs, and a note input that reads MPE takes the chain's
+    MPE switch: both read off what plugin-hostd and omx-clap-host declare, never off the plugin's name."""
 
     def descriptor(self, ports):
         path = os.path.join(self.tmp, "ports.descriptor.json")
@@ -1000,6 +1000,27 @@ class test_plugin_ports_beyond_main(plugin_hostd_case):
                  {"id": "arp", "kind": "note", "direction": "out", "dialects": ["midiMpe"]}]
         self.serve(descriptors={"urn:test:big": self.descriptor(plain)})
         self.assertFalse(self.add(self.chain(), "PH/Big").engine.declares_mpe())
+
+    def test_aux_inputs_are_side_chain_inputs_until_stop(self):
+        self.serve()
+        ac = sys.modules["zynautoconnect"]
+        sidechain = mock.patch.object(ac, "sidechain_ports", [], create=True)
+        sidechain.start()
+        self.addCleanup(sidechain.stop)
+        port = lambda name: types.SimpleNamespace(name=name)  # noqa: E731
+        # every client's ports as omx-clap-host names them: main inputs, one stereo auxiliary input, the note input
+        ac.get_ports.side_effect = lambda pattern, is_input=None: [
+            port(f"{pattern[1:-1]}:{short}") for short in ("in_1", "in_2", "aux_in_1_1", "aux_in_1_2", "midi_in")]
+        engine = self.add(self.chain(), "PH/Amp").engine
+        client = f"effect_{engine.instance}"
+        self.assertEqual(ac.sidechain_ports, [f"{client}:aux_in_1_1", f"{client}:aux_in_1_2"])
+        # the same instance run as a member of a chain on its head's client: its own names there, not the head's
+        ac.get_ports.side_effect = lambda pattern, is_input=None: [
+            port(f"head:{short}") for short in ("aux_in_1_1", f"effect_{engine.instance}_aux_in_1_1", "effect_999_aux_in_1_1")]
+        engine.sync_sidechain("head")
+        self.assertEqual(ac.sidechain_ports, [f"head:effect_{engine.instance}_aux_in_1_1"])
+        engine.stop()
+        self.assertEqual(ac.sidechain_ports, [])
 
 
 class test_plugin_window(plugin_hostd_case):

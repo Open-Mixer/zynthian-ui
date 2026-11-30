@@ -856,6 +856,7 @@ def apply_clients(chain):
                 jackname = clients.get(p.engine.instance, p.engine.jackname)
                 changed |= p.jackname != jackname
                 p.jackname = jackname
+                p.engine.sync_sidechain(jackname)
                 engines.append(p.engine)
     if engines:
         figure_chain(chain, engines[0].state_manager)
@@ -1545,10 +1546,38 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         # a save always goes to User: the save screen asks for no bank
         processor.auto_save_bank = True
         processor.jackname = self.jackname
+        self.sync_sidechain(self.jackname)
         self.set_midi_chan(processor)
         processor.refresh_controllers()
 
-    # ---- What the plugin's note input reads: MPE ----
+    # ---- What the plugin's ports offer beyond its main pair: side-chain keys, MPE ----
+
+    def aux_input_ports(self, client):
+        """The JACK ports of this instance's auxiliary audio inputs on `client`, the side-chain key a compressor or a
+        vocoder reads: omx-clap-host names each channel aux_in_<port>_<channel> on the instance's own client and
+        effect_<instance>_aux_in_<port>_<channel> on the client of the chain it runs in (omx-clap-core effects.c,
+        layout_pin.h). A plugin with no auxiliary input has none."""
+        if not client or self.instance is None:
+            return []
+        # on its own client the instance's names are bare; on a chain's client the bare ones are the head's
+        own = (f"{client}:aux_in_",) if client == self.jackname else (f"{client}:effect_{self.instance}_aux_in_",)
+        try:
+            ports = zynautoconnect.get_ports(f"^{re.escape(client)}:", True) or []
+        except Exception as e:
+            logging.warning(f"Can't read the ports of {client} => {e}")
+            return []
+        return [p.name for p in ports if isinstance(getattr(p, "name", None), str) and p.name.startswith(own)]
+
+    def sync_sidechain(self, client):
+        """Offer the instance's auxiliary inputs as Zynthian side-chain inputs (zynautoconnect.sidechain_ports): a
+        chain routes into them only when the user asks, never by the chain's own audio routing."""
+        for name in getattr(self, "sidechain", ()):
+            if name in zynautoconnect.sidechain_ports:
+                zynautoconnect.sidechain_ports.remove(name)
+        self.sidechain = self.aux_input_ports(client)
+        for name in self.sidechain:
+            if name not in zynautoconnect.sidechain_ports:
+                zynautoconnect.sidechain_ports.append(name)
 
     def declares_mpe(self):
         """True when the plugin's descriptor says its note input reads MPE (a note port with the midiMpe dialect,
@@ -1714,6 +1743,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def stop(self):
         if self.instance is not None:
+            self.sync_sidechain(None)
             daemon.remove(self.instance)
             self.instance = None
         self.curves_bound = {}
