@@ -91,6 +91,11 @@ class test_mackiecontrol_plugin(plugin_hostd_case):
         patcher = mock.patch.object(mkc, "lib_zyncore", lib)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The driver's own fader code: the faders through libsurface, when it is installed, are
+        # test_ctrldev_mackiecontrol_libsurface's
+        patcher = mock.patch.object(mkc.libsurface, "load", lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dev = mkc.zynthian_ctrldev_mackiecontrol(self.sm, 1, 2)
         self.dev.refresh()
 
