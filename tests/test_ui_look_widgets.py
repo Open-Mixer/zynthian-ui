@@ -136,6 +136,7 @@ class Font:
     def __init__(self, family=None, size=12, **kw): self.size = size
     def copy(self): return Font(size=self.size)
     def measure(self, text): return 6 * len(text)
+    def metrics(self, name): return {"linespace": int(1.2 * abs(self.size)) + 1}[name]
     def config(self, size=None, **kw):
         if size is not None:
             self.size = size
