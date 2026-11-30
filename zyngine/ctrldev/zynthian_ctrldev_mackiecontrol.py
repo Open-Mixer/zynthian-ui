@@ -33,6 +33,7 @@ from zyncoder.zyncore import lib_zyncore
 from zyngine.zynthian_signal_manager import zynsigman
 from zyngine.ctrldev.zynthian_ctrldev_base import zynthian_ctrldev_zynmixer
 from zyngine.ctrldev.zynthian_ctrldev_base_surface import zynthian_ctrldev_surface_pages
+from zyngine.ctrldev import zynthian_ctrldev_base_libsurface as libsurface
 
 
 # --------------------------------------------------------------------------
@@ -128,6 +129,44 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
         self.scroll_encoder = 60
         # Plugin assign: the encoders drive the selected processor's current control page
         self.surface_pages = zynthian_ctrldev_surface_pages(len(self.encoders_ccnum))
+        # The motor faders through libsurface when it is installed (None: this driver drives them itself)
+        self.motor = self.open_motor_faders()
+
+    def open_motor_faders(self):
+        if self.idev_out is None:
+            return None
+        master = self.device_settings['masterfader']
+        if master and self.device_settings['masterfader_fader_num'] != libsurface.STRIPS:
+            return None
+        strips = min(self.device_settings['number_of_strips'], libsurface.STRIPS)
+        try:
+            fader_map = libsurface.profile_map(self.faderstouch_ccnum,
+                                               [self.rec_ccnums, self.solo_ccnums, self.mute_ccnums,
+                                                self.select_ccnums, self.encoders_press_ccnum],
+                                               master, self.encoders_ccnum, self.vpot_ring_ccnum)
+        except (IndexError, TypeError):
+            return None
+        return libsurface.motor_faders.open(strips, master, fader_map, self.send_fader_msg, self.fader_moved)
+
+    def send_fader_msg(self, msg):
+        lib_zyncore.dev_send_midi_event(self.idev_out, msg, len(msg))
+
+    def fader_moved(self, strip, position):
+        # A hand moved a cap (never the motor's own report): the level follows
+        if self.device_settings['masterfader'] and strip == libsurface.STRIPS:
+            self.set_mixer_param("level", -1, position)
+        else:
+            self.set_mixer_param("level", self.scroll_h + strip, position)
+
+    def send_fader(self, strip, value, repaint=False):
+        # The host's level for a strip: through libsurface's motor policy, or straight to the motor
+        if self.motor:
+            if repaint:
+                self.motor.paint(strip, value)
+            else:
+                self.motor.served(strip, value)
+        else:
+            lib_zyncore.dev_send_pitchbend_change(self.idev_out, strip, int(value * self.max_fader_value))
 
     @staticmethod
     def load_yaml_config(path, file):
@@ -375,6 +414,8 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
         self.update_all_lcd_text("Zynthian CTRLDEV driver for Mackie Control", "Enjoy and play the waves")
 
     def end(self):
+        if self.motor:
+            self.motor.close()
         super().end()
         zynsigman.unregister(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_SCREEN, self._on_gui_show_screen)
         zynsigman.unregister(zynsigman.S_AUDIO_PLAYER, zynsigman.SS_AUDIO_PLAYER_STATE, self.refresh_audio_transport)
@@ -453,8 +494,8 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
         if chain_id is not None:
             # Master Strip Level
             if chain_id == 0 and self.device_settings['masterfader']:
-                if symbol == "level" and not self.fader_touch_active[self.device_settings['masterfader_fader_num']]:
-                    lib_zyncore.dev_send_pitchbend_change(self.idev_out, self.device_settings['masterfader_fader_num'], int(value * self.max_fader_value))
+                if symbol == "level" and (self.motor or not self.fader_touch_active[self.device_settings['masterfader_fader_num']]):
+                    self.send_fader(self.device_settings['masterfader_fader_num'], value)
                 return
             else:
                 if mixbus:		# TODO: Implement mixbuses!!
@@ -471,8 +512,8 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
                         if self.encoder_assign == "pan":
                             self.update_bottom_lcd_text(col, f'{int(value * 100)}%')
                     elif symbol == "level":
-                        if not self.fader_touch_active[col]:
-                            lib_zyncore.dev_send_pitchbend_change(self.idev_out, col, int(value * self.max_fader_value))
+                        if self.motor or not self.fader_touch_active[col]:
+                            self.send_fader(col, value)
 
     # Update LED status for active chain
     def update_mixer_active_chain(self, active_chain):
@@ -527,7 +568,7 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
         # Master Channel Strip
         if self.device_settings['masterfader']:
             val = self.get_mixer_param("level", -1)
-            lib_zyncore.dev_send_pitchbend_change(self.idev_out, self.device_settings['masterfader_fader_num'], int(val * self.max_fader_value))
+            self.send_fader(self.device_settings['masterfader_fader_num'], val, repaint=True)
 
         # Strips Leds, Faders and Displays
         self.gernerate_top_lcd_text()
@@ -570,7 +611,7 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
             lib_zyncore.dev_send_note_on(self.idev_out, self.midi_chan, self.solo_ccnums[i], solo * 0x7F)
             lib_zyncore.dev_send_note_on(self.idev_out, self.midi_chan, self.rec_ccnums[i], rec * 0x7F)
             lib_zyncore.dev_send_note_on(self.idev_out, self.midi_chan, self.select_ccnums[i], sel * 0x7F)
-            lib_zyncore.dev_send_pitchbend_change(self.idev_out, i, int(volume * self.max_fader_value))
+            self.send_fader(i, volume, repaint=True)
             self.update_top_lcd_text(i, top_text)
             self.update_bottom_lcd_text(i, bottom_text)
 
@@ -626,6 +667,11 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
         evtype = (ev[0] >> 4) & 0x0F
 
         # TODO: Faders move to a funtion
+        if self.motor and (evtype == 14 or (evtype in (8, 9) and (ev[1] & 0x7F) in self.faderstouch_ccnum)):
+            # libsurface takes the faders and their touches; a touch also reaches the yaml's fadertouch command
+            self.motor.input(ev[:3])
+            if evtype == 14:
+                return True
         if evtype == 14:
             fader_channel = ev[0] - 0xE0
             #logging.debug(f'fader_channel {fader_channel}')
