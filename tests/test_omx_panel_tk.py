@@ -139,6 +139,31 @@ class Structure(TkPanelCase):
         curve_top = view.curves[0]["box"].y + view.curves[0]["box"].h
         self.assertTrue(all(cell["box"].y >= curve_top for cell in view.cells.values()), "the curve is above the controls")
 
+    def test_a_matrixs_heads_never_overlap_on_a_small_screen(self):
+        """At 480x320 omx-eq8's ten band columns are about 22 px wide: the heads were drawn at the 7 px floor whatever
+        they measured, and "HPF", "Band 1", "Band 2" ran into each other. A head is measured (here a character is 0.75
+        of the font's height, about what Zynthian's font is); one that does not fit drops the words its neighbours
+        share ("Band 1" -> "1"), and the font is the largest at which every head fits its column."""
+        self.module.TkPanel.measure = lambda view, text, px: len(text) * 0.75 * px
+        self.addCleanup(delattr, self.module.TkPanel, "measure")
+        self.W, self.H = 250, 200
+        view, c, zctrls, _ = self.panel("omx-eq8")
+        heads = sorted((o for o in c.of("text") if o.get("anchor") == "n" and o.get("fill") == self.config.color_tx),
+                       key=lambda o: o["coords"][0])
+        self.assertEqual(len(heads), 10)
+        spans = [(o["coords"][0] - len(o["text"]) * 0.75 * -o["font"][1] / 2,
+                  o["coords"][0] + len(o["text"]) * 0.75 * -o["font"][1] / 2) for o in heads]
+        for (a, b), (l, r), o in zip(spans, spans[1:], heads):
+            self.assertLessEqual(b, l, f"{o['text']!r} runs into the next head: {spans}")
+        self.assertEqual([o["text"] for o in heads][:3], ["HPF", "1", "2"], "the shared word goes, the band's number stays")
+
+    def test_a_matrixs_heads_keep_their_words_where_they_fit(self):
+        self.module.TkPanel.measure = lambda view, text, px: len(text) * 0.6 * px
+        self.addCleanup(delattr, self.module.TkPanel, "measure")
+        view, c, zctrls, _ = self.panel("omx-eq8")  # 800 px wide: every head fits whole
+        heads = [o["text"] for o in c.of("text") if o.get("anchor") == "n" and o.get("fill") == self.config.color_tx]
+        self.assertEqual(heads[:3], ["HPF", "Band 1", "Band 2"])
+
     def test_geq_a_bar_per_band_and_no_knob(self):
         view, c, zctrls, _ = self.panel("omx-geq")
         self.assertEqual(sorted({cell["kind"] for cell in view.cells.values()}), ["bar"])
@@ -251,6 +276,47 @@ class ValuesMoveItems(TkPanelCase):
         top = c.items[bars[5]]["coords"][3]
         self.assertAlmostEqual(top, inner.y + inner.h - (60.0 / 90.0) * inner.h, msg="-30 dB in a -90..0 window")
         self.assertEqual(self.images, built, "a frame makes no image")
+
+    HZ = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]
+
+    def spectrum(self, frame, mode, delta, deadband=None):
+        view, c, zctrls, _ = self.panel("omx-eq8")
+        view.set_curve(0, [(20.0, 0.0), (20000.0, 0.0)])
+        if deadband is not None:
+            patch = mock.patch.object(self.module.panel_data, "rta_deadband", lambda root=None: deadband, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.assertTrue(view.set_spectrum(0, frame, mode, delta, (-90.0, 0.0, 10.0)))
+        return view, c
+
+    def test_both_fills_the_output_and_draws_the_input_as_a_line_over_it(self):
+        """both: the output filled, the input a line over it, where the fill rises above the line the EQ boosts. Before,
+        both drew the output alone, the same as post."""
+        frame = {"hz": self.HZ, "post": ([-30.0] * 10, [-20.0] * 10), "pre": ([-60.0] * 5 + [-20.0] * 5, [-50.0] * 10),
+                 "diff": None}
+        view, c = self.spectrum(frame, "both", False)
+        curve, inner = view.curves[0], view.curves[0]["inner"]
+        line = c.items[curve["spectrum_line"]]
+        self.assertEqual(line["state"], "normal")
+        ys = line["coords"][1::2]
+        self.assertEqual(len(ys), 10, "a point per band")
+        self.assertAlmostEqual(ys[0], inner.y + inner.h - (30.0 / 90.0) * inner.h, msg="-60 dB in a -90..0 window")
+        self.assertAlmostEqual(ys[9], inner.y + inner.h - (70.0 / 90.0) * inner.h)
+        self.assertAlmostEqual(c.items[curve["spectrum"][0]]["coords"][3], inner.y + inner.h - (60.0 / 90.0) * inner.h,
+                               msg="the output stays the fill")
+        view.set_spectrum(0, frame, "post", False, (-90.0, 0.0, 10.0))
+        self.assertEqual(c.items[curve["spectrum_line"]]["state"], "hidden", "post draws no input line")
+
+    def test_delta_colours_a_boost_and_a_cut_apart_outside_omx_dsps_deadband(self):
+        """delta: the output less the input about the middle, a boost in one colour, a cut in another, a gap within
+        omx-dsp's deadband (RTA_DELTA_DEADBAND_DB) in neither. Before, every bar was the post fill's colour."""
+        frame = {"hz": self.HZ, "post": ([-30.0] * 10, [-20.0] * 10), "pre": ([-30.0] * 10, [-20.0] * 10),
+                 "diff": [6.0, 6.0, 0.5, -0.5, -6.0, -6.0, 0.0, 3.0, -3.0, 0.0]}
+        view, c = self.spectrum(frame, "both", True, deadband=1.0)
+        fills = [c.items[b]["fill"] for b in view.curves[0]["spectrum"]]
+        boost, cut, flat = self.config.color_hl, self.config.color_info, self.config.color_off
+        self.assertEqual(fills, [boost, boost, flat, flat, cut, cut, flat, boost, cut, flat])
+        self.assertNotEqual(boost, cut)
 
     def test_a_transfer_curve_takes_no_spectrum(self):
         view, c, zctrls, _ = self.panel("omx-comp")

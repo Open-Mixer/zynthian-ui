@@ -51,6 +51,9 @@ MARGIN = 10
 # pointer too where xinput did not disable it). While the panel reads the screen's fingers itself (EvdevSource), a
 # pointer event while a finger is down, or this long after the last finger moved or lifted, is one of those: dropped.
 TOUCH_ECHO_S = 0.3
+# While a spectrum reader runs, how often the widget looks whether its control screen is still the one shown: upstream's
+# control screen hides no widget when another screen is shown over it, so the widget asks.
+SCREEN_WATCH_MS = 250
 _said = set()
 
 
@@ -185,21 +188,37 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         first, so a finger that came before the event is known."""
         if not self.slots:
             return False
-        if self.touch.poll(self.slots):
+        if self.read_touch():
             self.refresh_gui()
+        if not self.slots:
+            return False
         return bool(self.slots.live) or time.monotonic() - self.touch_at < TOUCH_ECHO_S
 
     def build_if_due(self):
         if self.build_due:
             self.build()
 
+    def read_touch(self):
+        """Feed the reader what the device has now; True when anything came. A device that went away (unplugged, its
+        driver reloaded: the kernel answers ENODEV) is dropped, said once naming it: the panel goes on with the pointer
+        and no later build reads it."""
+        try:
+            return self.touch.poll(self.slots)
+        except OSError as e:
+            name = getattr(getattr(self.touch, "device", None), "name", None) or "the touch device"
+            log_once(("touch-gone", name), "%s cannot be read any more (%s): the panel takes no more touch", name, e)
+            self.touch = self.reader = self.slots = self.touch_route = None
+            self.polling = False
+            return False
+
     def poll_touch(self):
         if not self.slots:
             self.polling = False  # a later build with a target starts it again
             return
-        if self.touch.poll(self.slots):
+        if self.read_touch():
             self.refresh_gui()
-        self.after(15, self.poll_touch)
+        if self.slots:
+            self.after(15, self.poll_touch)
 
     def on_size(self, event):
         if super().on_size(event):
@@ -295,7 +314,31 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             self.spectrum = None
             return False
         engine.rta_offered = True  # kept while the panel is hidden: the options are opened over it
+        self.spectrum_paused = False
+        self.watch_screen_later()
         return True
+
+    def screen_shown(self):
+        """The panel is on the screen: the widget shown and its control screen shown (another screen over the control
+        screen, the options or the main menu, hides the control screen and leaves its widget shown)."""
+        control = getattr(self, "zyngui_control", None)
+        return bool(self.shown) and bool(getattr(control, "shown", True))
+
+    def watch_screen_later(self):
+        after = getattr(self, "after", None)
+        if after:
+            after(SCREEN_WATCH_MS, self.watch_screen)
+
+    def watch_screen(self):
+        """While a reader runs: once its control screen is not shown the reader is ended (paused), and the control
+        screen's next refresh starts it again (follow_rta_mode)."""
+        if not self.spectrum:
+            return
+        if self.screen_shown():
+            self.watch_screen_later()
+            return
+        self.stop_spectrum()
+        self.spectrum_paused = True
 
     def stop_spectrum(self):
         """End and reap the reader, if one runs."""
@@ -317,6 +360,10 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
     def follow_rta_mode(self):
         """The processor's mode, chosen in its options while this panel stays shown under them (the control screen
         hides, its widget does not): a mode that differs from the reader's starts the reader again."""
+        if getattr(self, "spectrum_paused", False):
+            if self.screen_shown():
+                self.start_spectrum()  # back on the control screen: the reader the watch ended
+            return
         rta = getattr(self.processor.engine, "rta", None)
         if rta and self.shown and rta() != (self.rta_mode, self.rta_delta):
             self.start_spectrum()
@@ -329,6 +376,7 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def hide(self):
         self.stop_spectrum()
+        self.spectrum_paused = False
         super().hide()
 
     def destroy(self):
