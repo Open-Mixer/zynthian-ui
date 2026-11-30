@@ -524,8 +524,17 @@ class zynthian_gui_controller(tkinter.Canvas):
                 elif self.zctrl.value_range and self.zctrl.value_min <= 0 <= self.zctrl.value_max:
                     deg0 += degmax * self.zctrl.value_min / self.zctrl.value_range
             self.itemconfig(self.graph, start=deg0, extent=degd)
-        self.itemconfig(self.value_text, text=self.value_print, font=self.value_font.copy())
+        self.itemconfig(self.value_text, text=self.value_print, font=self.value_font.copy(),
+                        width=self.value_wrap(self.value_print))
         #self.set_text(self.value_text, self.value_print, self.value_width, self.value_height, False)
+
+    def value_wrap(self, text):
+        """The width the value text wraps at: the arc's inside, or, where one word of <text> is wider than that at the
+        font it has, the word's own width up to the widget's, so Tk never breaks a word ("Compresso r", #172)."""
+        widest = max((self.value_font.measure(w) for w in str(text).split()), default=0)
+        if widest <= self.value_width:
+            return self.value_width
+        return min(widest + 2, max(self.value_width, self.winfo_width() - 4))
 
     def plot_midi_bind(self, midi_cc, color=zynthian_gui_config.color_ctrl_tx):
         if self.hidden:
