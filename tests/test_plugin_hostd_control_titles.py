@@ -90,5 +90,40 @@ class titles_are_not_camel_split(unittest.TestCase):
         self.assertEqual(self.drawn_title(z, z.short_name), "Cutoff Freq")
 
 
+class a_value_word_is_never_broken(unittest.TestCase):
+    """zynthian-ui#172: a selector's value of one word wider than the arc's inside at the smallest font (omx-comp's
+    Kind, "Compressor", at 480x320 and on the V5 layout) was wrapped by Tk inside the word: "Compresso r". The value
+    wraps at the arc's inside, or at the word's own width, up to the widget's, so a word is never broken."""
+
+    class Font:
+        def measure(self, text):
+            return 7 * len(text)  # a character 7 px wide at the smallest font
+
+        def copy(self):
+            return self
+
+    def drawn(self, value, value_width=60, widget=110):
+        module = load_gui_controller()
+        got = {}
+        ctrl = types.SimpleNamespace(selector_counter=True, zctrl=None, value_print=value, value_font=self.Font(),
+                                     value_width=value_width, value_text=7, winfo_width=lambda: widget,
+                                     itemconfig=lambda item, **kw: got.update(kw))
+        ctrl.value_wrap = lambda text: module.zynthian_gui_controller.value_wrap(ctrl, text)
+        module.zynthian_gui_controller.plot_value_arc(ctrl)
+        return got
+
+    def test_a_word_wider_than_the_arc_wraps_at_its_own_width(self):
+        got = self.drawn("Compressor")
+        self.assertEqual(got["text"], "Compressor")
+        self.assertGreaterEqual(got["width"], 70, "the whole word: Tk breaks none at its width")
+        self.assertLessEqual(got["width"], 106, "within the widget")
+
+    def test_words_that_fit_wrap_at_the_arc_as_upstream(self):
+        self.assertEqual(self.drawn("Peak Hold")["width"], 60)
+
+    def test_never_past_the_widget(self):
+        self.assertEqual(self.drawn("Compressorcompressor", widget=110)["width"], 106)
+
+
 if __name__ == "__main__":
     unittest.main()
