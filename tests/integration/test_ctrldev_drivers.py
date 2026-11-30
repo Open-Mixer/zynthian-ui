@@ -149,6 +149,11 @@ KNOWN_BROKEN = {
     "zynthian_ctrldev_akai_apc_key25_sooperlooper": (AssertionError,
         "inherits the mk2 SooperLooper driver: end() leaves its non-daemon reconnection Timers running"),
 }
+# With libsurface-mackie installed, the Mackie driver's faders go through it, and it takes pitch bend only on the
+# profile's fader channels: the defect above is the driver's own fader code's, which then does not run.
+from zyngine.ctrldev import zynthian_ctrldev_base_libsurface as _libsurface  # noqa: E402
+if _libsurface.load():
+    del KNOWN_BROKEN["zynthian_ctrldev_mackiecontrol"]
 
 
 def lifecycle_params():
