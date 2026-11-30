@@ -129,7 +129,11 @@ class Canvas:
     def bind(self, *a, **kw): pass
     def winfo_width(self): return self._w
     def winfo_height(self): return self._h
-    def bbox(self, item): return (0, 0, 10, 10)
+    def bbox(self, item):
+        """Tk's: the item's box where it stands, a 10 px square about its first point."""
+        xy = self.items[item]["coords"] if item in self.items else ()
+        x, y = (xy[0], xy[1]) if len(xy) >= 2 else (5, 5)
+        return (x - 5, y - 5, x + 5, y + 5)
 
     def of(self, kind):
         return [o for o in self.items.values() if o["kind"] == kind]
