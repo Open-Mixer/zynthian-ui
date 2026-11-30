@@ -394,8 +394,8 @@ class fake_plugin_hostd:
             any(n in held for held in self.chains.values())
 
     def verb_place(self, instance, mode):
-        if not self.placement:  # a plugin-hostd before 0.23.4: no such verb
-            return "resp -902"
+        if not self.placement:  # plugin-hostd 0.22.5 answers place on any line with resp 0 (read on the Pi, 2026-11-30)
+            return "resp 0"
         n = int(instance)
         if n not in self.instances:
             return "resp -3"

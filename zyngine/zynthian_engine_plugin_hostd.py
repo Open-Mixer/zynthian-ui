@@ -489,13 +489,14 @@ class plugin_hostd_daemon:
         """Whether the daemon has the placement the installed protocol declares (plugin-hostd 0.23.4 on). The protocol
         package can be newer than the daemon (plugin-hostd-protocol 0.22.2 beside plugin-hostd 0.22.5), and an older
         add takes place=auto for a JACK client name, so the daemon is asked once per connection: place on an instance
-        no add made is answered instance-non-exists by a daemon that has the verb, anything else by one that has not."""
+        no add made is answered instance-non-exists by a daemon that has the verb; anything else, resp 0 included (what
+        plugin-hostd 0.22.5 answers, read on the Pi 2026-11-30), is one that has not."""
         if not PLACEMENT:
             return False
         if self.places is None:
             try:
                 self.call(command("place", LAST_INSTANCE + 1, PlacementMode.AUTO))
-                self.places = True
+                self.places = False  # plugin-hostd 0.22.5 answers resp 0 (measured on the Pi, 2026-11-30): not the verb
             except plugin_hostd_error as e:
                 self.places = e.code == NO_INSTANCE
             except (OSError, plugin_hostd_down, plugin_hostd_timeout):
