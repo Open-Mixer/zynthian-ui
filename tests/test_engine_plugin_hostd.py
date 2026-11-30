@@ -1623,13 +1623,14 @@ class test_placement_older_daemon(plugin_hostd_case):
         # plugin-hostd-protocol 0.22.2 installed beside plugin-hostd 0.22.5: an add with place=auto would name its client
         fake = self.serve(placement=False)
         proc = self.add(self.chain(), "PH/Amp")
-        self.assertIn("place 9990 auto", fake.lines, "the daemon is asked once")
+        if ph.PLACEMENT:  # a protocol that declares none never asks
+            self.assertIn("place 9990 auto", fake.lines, "the daemon is asked once")
         self.assertIn("add urn:test:amp 1000", fake.lines)
         self.assertFalse([line for line in fake.lines if "place=" in line])
         self.assertEqual(proc.engine.placement_options(), [])
         with self.assertRaises(ValueError):
             proc.engine.place("own")
-        self.assertEqual(len([line for line in fake.lines if line.startswith("place ")]), 1)
+        self.assertEqual(len([line for line in fake.lines if line.startswith("place ")]), 1 if ph.PLACEMENT else 0)
 
 
 class test_snapshot(plugin_hostd_case):

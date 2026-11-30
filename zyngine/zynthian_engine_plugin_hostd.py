@@ -1575,7 +1575,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def apply_chain_request(self):
         """A person's chain, sent after the chain's plan put the plugin in its rack (the plan's add is auto)."""
-        if self.place_request == PlacementMode.CHAIN and self.instance is not None and placing():
+        if self.place_request is not None and self.instance is not None and placing() and \
+                self.place_request == PlacementMode.CHAIN:
             try:
                 self.take_placement(daemon.call(command("place", self.instance, PlacementMode.CHAIN), SLOW_TIMEOUT)[1]
                                     .split())
