@@ -39,6 +39,7 @@ from zyngine import zynthian_plugin_qualification
 from zyngine import zynthian_plugin_tiers
 from plugin_db import vocabulary as plugin_db_words
 from zyngine import zynthian_omx_panel_data as panel_data
+from zyngine import zynthian_meter_view as meter_view
 from zyngine.zynthian_engine import zynthian_engine
 from zyngine.zynthian_controller import zynthian_controller
 from zyngine.zynthian_plugin_hostd_catalogue import clap_plugins
@@ -1501,7 +1502,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def meter(self, symbol):
         """The last reading of meter `symbol` of the drawn layout from the feedback port, None until one came: a meter
         of more than one channel is one output per channel (panel_data.meter_outputs), read as one value
-        (panel_data.meter_reading). Each output's monitor is asked once per feedback connection."""
+        (panel_data.meter_reading, the deepest leg where omx-dsp declares the kind keeps it: meter_view.keeps_deepest).
+        Each output's monitor is asked once per feedback connection."""
         if self.instance is None:
             return None
         fb = daemon.client.feedback
@@ -1515,7 +1517,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                 except (OSError, *FAILURES) as e:
                     log_once(("meter", self.plugin_uri, output), "plugin-hostd monitors no %s for %s: %s", output,
                              self.plugin_uri, e)
-        return panel_data.meter_reading(facts.get("kind"), [fb.values.get((self.instance, o)) for o in outputs])
+        return panel_data.meter_reading(meter_view.keeps_deepest(facts.get("kind")), [fb.values.get((self.instance, o)) for o in outputs])
 
     def replay_lines(self):
         """What puts the instance back in a daemon that lost it: the add, the preset, every value, the values of the

@@ -58,21 +58,31 @@ def fall_db_per_second(root=None):
     return float(v)
 
 
-def hangs(kind, root=None):
-    """Whether a meter of <kind> (the panel description's wire word, `gain-reduction`) grows down from the top: the kind
-    whose METER_DECIMATION keeps the deepest value, the smallest dB, in METER_KINDS order (omx-dsp's meter.json). A
-    level grows up from the bottom; so does a kind the declaration does not name, or any kind without the declaration."""
+_decimation = {}  # (the declaration's path, its mtime) -> {kind id: the reading it keeps}
+
+
+def keeps_deepest(kind, root=None):
+    """Whether a meter of <kind> (the panel description's wire word, `gain-reduction`) keeps its deepest value, the
+    smallest dB: the kind whose METER_DECIMATION is `deepest`, in METER_KINDS order (omx-dsp's meter.json). The one reader
+    of a meter's direction: such a meter grows down from the top (Meter.down), and of its channels the deepest leg is
+    its reading (zynthian_omx_panel_data.meter_reading); every other kind, a kind the declaration does not name, or any
+    kind without the declaration is a level: up from the bottom, the louder leg."""
     path = zynthian_contract_dir.find(*DECLARATION, dirs=None if root is None else [root])
     if path is None or not isinstance(kind, str):
         return False
     try:
-        with open(path) as f:
-            doc = json.load(f)
-        kinds, keeps = doc["METER_KINDS"]["ids"], doc["METER_DECIMATION"]["ids"]
-    except (OSError, ValueError, KeyError, TypeError):
+        key = (path, os.stat(path).st_mtime_ns)
+    except OSError:
         return False
+    if key not in _decimation:
+        try:
+            with open(path) as f:
+                doc = json.load(f)
+            _decimation[key] = dict(zip(doc["METER_KINDS"]["ids"], doc["METER_DECIMATION"]["ids"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            _decimation[key] = {}
     word = re.sub(r"-(\w)", lambda m: m.group(1).upper(), kind)  # the wire's gain-reduction is the id gainReduction
-    return word in kinds and kinds.index(word) < len(keeps) and keeps[kinds.index(word)] == "deepest"
+    return _decimation[key].get(word) == "deepest"
 
 
 def door(library=None, root=None):
@@ -110,7 +120,7 @@ class Meter:
 
     def __init__(self, lo, hi, library=None, root=None, kind=None):
         self.lib, self.fall = door(library, root)
-        self.down = hangs(kind, root)
+        self.down = keeps_deepest(kind, root)
         self.lo, self.hi = float(lo), float(hi)
         if not self.hi > self.lo:
             raise Absent(f"a meter's range {lo}..{hi} is empty")

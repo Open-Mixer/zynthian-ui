@@ -376,6 +376,35 @@ class Meters(TkPanelCase):
         self.assertAlmostEqual(c.items[part["marker"]]["coords"][1], y1, msg="the marker takes the deepest at once")
 
 
+    def labels(self, c):
+        return [o for i, o in sorted(c.items.items()) if o["kind"] == "text" and o.get("angle") == 90]
+
+    def test_each_meter_is_labelled_by_its_words_beside_its_bar(self):
+        # zynthian-ui#175: each label was its first letter, so omx-comp's four meters read 'G I O K' (or 'c c c c' by
+        # their symbols). The label is the meter's own, read upwards beside its bar, inside its column and the screen.
+        view, c, _, _ = self.panel("omx-comp")
+        meters = recorded("omx-comp")["meters"]
+        labels = self.labels(c)
+        self.assertEqual([o["text"] for o in labels], [m.get("label") or m["symbol"] for m in meters])
+        col, lh = view.meter_column()
+        for n, o in enumerate(labels):
+            b = view.meter_parts[n]["box"]
+            x = o["coords"][0]
+            self.assertGreaterEqual(x - lh / 2, b.x + b.w, "beside its bar, not over it")
+            self.assertLessEqual(x + lh / 2, b.x + col, "inside its column")
+            self.assertLessEqual(view.measure(o["text"], -o["font"][1]), b.h, "along the bar's height")
+        self.assertLessEqual(labels[-1]["coords"][0] + lh / 2, self.W, "on the screen")
+
+    def test_a_label_longer_than_its_bar_is_cut_with_an_ellipsis(self):
+        layout = recorded("omx-comp")
+        layout["meters"][0]["label"] = "A gain reduction label " * 12  # longer than any bar
+        with mock.patch(__name__ + ".recorded", return_value=layout):
+            view, c, _, _ = self.panel("omx-comp")
+        o = self.labels(c)[0]
+        self.assertTrue(o["text"].endswith("\u2026") and o["text"].startswith("A gain"), o["text"])
+        self.assertLessEqual(view.measure(o["text"], -o["font"][1]), view.meter_parts[0]["box"].h)
+
+
 class Input(TkPanelCase):
 
     def test_a_drag_on_a_knob_moves_its_controller(self):
