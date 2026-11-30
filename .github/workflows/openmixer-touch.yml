@@ -62,6 +62,7 @@ jobs:
           run slots-without-pointer pass "" --env TOUCH_ARM=slots --env TOUCH_SABOTAGE=unbind-pointer || bad=1
           run sabotage-pointer fail "a drag on a knob moved nothing" --env TOUCH_ARM=pointer --env TOUCH_SABOTAGE=unbind-pointer || bad=1
           run sabotage-slots fail "the pinch on a band handle did not change its Q" --env TOUCH_ARM=slots --env TOUCH_SABOTAGE=no-slots || bad=1
+          run sabotage-under-menu fail "a swipe on the options menu" --env TOUCH_ARM=slots --env TOUCH_SABOTAGE=under-menu || bad=1
           exit $bad
 
       - name: The logs

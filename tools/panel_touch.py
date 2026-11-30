@@ -21,7 +21,12 @@
 #
 # Arms (TOUCH_ARM): "pointer", the panel reads no touch device and every touch is MultiTouch's pointer; "slots", the
 # panel reads the screen (EvdevSource) beside MultiTouch, as on a Zynthian whose touch device it may open.
-# TOUCH_SABOTAGE: "unbind-pointer" (the canvas's pointer handlers unbound), "no-slots" (the panel's slots dropped).
+# TOUCH_SABOTAGE: "unbind-pointer" (the canvas's pointer handlers unbound), "no-slots" (the panel's slots dropped),
+# "under-menu" (the panel's reader feeds it whatever screen is on top: touch_visible always true).
+#
+#   T4 menu    the Processor Options opened over the panel (as its long press opens them): a swipe on the menu, from a
+#              finger that lands on it and from the finger whose long press opened it, moves no controller of the panel
+#              under it (zynthian-ui#178: on the Pi, Band 4 Q and Band 5 Q went 1 -> 116)
 #
 # TOUCH_FEED: "uinput" (default), a kernel device through /dev/uinput, the proof; "pipe", the input_event bytes written
 # to the two readers through pipes, filtered as the kernel's input core filters a multi-touch device's (Touchscreen.write),
@@ -309,6 +314,8 @@ class Touch(panel_screens.Screens):
         if SABOTAGE == "unbind-pointer":
             for seq in ("<ButtonPress-1>", "<B1-Motion>", "<ButtonRelease-1>"):
                 widget.widget_canvas.unbind(seq)
+        if SABOTAGE == "under-menu":
+            widget.touch_visible = lambda: True
         if SABOTAGE == "no-slots":
             widget.slots = None
         print(f"  {stem} page {page_title!r}: arm {ARM}, the panel's slots "
@@ -504,6 +511,72 @@ class Touch(panel_screens.Screens):
         self.assertEqual(screen.index, page, "a drag on the panel changed the page")
         self.assertTrue(screen.shown, "a drag on the panel left the control screen")
         self.assertEqual(got["key"], [("zynswitch 4,P",), ("zynswitch 4,R",)], "the keypad's first button no longer works")
+
+
+class UnderTheMenu(Touch):
+
+    test_t1_tap_and_drag_on_eq8 = test_t1_tap_and_drag_on_comp_and_its_meters = None
+    test_t2_pinch_on_a_band_handle_scales_its_q = test_t3_a_drag_on_the_panel_is_no_navigation = None
+
+    def test_t4_a_swipe_on_the_options_menu_moves_nothing_under_it(self):
+        from zyngui.zynthian_gui_processor_options import zynthian_gui_processor_options
+        proc, screen, widget, view = self.open("omx-eq8", "Bands: Band 1 – Band 2")
+        controls, handles = self.controls_of(widget, view)
+        knob_g = next(g for kind, g, z in controls if kind == "knob" and z is not None and not z.readonly)
+        x, y = self.center(widget, knob_g)
+        before = {k: z.value for k, z in proc.engine.zctrls.items()}
+        options = zynthian_gui_processor_options()
+        self.addCleanup(options.destroy)
+        got = {}
+
+        def on_tk(fn):
+            done = threading.Event()
+            cfg.top.after(0, lambda: (fn(), done.set()))
+            self.assertTrue(done.wait(5), "Tk's loop did not run it")
+
+        def open_menu():  # what the panel's long press does (show_menu -> show_screen("processor_options"))
+            screen.hide()
+            options.processor = proc
+            options.fill_list()
+            options.show()
+
+        def close_menu():
+            options.hide()
+            screen.show()
+
+        def swipe(fx, fy):
+            for k in range(1, 13):
+                SCREEN.frame(0, fx + 3 * k, fy - 12 * k)
+                time.sleep(0.02)
+
+        def script():
+            # a finger that lands on the menu over the panel and swipes up
+            on_tk(open_menu)
+            got["menu shown, control screen shown"] = (options.shown, screen.shown, widget.shown)
+            SCREEN.frame(0, x, y)
+            time.sleep(0.15)
+            swipe(x, y)
+            SCREEN.frame(0, lift=True)
+            time.sleep(0.45)
+            got["landed on the menu"] = {k: z.value for k, z in proc.engine.zctrls.items()}
+            on_tk(close_menu)
+            time.sleep(0.3)
+            # the finger whose long press opened the menu goes on into a swipe on it
+            SCREEN.frame(0, x, y)
+            time.sleep(0.7)  # past the long press
+            on_tk(open_menu)
+            swipe(x, y)
+            SCREEN.frame(0, lift=True)
+            time.sleep(0.45)
+            got["began on the panel"] = {k: z.value for k, z in proc.engine.zctrls.items()}
+            on_tk(close_menu)
+
+        self.run_touches(screen, script)
+        for case in ("landed on the menu", "began on the panel"):
+            moved = {k: (before[k], v) for k, v in got[case].items() if v != before[k]}
+            print(f"  {case}: menu/screen/widget shown {got['menu shown, control screen shown']}; moved {moved}",
+                  flush=True)
+            self.assertEqual(moved, {}, f"a swipe on the options menu ({case}) moved the panel under it")
 
 
 def tearDownModule():
