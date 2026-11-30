@@ -71,6 +71,7 @@ class fake_plugin_hostd:
         self.bypass = {}
         self.windows = set()  # instances whose own window is shown
         self.chains = {}  # chain => tuple of instances
+        self.placed = {}  # instance => the placement an add with place= or a place gave it
         self.grouping = grouping  # the setting: whether a plan moves anything
         self.group_max = group_max
         self.verdicts = verdicts or {}  # uri => pin verdict word; none is "in-process"
@@ -354,10 +355,53 @@ class fake_plugin_hostd:
             return "resp -101"
         if uri in self.REFUSED and uri not in getattr(self, "accepted", set()) and uri not in getattr(self, "cleared", set()):
             return "resp -516"
+        mode = next((w[len("place="):] for w in rest if w.startswith("place=")), None)
+        placed = self.decide(uri, n, mode, in_rack=False) if mode else None
+        if placed and placed[0] == "refused":
+            return placed[1]
         self.instances[n] = uri
         self.params[n] = {s: p[4] for s, p in PLUGINS[uri]["params"].items()}
         self.patches[n] = {}
+        if placed:
+            self.placed[n] = placed[0]
+            return f"resp {n} {placed[0]} {placed[1]}"
         return f"resp {n}"
+
+    # the date a verdict that keeps a plugin alone carries in a placement reason
+    VERDICT_DATE = "2026-11-20"
+
+    def decide(self, uri, n, mode, in_rack):
+        """plugin-hostd 0.23.4's placement, reduced to the verdicts here: (placement, reasons), or ("refused", the
+        reply) for a person's chain or pool of a plugin whose verdict keeps it alone (a safety conflict, -546), or
+        ("refused", -501) for chain outside a rack. auto runs own outside a rack, and shares in one when the verdict
+        lets it."""
+        isolated = self.verdicts.get(uri, "in-process") == "isolated"
+        store = f"needs-isolation:{self.VERDICT_DATE}" if isolated else "qualified-shared"
+        base = mode.split(":")[0]
+        if base == "auto":
+            if not in_rack:
+                return "own", "no-rack"
+            return ("own" if isolated else "chain"), f"pinned,{store}"
+        if base in ("chain", "pool") and isolated:
+            return "refused", f"resp -546 {base} own {store}"
+        if base == "chain" and not in_rack:
+            return "refused", "resp -501"
+        return base, f"person-choice,{store}"
+
+    def in_rack(self, n):
+        return any(n in s for segments, _ in self.plans.values() for s in segments) or \
+            any(n in held for held in self.chains.values())
+
+    def verb_place(self, instance, mode):
+        n = int(instance)
+        if n not in self.instances:
+            return "resp -1"
+        placed = self.decide(self.instances[n], n, mode, self.in_rack(n))
+        if placed[0] == "refused":
+            return placed[1]
+        outcome = "unchanged" if self.placed.get(n) == placed[0] else "restart"
+        self.placed[n] = placed[0]
+        return f"resp 0 {placed[0]} {placed[1]} {outcome}"
 
     def verb_remove(self, instance):
         n = int(instance)
