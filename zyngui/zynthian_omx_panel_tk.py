@@ -348,7 +348,7 @@ class TkPanel:
         if bars:
             group = gestures.BarGroup(bars, on_word=lambda word, column=None, cols=columns:
                                       self.on_word(self.zctrls.get(self.symbols[cols[column or 0]]), word),
-                                      table=self.table)
+                                      table=self.table, paint_with_mouse=True)  # Tk's pointer is a Zynthian's finger
             self.bar_groups.append((group, columns))
 
     # ---- a curve display

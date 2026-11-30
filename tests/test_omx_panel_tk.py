@@ -461,6 +461,20 @@ class Input(TkPanelCase):
         self.assertGreater(z.value, 0.0)
 
 
+    def test_a_pointer_sweep_across_the_bars_paints_them(self):
+        # #91: BarGroup paints with a mouse only where the surface asks (omx-panel's paintWithMouse). Tk gives a
+        # Zynthian's finger as its one mouse pointer, so the panel asks, as the drawbar widget does: a sweep across
+        # omx-geq's columns by the pointer sets each column it crosses.
+        view, c, zctrls, _ = self.panel("omx-geq")
+        boxes = [view.cells[i]["box"] for i in range(4)]
+        y = boxes[0].y + boxes[0].h * 0.2
+        view.press(boxes[0].x + boxes[0].w / 2, y, 0.0)
+        for k, b in enumerate(boxes[1:], 1):
+            view.motion(b.x + b.w / 2, y, 20.0 * k)
+        view.release(boxes[-1].x + boxes[-1].w / 2, y, 200.0)
+        crossed = [zctrls[view.symbols[i]].value for i in range(1, 4)]
+        self.assertTrue(all(v > 0.0 for v in crossed), f"every column the sweep crossed is painted: {crossed}")
+
 class Handles(TkPanelCase):
 
     def eq8(self):
