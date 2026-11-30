@@ -525,16 +525,37 @@ class zynthian_gui_controller(tkinter.Canvas):
                     deg0 += degmax * self.zctrl.value_min / self.zctrl.value_range
             self.itemconfig(self.graph, start=deg0, extent=degd)
         self.itemconfig(self.value_text, text=self.value_print, font=self.value_font.copy(),
-                        width=self.value_wrap(self.value_print))
+                        width=self.word_wrap(self.value_print, self.value_font, self.value_width))
+        self.keep_on_widget(self.value_text)
         #self.set_text(self.value_text, self.value_print, self.value_width, self.value_height, False)
 
-    def value_wrap(self, text):
-        """The width the value text wraps at: the arc's inside, or, where one word of <text> is wider than that at the
-        font it has, the word's own width up to the widget's, so Tk never breaks a word ("Compresso r", #172)."""
-        widest = max((self.value_font.measure(w) for w in str(text).split()), default=0)
-        if widest <= self.value_width:
-            return self.value_width
-        return min(widest + 2, max(self.value_width, self.winfo_width() - 4))
+    def word_wrap(self, text, font, width):
+        """The width a text item wraps at: <width>, or, where one word of <text> is wider than that in <font> (at the
+        smallest font, MIN_FS), the word's own width up to the widget's less 8 px, so Tk never breaks a word inside it
+        ("Compresso r", "Oversam pling" at 480x320 and on V5, #172)."""
+        widest = max((font.measure(w) for w in str(text).split()), default=0)
+        if widest <= width:
+            return width
+        return min(widest + 2, max(width, self.winfo_width() - 8))
+
+    def keep_on_widget(self, item):
+        """A text item wider than the place it is centred on is moved along x, from where it was put, until it is
+        inside the widget's 2 px margin: the value of the V5 layout's knob at the right edge is read whole (#172)."""
+        xy = tuple(self.coords(item))
+        if xy != getattr(self, "kept_at", None):
+            self.kept_from = xy  # put there by a layout: the place it keeps returning to
+        x, y = self.kept_from[:2]
+        self.coords(item, x, y)
+        box = self.bbox(item)
+        if box:
+            ww, dx = self.winfo_width(), 0
+            if box[2] > ww - 2:
+                dx = ww - 2 - box[2]
+            if box[0] + dx < 2:
+                dx = 2 - box[0]
+            if dx:
+                self.coords(item, x + dx, y)
+        self.kept_at = tuple(self.coords(item))
 
     def plot_midi_bind(self, midi_cc, color=zynthian_gui_config.color_ctrl_tx):
         if self.hidden:
@@ -613,7 +634,7 @@ class zynthian_gui_controller(tkinter.Canvas):
         fs = get_cached_font_size(title, fskey)
         if fs:
             font = tkFont.Font(family=zynthian_gui_config.font_family, size=fs)
-            self.itemconfigure(obj_id, text=title, font=font)
+            self.itemconfigure(obj_id, text=title, font=font, width=self.word_wrap(title, font, max_width))
             return
 
         fs = int(1.0 * zynthian_gui_config.font_size)
@@ -630,7 +651,7 @@ class zynthian_gui_controller(tkinter.Canvas):
         # Reduce text font size until it fits vertically
         while True:
             # Iterate until text height is less than max height or min size
-            self.itemconfigure(obj_id, text=title, font=font)
+            self.itemconfigure(obj_id, text=title, font=font, width=self.word_wrap(title, font, max_width))
             bbox = self.bbox(obj_id)
             if bbox is None or bbox[3] - bbox[1] <= max_height:
                 break
