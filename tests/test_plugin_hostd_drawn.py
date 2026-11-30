@@ -296,6 +296,25 @@ class drawn_view(plugin_hostd_case):
         self.assertEqual(engine.meter("compIn"), -2.5)
         self.assertEqual(len(fake.monitors), 2, "monitored once per connection")
 
+    def test_the_leg_a_meter_reads_is_omx_dsps_declaration(self):
+        # zynthian-ui#175: the reading typed 'gain-reduction' while the drawn bar read omx-dsp's METER_DECIMATION; one
+        # reader now (zynthian_meter_view.keeps_deepest). A declaration where the level keeps its deepest value makes
+        # the stereo compIn read its deeper leg: the reading follows the contract, not a word written here.
+        root = tempfile.mkdtemp(prefix="meter-decl-")
+        self.addCleanup(shutil.rmtree, root)
+        os.makedirs(os.path.join(root, "omx-dsp", "primitives"))
+        with open(os.path.join(root, "omx-dsp", "primitives", "meter.json"), "w") as f:
+            json.dump({"METER_KINDS": {"ids": ["level", "gainReduction"]},
+                       "METER_DECIMATION": {"ids": ["deepest", "peak"]}}, f)
+        fake, proc = self.drawn_plugin()
+        engine, fb = proc.engine, ph.daemon.client.feedback
+        fb.sock, fb.generation = object(), 7
+        self.addCleanup(setattr, fb, "sock", None)
+        fb.values[(engine.instance, "compIn_0")] = -2.5
+        fb.values[(engine.instance, "compIn_1")] = -9.0
+        with mock.patch.dict(os.environ, {"OMX_CONTRACT_PATH": root}):
+            self.assertEqual(engine.meter("compIn"), -9.0, "the declared deepest leg")
+
     def test_a_mono_meter_is_read_by_its_symbol(self):
         fake, proc = self.drawn_plugin()
         engine, fb = proc.engine, ph.daemon.client.feedback

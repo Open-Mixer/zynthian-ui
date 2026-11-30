@@ -192,14 +192,19 @@ def tk_look(base):
         # ---- the drawing
 
         def geometry(self):
-            """The stock arc's box (on_size_arc): the centre and the radius the knob takes."""
+            """The stock arc's box (on_size_arc): the centre and the radius the knob takes. Upstream's vertical arc
+            runs its box arc_width - 4 px under the widget, where only its inset ring is drawn; a face fills its
+            whole box, so the box keeps upstream's top and ends 2 px above the widget's bottom (#171: the bottom
+            row's knob was cut by the screen's edge)."""
             ww, hh = self.winfo_width(), self.winfo_height()
             radius = min(ww, hh) // 2
             if radius > 4:
                 radius -= 4
             arc_width = radius // 4
             if self.vertical:
-                x0, y0 = ww // 2, hh - radius + arc_width - 4
+                top = hh - 2 * radius + arc_width - 4
+                radius = min(radius, (hh - 2 - top) // 2)
+                x0, y0 = ww // 2, top + radius
             else:
                 x0, y0 = ww - radius - 2, hh // 2
                 if self.selector_counter:
@@ -263,6 +268,8 @@ def tk_look(base):
 
         def build_knob(self, x0, y0, radius):
             self.centre = (x0, y0, radius)
+            self.coords(self.value_text, x0, y0)
+            self.fit_value(G("KNOB_CAP") * radius)
             self.show_image("face", knob_face(2 * radius, tokens(), geometry()), x0 - radius, y0 - radius)
             wall = max(1, round(radius * G("KNOB_POINTER_WALL")))
             width = max(2, round(radius * G("KNOB_POINTER_WIDTH")))
@@ -281,6 +288,22 @@ def tk_look(base):
             self.coords(self.graph_pickup, x0 - m, y0 - m, x0 + m, y0 + m)
             self.itemconfig(self.graph_pickup, width=max(2, int(radius * G("KNOB_MARKER_LINE"))),
                             outline=zynthian_gui_config.color_ctrl_tx_off)
+
+        def fit_value(self, cap):
+            """The value's font and width inside the knob's cap of radius <cap> px: the widest line a disc holds at the
+            font's line height, 2 * sqrt(cap^2 - (linespace / 2)^2), the font fitted to it and then the width read
+            again at the font chosen (#171: upstream's arc inside, 2 * (radius - arc_width - 1), ran over the rim)."""
+            def fitted():
+                if self.zctrl.labels or self.zctrl.is_path:
+                    self.calculate_value_font_size(self.value_print)
+                else:
+                    self.calculate_value_font_size()
+            for line in (0, None):
+                if line is None:
+                    line = self.value_font.metrics("linespace")
+                self.value_width = int(2 * math.sqrt(max(0.0, cap * cap - line * line / 4)))
+                fitted()
+            self.itemconfig(self.value_text, font=self.value_font.copy(), width=self.value_width)
 
         def fraction(self, z):
             """Where the pointer stands on the travel (0..1): the stock plot, which a bipolar control measures from its

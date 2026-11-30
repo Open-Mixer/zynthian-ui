@@ -60,7 +60,7 @@ class TkCanvas(Canvas):
 
     def coords(self, item, *xy):
         self.threads.append(threading.get_ident())
-        super().coords(item, *xy)
+        return super().coords(item, *xy)
 
     def delete(self, item):
         self.threads.append(threading.get_ident())
@@ -345,6 +345,58 @@ class TheKnob(TkControllerCase):
 
     def test_the_old_drawn_controller_is_not_loaded(self):
         self.assertNotIn("zyngui.zynthian_gui_controller_drawn", self.loaded)
+
+
+class TheKnobOnItsWidget(TkControllerCase):
+    """zynthian-ui#171, seen in the docs captures: under the vintage look the bottom row's knob (V4, the corners, at
+    800x480) was cut by the screen's edge, and the value ran over the knob's rim. The face keeps upstream's top and
+    ends inside the widget; the value's line fits the cap's disc at its font's line height."""
+
+    class SizedFont:
+        """A font whose width and line height follow its size, as Tk's do."""
+        def __init__(self, family=None, size=12, **kw): self.size = size
+        def copy(self): return type(self)(size=self.size)
+        def measure(self, text): return 0.6 * abs(self.size) * len(text)
+        def metrics(self, name): return {"linespace": round(1.2 * abs(self.size))}[name]
+        def config(self, size=None, **kw):
+            if size is not None:
+                self.size = size
+        configure = config
+
+    def vertical(self, zctrl, w, h):
+        self.config.layout = {"ctrl_orientation": "vertical"}
+        self.addCleanup(setattr, self.config, "layout", {"ctrl_orientation": "horizontal"})
+        return self.controller(zctrl, w=w, h=h)
+
+    def test_the_bottom_rows_face_is_whole_on_its_widget(self):
+        for w, h in ((200, 214), (160, 240), (110, 150)):
+            ctrl = self.vertical(Zctrl(value=0.25), w, h)
+            self.assertTrue(ctrl.vertical)
+            item = ctrl.of("image")[-1]
+            x, y = item["coords"]
+            size = self.images[-1].size[0]
+            self.assertGreaterEqual(y, 0, (w, h))
+            self.assertLessEqual(y + size, h, f"{w}x{h}: the face ends inside the widget")
+            self.assertLessEqual(x + size, w, (w, h))
+            x0, y0, r = ctrl.centre
+            self.assertEqual(ctrl.items[ctrl.value_text]["coords"], (x0, y0), "the value on the face's centre")
+
+    def test_the_value_fits_the_cap(self):
+        font = self.loaded["tkinter.font"]
+        saved, font.Font = font.Font, self.SizedFont
+        self.addCleanup(setattr, font, "Font", saved)
+        size, self.config.font_size = self.config.font_size, 30
+        self.addCleanup(setattr, self.config, "font_size", size)
+        for w, h in ((100, 120), (200, 214), (256, 176)):
+            ctrl = self.controller(Zctrl(value=-100.0, value_min=-100.0, value_max=100.0, value_default=0.0), w=w, h=h)
+            x0, y0, r = ctrl.centre
+            cap = self.config.tk_geometry["KNOB_CAP"] * r
+            f = ctrl.value_font
+            line = f.metrics("linespace")
+            self.assertLessEqual(line, 2 * cap, (w, h))
+            chord = 2 * (cap * cap - line * line / 4) ** 0.5
+            self.assertTrue(ctrl.value_print)
+            self.assertLessEqual(f.measure(ctrl.value_print), chord, f"{w}x{h}: '{ctrl.value_print}' inside the cap")
 
 
 class AnotherSkinsGeometry(TkControllerCase):

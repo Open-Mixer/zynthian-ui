@@ -108,7 +108,7 @@ class TkPanel:
         displays = self.part.get("displays") or []
         curve_ds = [k for k, d in enumerate(displays) if d.get("kind") in kinds]
         meter_ds = [k for k, d in enumerate(displays) if d.get("kind") not in kinds]
-        meter_w = 12 * len(self.meters) + (gap * (len(self.meters) - 1) if self.meters else 0)
+        meter_w = self.meter_column()[0] * len(self.meters) + (gap * (len(self.meters) - 1) if self.meters else 0)
         right = W - m - (meter_w + gap if self.meters else 0)
         top = m
         if curve_ds:  # a curve's section is above every page: the top of the screen, less of it on a small one
@@ -170,11 +170,13 @@ class TkPanel:
             labels = short
         return labels, px or 7
 
-    def text(self, x, y, text, colour, anchor="nw", size=None):
-        """<size>: the font's height in px (Tk's negative size: pixels, whatever the display's dpi)."""
+    def text(self, x, y, text, colour, anchor="nw", size=None, angle=None):
+        """<size>: the font's height in px (Tk's negative size: pixels, whatever the display's dpi); <angle>: degrees
+        anticlockwise about the anchor (90 reads upwards)."""
         px = size or max(8, int(zynthian_gui_config.font_size * 0.8))
         font = (zynthian_gui_config.font_family, -int(px))
-        return self.add(self.c.create_text(x, y, anchor=anchor, text=text, fill=colour, font=font))
+        kw = {"angle": angle} if angle else {}
+        return self.add(self.c.create_text(x, y, anchor=anchor, text=text, fill=colour, font=font, **kw))
 
     def build_section(self, section, indices, box):
         cfg = zynthian_gui_config
@@ -346,7 +348,7 @@ class TkPanel:
         if bars:
             group = gestures.BarGroup(bars, on_word=lambda word, column=None, cols=columns:
                                       self.on_word(self.zctrls.get(self.symbols[cols[column or 0]]), word),
-                                      table=self.table)
+                                      table=self.table, paint_with_mouse=True)  # Tk's pointer is a Zynthian's finger
             self.bar_groups.append((group, columns))
 
     # ---- a curve display
@@ -539,14 +541,36 @@ class TkPanel:
 
     # ---- the meters: omx-dsp's view law through its door
 
+    METER_BAR = 12  # a meter's bar, px wide
+
+    def meter_column(self):
+        """(a meter's column width, its label's height in px): the bar, then its label beside it, read upwards."""
+        lh = max(9, int(zynthian_gui_config.font_size * 0.6))
+        return self.METER_BAR + 2 + lh, lh
+
+    def meter_label(self, text, height, px):
+        """<text> as it fits <height> px read upwards at <px>: whole when it fits, else cut at a character with an
+        ellipsis (zynthian-ui#175: a meter's label is its words, never its first letter)."""
+        if self.measure(text, px) <= height:
+            return text
+        for n in range(len(text) - 1, 0, -1):
+            cut = text[:n].rstrip() + "\u2026"
+            if self.measure(cut, px) <= height:
+                return cut
+        return ""
+
     def build_meters(self, box):
         cfg = zynthian_gui_config
-        lh = max(9, int(cfg.font_size * 0.6))
+        col, lh = self.meter_column()
         for n, m in enumerate(self.part.get("meters") or []):
-            b = Box(box.x + n * 16, box.y, 12, box.h - lh - 2)
+            x = box.x + n * (col + self.GAP)
+            b = Box(x, box.y, self.METER_BAR, box.h)
             self.add(self.c.create_rectangle(*b.rect(), fill=cfg.color_off, width=0))
-            label = (m.get("label") or m["symbol"])[:1]
-            self.text(b.x + b.w / 2, box.y + box.h, label, cfg.color_tx_off, anchor="s", size=max(6, lh - 2))
+            px = max(7, lh - 1)
+            label = self.meter_label(m.get("label") or m["symbol"], box.h, px)
+            if label:
+                self.text(x + self.METER_BAR + 2 + lh / 2, box.y + box.h, label, cfg.color_tx_off, anchor="w", size=px,
+                          angle=90)
             part = {"box": b}
             try:
                 part["view"] = meter_view.Meter(m.get("min", -60), m.get("max", 0), kind=m.get("kind"))
