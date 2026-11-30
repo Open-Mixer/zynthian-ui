@@ -112,6 +112,9 @@ class Canvas:
     itemconfigure = itemconfig
 
     def coords(self, item, *xy):
+        """Tk's: with no coordinates, the item's as a list (a query moves nothing)."""
+        if not xy:
+            return list(self.items[item]["coords"])
         self.items[item]["coords"] = xy
 
     def delete(self, item):
