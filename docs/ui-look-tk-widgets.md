@@ -1,6 +1,6 @@
 # The vintage controller drawn with Tk (zynthian-ui#93)
 
-Status: stage 1 (the controller) is built, in `zyngui/zynthian_gui_controller_tk.py` (zynthian-ui#93); stage 2 (the plugin panel) is built in `zyngui/zynthian_omx_panel_tk.py` (#116), its meters through omx-dsp's door to the view law (`libomxdsp-view.so.0`, Open-Mixer/omx-dsp#200; the adapter is `zyngine/zynthian_meter_view.py`, and without the door no meter is drawn); stage 3 (the door goes, #117) is built: the renderer's door, the image path, `zynthian_ui_look` and their tests are removed, the panel's data helpers live in `zyngine/zynthian_omx_panel_data.py`, and `cpu_colour` moved to the Tk look's module with the three meter colours it reads (`METER_COLOURS`); `tests/test_panel_renderer_gone.py` holds it. Stage 2 differs from the plan below in that the curve's axis words are read from the panel domain's `PANEL_DISPLAY_AXES` by their codes, and in that a matrix section (omx-eq8's bands) is laid out as its heads x rows, and an EQ band's handle is the gesture table's `handle`: a horizontal drag is the frequency, the second travel the Q, the gain is its knob. Since 2026-11-28 the controller's geometry is look tokens too (section 7): the owner asked for Zynthian's look to be configurable like a skin, one skin definition with everything generated from it. The owner's rulings of 2026-11-20 are in (section 6, "Decided"). Stage 1 differs from the plan below in one detail, the reduction of the supersampled face: it is the box (the mean of each block), not `LANCZOS`, which rings at a hard edge and overshoots a thin tick's colour by a tenth (measured: 8 to 11 levels on a 3 px tick; the box is exact). The tick is 3 px at 168 px. It replaces
+Status: stage 1 (the controller) is built, in `zyngui/zynthian_gui_controller_tk.py` (zynthian-ui#93); stage 2 (the plugin panel) is built in `zyngui/zynthian_omx_panel_tk.py` (#116), its meters through omx-dsp's door to the view law (`libomxdsp-view.so.0`, Open-Mixer/omx-dsp#200; the adapter is `zyngine/zynthian_meter_view.py`, and without the door no meter is drawn); stage 3 (the door goes, #117) is built: the renderer's door, the image path, `zynthian_ui_look` and their tests are removed, the panel's data helpers live in `zyngine/zynthian_omx_panel_data.py`, and `cpu_colour` moved to the Tk look's module with the three meter colours it reads (`METER_COLOURS`); `tests/test_panel_renderer_gone.py` holds it. Stage 2 differs from the plan below in that the curve's axis words are read from the panel domain's `PANEL_DISPLAY_AXES` by their codes, and in that a matrix section (omx-eq8's bands) is laid out as its heads x rows, and an EQ band's handle is the gesture table's `handle`: a horizontal drag is the frequency, the second travel the Q, the gain is its knob. Since 2026-11-30 (#189 to #193): a panel's meter is labelled by its own words and one reader, omx-dsp's declaration, decides its direction; the vintage face ends inside its widget and its value is fitted to the cap (`KNOB_CAP`, a look token); no word of a value or title is broken (`word_wrap`, `keep_on_widget` in `zynthian_gui_controller.py`). Pictures: docs/openmixer-panels-on-zynthian.md, taken by `tools/shots/docs-set.sh`. Since 2026-11-28 the controller's geometry is look tokens too (section 7): the owner asked for Zynthian's look to be configurable like a skin, one skin definition with everything generated from it. The owner's rulings of 2026-11-20 are in (section 6, "Decided"). Stage 1 differs from the plan below in one detail, the reduction of the supersampled face: it is the box (the mean of each block), not `LANCZOS`, which rings at a hard edge and overshoots a thin tick's colour by a tenth (measured: 8 to 11 levels on a 3 px tick; the box is exact). The tick is 3 px at 168 px. It replaces
 `docs/ui-look-drawn-widgets.md` (zynthian-ui#53, #74, #79) when its last stage lands. The rulings widen #93 from
 the controller to the plugin panel: both are drawn in Tk, and the ctypes door to `libomx-panel-render.so.0` goes once
 both are.
@@ -21,7 +21,7 @@ lines are from its checkout at 54e8f90, zynthian-sys lines from 79958b4.
 
 - `ZYNTHIAN_UI_LOOK` is read once as `ui_look`: `stock` or `vintage`, any other word refused by name and read as
   `stock` (`zyngui/zynthian_gui_config.py:565-568`). zynthian-sys's look files export it
-  (`config/ui-looks/openmixer-vintage.sh:27`, `config/ui-looks/stock.sh:25`).
+  (`config/ui-looks/vintage.sh:27`, `config/ui-looks/stock.sh:25`).
 - Under `vintage` the module's tail rebinds the name `zynthian_gui_controller` to `drawn_controller(base)`
   (`zyngui/zynthian_gui_controller.py:876-880`); every screen that constructs a controller (`zynthian_gui_control.py:74`,
   `zynthian_gui_selector.py:255`, `zynthian_gui_engine.py:589`, the config screens) gets it. Under `stock` the drawn
@@ -64,7 +64,7 @@ The look palette: `zyngine/zynthian_ui_look.py` `ROLES` (`:27-31`) values eleven
 `zynthian_gui_config` colours; `tokens` (`:44-54`) lays them over omx-panel's `tools/look.json` and `look_for` (`:57`)
 caches it. The base file, its `style` (`vintage`), its finish (`aluminium`) and its `drawings` are omx-panel's, so the
 metal of today's vintage knob comes from omx-panel's file, not from Zynthian's palette: the level-1 preset carries no
-knob token (zynthian-sys `config/ui-looks/openmixer-vintage.sh`, sixteen colours, the font and six grid tokens).
+knob token (zynthian-sys `config/ui-looks/vintage.sh`, sixteen colours, the font and six grid tokens).
 
 The size: on the Pi a controller cell is 256 x 176 px; the one-control panel is drawn at the renderer's own size,
 120 x 165 px at the cell's left, its knob a third of the stock arc's diameter (`docs/ui-look-drawn-widgets.md:213-216`).
@@ -326,7 +326,7 @@ scratch dir, never touching the running UI.
 
 0. **zynthian-sys: the tokens in the vintage preset.** Red: `tests/ui-looks-check.sh` asks for
    `ZYNTHIAN_UI_COLOR_KNOB_FACE`, `_EDGE`, `_CAP_HI`, `_KNURL`, `_POINTER`, `_SWITCH_TRACK`, `_SWITCH_THUMB` in
-   `config/ui-looks/openmixer-vintage.sh`, valued from the console's pinned `tokens.css` (aluminium finish). Green: the
+   `config/ui-looks/vintage.sh`, valued from the console's pinned `tokens.css` (aluminium finish). Green: the
    generator emits them; the pin recomputes. `stock.sh` carries none: stock does not read them.
 1. **zynthian-ui: the controller in Tk and PIL, all four kinds.** Red:
    - the refusal: under `vintage`, a preset with any knob token unset is refused by name in the log and the stock

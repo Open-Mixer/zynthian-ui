@@ -31,25 +31,28 @@ through this tree's engine, and takes every page the screen lists from the X dis
 stand-in. `tools/shots/capture.sh` runs it in one command, in a container, once per wiring, size, look and RTA mode
 (`tools/shots/README.md`; #166).
 
-Every picture here was taken again on 2026-11-29 (evening) that way, over the Zynthian upstream series' tip
-(`upstream-series-t20261129b/11-docs`, a00872df: the Tk panel of stages 2 and 3 with this fork's #180 to #183), in an
-image built by `capture.sh --channels "staging devel/devel-wave-2026-11-29-n12"` (`localhost/zynthian-shots:23240f5d183b`),
-with no overlay:
+Every picture here was taken again on 2026-11-30 in one command, `tools/shots/docs-set.sh` (it runs capture.sh for
+each set, copies each picture to its name here and builds the three RTA montages; the values every set sets are
+`tools/shots/docs-values.json`), over this fork's `openmixer` 9734e23c (the Tk panel with #179 and #189 to #193), in an
+image built by `capture.sh --channels "staging devel/devel-wave-2026-11-29-n12 devel/devel-wave-2026-11-29-n13
+devel/devel-wave-2026-11-29-n14 devel/devel-wave-2026-11-29-n17 devel/devel-wave-2026-11-30-n18
+devel/devel-wave-2026-11-30-n20"` (`localhost/zynthian-shots:1342c6280011`), with no overlay. apt takes each package's
+highest version among the channels:
 
 | Package | Version | From |
 |---|---|---|
 | omx-panel | 0.17.5 | staging |
-| plugin-hostd | 0.22.5 | staging |
-| omx-clap-host | 0.36.0 | staging |
+| plugin-hostd | 0.23.2 | devel n17 |
+| omx-clap-host | 0.37.0 | devel n20 |
 | omx-plugins-clap | 0.22.5 | staging |
 | omx-dsp-contract, omx-rta-read, libomxdsp-view0 (the meter view door) | 0.34.10 | devel n12 |
 
-**No curve is drawn in these pictures**: with the packages published today plugin-hostd computes no curve for
-omx-plugins 0.22.5 (on the Pi: curve-term-missing for omx-eq8's `curve_points`, invalid-operation for omx-comp's
-`curve_bind`), so a curve frame is empty and omx-delay and omx-comp get no display. The curves come back with devel wave n13 (plugin-qualify#229) and n14 (omx-clap 0.36.1);
-the pictures will be taken again then. The meters are drawn through the packaged door (n12).
+**omx-eq8's curve is drawn again** (plugin-hostd 0.23.2 computes it), under the RTA's spectrum too. **omx-comp,
+omx-delay and omx-reverb still get no curve display**: the panel's description lists no display for them
+(`displays []` in the capture log), so the transfer curve, the decay and the taps are not drawn, and omx-delay and
+omx-reverb show their controller pages alone (#196). The meters are drawn through the packaged door (n12).
 
-The looks are zynthian-sys's `config/ui-looks/stock.sh` and `vintage.sh` (zynthian-sys `openmixer` c4ea15e: generated
+The looks are zynthian-sys's `config/ui-looks/stock.sh` and `vintage.sh` (zynthian-sys `openmixer` 9ababde: generated
 from omx-panel's skins, zynthian-sys#51; the series' copy of `vintage.sh` holds the same values). Sizes 480x320 and 800x480 with the knobs at the corners
 (`ZYNTHIAN_WIRING_LAYOUT=V4`), and 800x480 with every knob on the right (`ZYNTHIAN_WIRING_LAYOUT=V5`, the pictures
 marked `z2`); the stock look unless said. Every value shown was set through
@@ -66,7 +69,7 @@ Since #116 the panel screen is drawn by Zynthian's own toolkit (`zyngui/zynthian
 panel's layout as data, never as pixels, and draws a curve with its axis from the description, a matrix section as
 heads x rows, a bar group as columns filled from 0 dB, and each control the way the controller is drawn: the PIL face
 under vintage, the arc under stock. Each EQ band gets its handle on the curve. Stage 3 (#117) removed omx-panel's
-renderer, which drew the panel before; every other picture on this page predates stage 2 and shows that renderer.
+renderer, which drew the panel before; every picture on this page is the Tk drawing, except the comparison below.
 Since stage 3 a panel's meters are drawn too, through omx-dsp's meter view law (a gain reduction hangs from the top):
 
 ![omx-comp, meters, Tk](panels/tk/omx-comp-800x480-vintage-02-comp-meters.png)
@@ -86,9 +89,10 @@ picture of the same page, taken on the same tree before stage 3 removed it, is b
 
 What is different from the renderer, and why:
 
-- **No meter is drawn yet.** A meter's marker is omx-dsp's view law (owner ruling Q6), reached through a door omx-dsp
-  does not ship yet (Open-Mixer/omx-dsp#200). Until it does, the meter column stays empty and the log says why. Raw
-  readings are never drawn as a meter.
+- **Meters.** Each meter is drawn through omx-dsp's view law (owner ruling Q6, the door `libomxdsp-view.so.0`), and
+  labelled by its own words, read upwards beside its bar (`compGr`, `compIn`, `compOut`, `compKey`), cut with an
+  ellipsis where the bar is shorter than the label (#189). One reader decides which way a meter goes, omx-dsp's
+  declaration: a gain reduction hangs from the top. A stereo meter reads the louder of its two channels (#163).
 - **At 480x320 a cell drops its value text, then its label,** when it is too short for them. The four controllers
   around the panel still carry the values.
 - **The layout uses Zynthian's own numbers:** the curve on top, then the sections, then the meters at the right. It
@@ -140,6 +144,26 @@ without code (see [The looks](#the-looks-stock-vintage-and-a-new-skin)):
 | | |
 |---|---|
 | ![omx-strip, vintage look: Gate](panels/omx-strip-480x320-vintage-03-gate.png) | ![omx-strip, vintage look, 800x480: Gate](panels/omx-strip-800x480-vintage-03-gate.png) |
+
+## What changed on these screens on 2026-11-30
+
+- **No word is broken** in a controller's value or title (#193): a word wider than its place keeps its own width, up
+  to the widget's, instead of Tk cutting it (`Compressor`, not `Compresso r`; `Detector Oversampling` whole), and a
+  wide value stays on its widget on the V5 layout. omx-comp's Comp page at 480x320 and with every knob on the right:
+
+  ![omx-comp: Comp, 480x320](panels/omx-comp-480x320-stock-02-comp.png)
+  ![omx-comp: Comp, V5, vintage](panels/omx-comp-800x480-z2-vintage-02-comp.png)
+- **The vintage knob fits its widget** (#192): the face ends 2 px above the widget's bottom, so the bottom row's knob
+  is whole, and the value is centred on the face and fitted to its cap (`KNOB_CAP`, a look token):
+
+  ![omx-strip, vintage, 800x480: Gate](panels/omx-strip-800x480-vintage-03-gate.png)
+- **Meters labelled by their words, one reader of their direction** (#189, above).
+- **A bar group paints only with touch and pen** (#190): a mouse drag moves the bar it pressed and paints no other,
+  as omx-panel's declaration has it (`paintWithMouse` off); omx-geq's 31 bands and the drawbars follow it.
+- **Controller pages from the descriptions store** (#191): the PH engine cuts a plugin's pages with
+  `omx-panel describe --stored` over the store's entry, so Zynthian reads the pages and does not derive them.
+- **The panel takes touch only while its screen is shown** (#179): a swipe on the processor's options, which leave
+  the panel under them, no longer moves the panel.
 
 ## Parameter groups: how a plugin's controls reach the knobs
 
@@ -455,20 +479,10 @@ omx-dsp's slope-unit fix, omx-clap-host's contract-symbol fix):
 
 - **`Ratio ratio`.** The contract's symbol for the unit `ratio` (omx-contract-data's param domain, PARAM_UNITS
   `ratio`, `x-symbol` "ratio") is the word itself; the contract declares no `:1` form, so the title shows the word.
-- **omx-comp's compIn and compOut meters stay empty** with a signal playing into it, while compKey and compGr
-  move. Both are stereo, and the panel asks plugin-hostd for `compIn`, an output no host publishes (`compIn_0` and
-  `compIn_1` are). Fixed in this fork's pull request #163 (lane/stereo-meter-channels), not merged when these
-  pictures were taken; the omx-comp pictures here are taken with no signal, so every meter reads empty.
 - **With the knobs at the right side a tall panel does not use the width** with the published omx-panel (0.17.4):
   a panel whose height binds (omx-multiband: 260 of 600 px wide; omx-delay's Taps pages: 280) is drawn as in the
   corners layout, the rest of the width dark. omx-panel#312 fills it
   ([Wide panels](#wide-panels-a-panel-with-room-grows-omx-panel312)); it waits for that package to be published.
-- **`Compresso r`.** In the stock look a controller on the right side is about 200x110 px (and at 480x320 with the
-  knobs at the corners about 110x140), and its value is drawn inside the arc; a ten-letter choice (omx-comp's Kind
-  `Compressor`) does not fit there and Tk breaks it inside the word (omx-comp's Comp page at 480x320, above). This is
-  Zynthian's own controller (`calculate_value_font_size`, zyngui/zynthian_gui_controller.py), the same for any
-  engine; at 800x480 with the knobs at the corners it fits, and the vintage look draws it whole everywhere.
-- **A vintage knob's value is drawn over its lower rim, and the bottom row's knob is cut.** In the Tk drawing the
-  value text sits across the bottom of the knob face (`-50.0` over the rim, at every size), and with the knobs at the
-  corners at 800x480 the bottom row's knob runs past the screen's bottom edge (omx-strip's Gate Threshold above). The
-  stock look is not affected. Not chased here.
+- **omx-eq8's matrix prints three decimals** (`80.000`, `1000.000`) and at 480x320 the texts of neighbouring
+  columns run into one another (#195); the controllers around the panel print the same controls as `100.0`.
+- **No curve for omx-comp, omx-delay and omx-reverb** (#196, above).
