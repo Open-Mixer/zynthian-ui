@@ -376,6 +376,35 @@ class Meters(TkPanelCase):
         self.assertAlmostEqual(c.items[part["marker"]]["coords"][1], y1, msg="the marker takes the deepest at once")
 
 
+    def labels(self, c):
+        return [o for i, o in sorted(c.items.items()) if o["kind"] == "text" and o.get("angle") == 90]
+
+    def test_each_meter_is_labelled_by_its_words_beside_its_bar(self):
+        # zynthian-ui#175: each label was its first letter, so omx-comp's four meters read 'G I O K' (or 'c c c c' by
+        # their symbols). The label is the meter's own, read upwards beside its bar, inside its column and the screen.
+        view, c, _, _ = self.panel("omx-comp")
+        meters = recorded("omx-comp")["meters"]
+        labels = self.labels(c)
+        self.assertEqual([o["text"] for o in labels], [m.get("label") or m["symbol"] for m in meters])
+        col, lh = view.meter_column()
+        for n, o in enumerate(labels):
+            b = view.meter_parts[n]["box"]
+            x = o["coords"][0]
+            self.assertGreaterEqual(x - lh / 2, b.x + b.w, "beside its bar, not over it")
+            self.assertLessEqual(x + lh / 2, b.x + col, "inside its column")
+            self.assertLessEqual(view.measure(o["text"], -o["font"][1]), b.h, "along the bar's height")
+        self.assertLessEqual(labels[-1]["coords"][0] + lh / 2, self.W, "on the screen")
+
+    def test_a_label_longer_than_its_bar_is_cut_with_an_ellipsis(self):
+        layout = recorded("omx-comp")
+        layout["meters"][0]["label"] = "A gain reduction label " * 12  # longer than any bar
+        with mock.patch(__name__ + ".recorded", return_value=layout):
+            view, c, _, _ = self.panel("omx-comp")
+        o = self.labels(c)[0]
+        self.assertTrue(o["text"].endswith("\u2026") and o["text"].startswith("A gain"), o["text"])
+        self.assertLessEqual(view.measure(o["text"], -o["font"][1]), view.meter_parts[0]["box"].h)
+
+
 class Input(TkPanelCase):
 
     def test_a_drag_on_a_knob_moves_its_controller(self):
@@ -431,6 +460,20 @@ class Input(TkPanelCase):
         view.release(b.x + b.w / 2, b.y + b.h * 0.2, 200.0)
         self.assertGreater(z.value, 0.0)
 
+
+    def test_a_pointer_sweep_across_the_bars_paints_them(self):
+        # #91: BarGroup paints with a mouse only where the surface asks (omx-panel's paintWithMouse). Tk gives a
+        # Zynthian's finger as its one mouse pointer, so the panel asks, as the drawbar widget does: a sweep across
+        # omx-geq's columns by the pointer sets each column it crosses.
+        view, c, zctrls, _ = self.panel("omx-geq")
+        boxes = [view.cells[i]["box"] for i in range(4)]
+        y = boxes[0].y + boxes[0].h * 0.2
+        view.press(boxes[0].x + boxes[0].w / 2, y, 0.0)
+        for k, b in enumerate(boxes[1:], 1):
+            view.motion(b.x + b.w / 2, y, 20.0 * k)
+        view.release(boxes[-1].x + boxes[-1].w / 2, y, 200.0)
+        crossed = [zctrls[view.symbols[i]].value for i in range(1, 4)]
+        self.assertTrue(all(v > 0.0 for v in crossed), f"every column the sweep crossed is painted: {crossed}")
 
 class Handles(TkPanelCase):
 

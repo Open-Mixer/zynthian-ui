@@ -34,6 +34,7 @@ import logging
 import threading
 import time
 import tkinter
+import types
 
 import zynautoconnect
 
@@ -90,6 +91,8 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
         self.touch = self.slots = None
         self.reader = None  # the device's slots, one for the widget's life: a slot's position outlives a build
         self.touch_route = None  # where the reader's fingers go, see listen_touch
+        self.touch_held = set()
+        self.pointer_held = False  # a press of the pointer the panel took and has not released  # the fingers the panel holds: those that landed on it while it was on the screen
         self.polling = False
         self.touch_at = float("-inf")  # time.monotonic() of the last finger the slots gave the panel
         self.drawn = None  # the Tk panel of the screen's part of the panel (panel_tk.TkPanel), see build_drawn
@@ -151,14 +154,34 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def finger(self, kind, pid, x, y, t):
         """A finger of the reader to the target, on the canvas (where the canvas is on the screen), timed as the pointer is
-        (time.monotonic, not the device's clock). A finger that lands while the panel is hidden is not its; one that began
-        on it is followed to its lift."""
+        (time.monotonic, not the device's clock), only while the panel is on the screen (touch_visible). A finger that
+        lands while it is not is never its; one that began on it is followed to its lift, or ended when the panel leaves
+        the screen."""
         self.touch_at = time.monotonic()
         route = self.touch_route
-        if route is None or (kind == "down" and not self.shown):
+        if route is None:
             return
+        if not self.touch_visible():
+            if kind != "down" and pid in self.touch_held:
+                # its screen went away under it (a long press opened the options): the finger is ended there, outside
+                # every target, so no drag, pinch or tap goes on, and what it does next is the other screen's
+                self.touch_held.discard(pid)
+                route("up", pid, -1e6, -1e6, self.touch_at * 1000.0)
+            return
+        if kind == "down":
+            self.touch_held.add(pid)
+        elif kind == "up":
+            self.touch_held.discard(pid)
+        elif pid not in self.touch_held:
+            return  # a finger that landed while the panel was not on the screen
         c = self.widget_canvas
         route(kind, pid, x - c.winfo_rootx(), y - c.winfo_rooty(), self.touch_at * 1000.0)
+
+    def touch_visible(self):
+        """The panel is the screen the user touches: the widget shown and its control screen shown. A screen opened
+        over it (the Processor Options) hides the control screen and leaves the widget shown (zynthian-ui#178)."""
+        control = getattr(self, "zyngui_control", None)
+        return bool(self.shown) and bool(getattr(control, "shown", True))
 
     def pointer_is_touch(self):
         """Whether this pointer event is a touch the slots gave the panel already (see TOUCH_ECHO_S); the slots are read
@@ -406,8 +429,9 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
 
     def on_press(self, e):
         self.widget_canvas.focus_set()
-        if self.pointer_is_touch():
+        if self.pointer_is_touch() or not self.touch_visible():
             return
+        self.pointer_held = True
         if self.drawn:
             self.drawn.press(e.x, e.y, time.monotonic() * 1000.0)
             self.refresh_gui()
@@ -416,8 +440,17 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             gestures.tk_press(_Routed(self.panel), e)
             self.refresh_gui()
 
+    def pointer_away(self):
+        """The pointer's press is ended when the panel's screen went away under it (a long press opened the options):
+        Tk keeps sending the motion to the widget that took the press, wherever the screen now is (zynthian-ui#178)."""
+        if self.touch_visible():
+            return False
+        if self.pointer_held:
+            self.on_release(types.SimpleNamespace(x=-1e6, y=-1e6, state=0), ended=True)
+        return True
+
     def on_motion(self, e):
-        if self.pointer_is_touch():
+        if self.pointer_is_touch() or self.pointer_away():
             return
         if self.drawn:
             self.drawn.motion(e.x, e.y, time.monotonic() * 1000.0, fine=bool(e.state & 0x1))
@@ -427,9 +460,10 @@ class zynthian_widget_omx_panel(zynthian_widget_base):
             gestures.tk_motion(_Routed(self.panel), e)
             self.refresh_gui()
 
-    def on_release(self, e):
-        if self.pointer_is_touch():
+    def on_release(self, e, ended=False):
+        if not ended and (self.pointer_is_touch() or self.pointer_away()):
             return
+        self.pointer_held = False
         if self.drawn:
             self.drawn.release(e.x, e.y, time.monotonic() * 1000.0)
             self.refresh_gui()

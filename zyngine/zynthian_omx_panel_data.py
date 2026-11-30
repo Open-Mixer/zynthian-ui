@@ -226,12 +226,14 @@ def meter_outputs(symbol, channels):
     return [symbol] if n == 1 else [f"{symbol}_{c}" for c in range(n)]
 
 
-def meter_reading(kind, readings):
-    """One reading of a meter's channels: a level's louder leg, a gain reduction's deepest; None until one came."""
+def meter_reading(deepest, readings):
+    """One reading of a meter's channels: a level's louder leg, or the deepest leg of a meter that keeps its deepest
+    value (<deepest>: zynthian_meter_view.keeps_deepest of its kind, the one reader of omx-dsp's declaration); None
+    until one came."""
     got = [r for r in readings if r is not None]
     if not got:
         return None
-    return min(got) if kind == "gain-reduction" else max(got)
+    return min(got) if deepest else max(got)
 
 
 READER = "omx-rta-read"
