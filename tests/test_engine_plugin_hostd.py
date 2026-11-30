@@ -1605,7 +1605,7 @@ class test_placement(plugin_hostd_case):
         proc = self.add(self.chain(), "PH/Amp")
         with self.assertRaises(ValueError):
             proc.engine.place("sideways")
-        self.assertFalse([line for line in fake.lines if line.startswith("place ")])
+        self.assertFalse([line for line in fake.lines if line.startswith("place 1000")])
 
 
 class test_placement_older_daemon(plugin_hostd_case):
@@ -1618,6 +1618,18 @@ class test_placement_older_daemon(plugin_hostd_case):
             self.assertIn(add_line("urn:test:amp", 1000), fake.lines)
             self.assertFalse([line for line in fake.lines if "place=" in line])
             self.assertEqual(proc.engine.placement_options(), [])
+
+    def test_a_daemon_without_place_beside_a_newer_protocol_gets_the_old_add(self):
+        # plugin-hostd-protocol 0.22.2 installed beside plugin-hostd 0.22.5: an add with place=auto would name its client
+        fake = self.serve(placement=False)
+        proc = self.add(self.chain(), "PH/Amp")
+        self.assertIn("place 9990 auto", fake.lines, "the daemon is asked once")
+        self.assertIn("add urn:test:amp 1000", fake.lines)
+        self.assertFalse([line for line in fake.lines if "place=" in line])
+        self.assertEqual(proc.engine.placement_options(), [])
+        with self.assertRaises(ValueError):
+            proc.engine.place("own")
+        self.assertEqual(len([line for line in fake.lines if line.startswith("place ")]), 1)
 
 
 class test_snapshot(plugin_hostd_case):

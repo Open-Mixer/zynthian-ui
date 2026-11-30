@@ -93,6 +93,7 @@ uri_word = zynthian_plugin_hostd_protocol.uri_word
 # no place= is sent, as before.
 PLACEMENT = zynthian_plugin_hostd_protocol.placement_words()
 PLACEMENT_REFUSED = protocol.find("reply.plugin-hostd.placement-refused")  # None before plugin-hostd-protocol 0.22.2
+NO_INSTANCE = protocol.find("reply.host.instance-non-exists")  # what a daemon that has place answers for no instance
 try:
     from plugin_hostd_protocol import PlacementMode
 except ImportError:  # a client before plugin-hostd-protocol 0.22.2
@@ -140,6 +141,11 @@ def refusal_text(e):
     if places and len(places) == len(detail):
         return sentence.format(**dict(zip(places, detail)))
     return " ".join([sentence, *detail])
+
+
+def placing():
+    """Whether placements are offered and sent: the installed protocol declares them and the daemon has them."""
+    return bool(PLACEMENT) and daemon.speaks_place()
 
 
 def reason_text(reason):
@@ -396,6 +402,7 @@ class plugin_hostd_daemon:
         self.pending = {}  # zynthian chain id => chain whose runs wait for the end of a busy section, see sync_chain
         self.synced = {}  # zynthian chain id => chain whose runs were declared, read back by the watch
         self.watch = None  # the thread that reads the grouped workers back, see watch_workers
+        self.places = None  # whether this daemon has place (speaks_place); None until asked on this connection
 
     def identify(self):
         """True when a plugin-hostd answers on the port: mod-host refuses worker_list."""
@@ -462,6 +469,7 @@ class plugin_hostd_daemon:
         self.reasons = {}
         self.asked_at = {}
         self.grouping = None
+        self.places = None
         for instance in sorted(self.engines):
             for line in self.engines[instance].replay_lines():
                 try:
@@ -476,6 +484,25 @@ class plugin_hostd_daemon:
         for chain_manager in {id(e.chain_manager): e.chain_manager for e in self.engines.values()}.values():
             for chain in list(chain_manager.chains.values()):
                 sync_chain(chain)
+
+    def speaks_place(self):
+        """Whether the daemon has the placement the installed protocol declares (plugin-hostd 0.23.4 on). The protocol
+        package can be newer than the daemon (plugin-hostd-protocol 0.22.2 beside plugin-hostd 0.22.5), and an older
+        add takes place=auto for a JACK client name, so the daemon is asked once per connection: place on an instance
+        no add made is answered instance-non-exists by a daemon that has the verb, anything else by one that has not."""
+        if not PLACEMENT:
+            return False
+        if self.places is None:
+            try:
+                self.call(command("place", LAST_INSTANCE + 1, PlacementMode.AUTO))
+                self.places = True
+            except plugin_hostd_error as e:
+                self.places = e.code == NO_INSTANCE
+            except (OSError, plugin_hostd_down, plugin_hostd_timeout):
+                return False
+            if not self.places:
+                log_once("no place", "plugin-hostd has no place: no placement is offered and the add is the line it was")
+        return self.places
 
     def accept_below_bar(self, uri):
         """The user chose a plugin below our bar: tell the daemon it is the user's choice, so its add is taken. The one
@@ -1477,7 +1504,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         """What add says after the instance. With plugin-hostd's placement: place=<mode>, the person's own or pool, own
         for a plugin below our bar, else auto, which a chain's plan places afterwards (a person's chain included: it needs the plan's rack, see
         apply_chain_request). Without it, as before: own for a plugin below our bar, nothing for the rest."""
-        if not PLACEMENT:
+        if not placing():
             return (self.placement or "").split()
         apart = self.place_request if self.place_request in (PlacementMode.OWN, PlacementMode.POOL) else None
         if apart is None and self.placement == "own":  # below our bar: alone, as the alias own said before
@@ -1488,7 +1515,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         """Whether the plugin stays out of the chain's planned runs: below our bar (own), or the person put it alone or
         in the pool. A person's chain and auto are planned with the rest."""
         return self.placement == "own" or self.place_request in (
-            (PlacementMode.OWN, PlacementMode.POOL) if PLACEMENT else ())
+            (PlacementMode.OWN, PlacementMode.POOL) if placing() else ())
 
     def take_placement(self, words):
         """The placement and reasons an add or a place reply names after its number: [placement, reasons, ...];
@@ -1510,7 +1537,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def placement_options(self):
         """The rows of the processor options' Placement: [(mode, title, help)], the chosen one checked, the reason line
         in each help; none on a plugin-hostd that declares no placement."""
-        if not PLACEMENT or self.instance is None:
+        if self.instance is None or not placing():
             return []
         chosen = self.place_request or PlacementMode.AUTO
         said = self.placement_text()
@@ -1529,7 +1556,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         """Move the running plugin (place <instance> <mode>): None when plugin-hostd took it, else what it said, the
         plugin staying where it was (a refusal: the safety conflict by name). The mode is kept for the snapshot only when
         taken; the chain is planned again, since the plugin joins or leaves its runs."""
-        if mode not in PLACEMENT.get("modes", ()):
+        if mode not in PLACEMENT.get("modes", ()) or not placing():
             raise ValueError(f"no placement {mode!r}")
         try:
             reply = daemon.call(command("place", self.instance, mode), SLOW_TIMEOUT)[1]
@@ -1548,7 +1575,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def apply_chain_request(self):
         """A person's chain, sent after the chain's plan put the plugin in its rack (the plan's add is auto)."""
-        if PLACEMENT and self.place_request == PlacementMode.CHAIN and self.instance is not None:
+        if self.place_request == PlacementMode.CHAIN and self.instance is not None and placing():
             try:
                 self.take_placement(daemon.call(command("place", self.instance, PlacementMode.CHAIN), SLOW_TIMEOUT)[1]
                                     .split())

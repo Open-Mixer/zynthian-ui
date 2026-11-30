@@ -57,7 +57,7 @@ PLUGINS = {
 class fake_plugin_hostd:
 
     def __init__(self, port, journal=None, descriptors=None, mod_host=False, grouping=True,
-                 group_max=8, verdicts=None, stale_tags=False, hello_reply=None, panels=None):
+                 group_max=8, verdicts=None, stale_tags=False, hello_reply=None, panels=None, placement=True):
         self.port = port
         self.journal = journal
         self.descriptors = descriptors or {}
@@ -72,6 +72,7 @@ class fake_plugin_hostd:
         self.windows = set()  # instances whose own window is shown
         self.chains = {}  # chain => tuple of instances
         self.placed = {}  # instance => the placement an add with place= or a place gave it
+        self.placement = placement  # plugin-hostd 0.23.4's add place= and place; False answers as 0.22.5 does
         self.grouping = grouping  # the setting: whether a plan moves anything
         self.group_max = group_max
         self.verdicts = verdicts or {}  # uri => pin verdict word; none is "in-process"
@@ -202,7 +203,7 @@ class fake_plugin_hostd:
         verb, args = w[0], w[1:]
         try:
             method = getattr(self, "verb_" + verb, None)
-            if method is None or (self.mod_host and verb in ("worker_list", "chain", "chain_get", "chain_clear",
+            if method is None or (self.mod_host and verb in ("worker_list", "chain", "chain_get", "chain_clear", "place",
                                                               "descriptor_get", "panel_get", "preset_list",
                                                               "preset_get")):
                 return "resp -902"
@@ -355,7 +356,7 @@ class fake_plugin_hostd:
             return "resp -101"
         if uri in self.REFUSED and uri not in getattr(self, "accepted", set()) and uri not in getattr(self, "cleared", set()):
             return "resp -516"
-        mode = next((w[len("place="):] for w in rest if w.startswith("place=")), None)
+        mode = next((w[len("place="):] for w in rest if w.startswith("place=")), None) if self.placement else None
         placed = self.decide(uri, n, mode, in_rack=False) if mode else None
         if placed and placed[0] == "refused":
             return placed[1]
@@ -393,9 +394,11 @@ class fake_plugin_hostd:
             any(n in held for held in self.chains.values())
 
     def verb_place(self, instance, mode):
+        if not self.placement:  # a plugin-hostd before 0.23.4: no such verb
+            return "resp -902"
         n = int(instance)
         if n not in self.instances:
-            return "resp -1"
+            return "resp -3"
         placed = self.decide(self.instances[n], n, mode, self.in_rack(n))
         if placed[0] == "refused":
             return placed[1]
