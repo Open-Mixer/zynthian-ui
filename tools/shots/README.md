@@ -13,6 +13,20 @@ xdg-open /tmp/shots/index.html
 Run it on a build host, never on the machine that runs the console. A run is one container per wiring x size x look
 (x RTA mode x signal), each about a minute.
 
+## The docs' pictures, in one command
+
+`tools/shots/docs-set.sh` takes every picture of `docs/openmixer-panels-on-zynthian.md`: it runs capture.sh for each
+set (main, v5, strip, rta, sines) at the values of `docs-values.json` (the channel strip at zynthian-sys's example
+snapshot), copies each picture to its name under `docs/panels/` and builds the three RTA montages again (`crops.sh`,
+in the image's ImageMagick). A picture no set takes (the `-wide`, brass and `tk/` ones) is left and listed.
+
+```
+tools/shots/docs-set.sh --sys ../zynthian-sys --music ~/music/public-domain.ogg \
+  --channels "staging devel/devel-wave-2026-11-30-n20"
+```
+
+`copy` alone takes nothing: it copies again from an `--out` that holds the runs.
+
 ## What it does
 
 1. **The image.** `Containerfile` is Debian trixie (the Zynthian's base) with:
