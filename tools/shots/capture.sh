@@ -65,7 +65,7 @@ case " $LOOKS " in *" vintage "*)
   if [ -z "$PRESET" ]; then
     [ -n "$SYS" ] || { [ -d "$ZUI/../zynthian-sys/config/ui-looks" ] && SYS=$(cd "$ZUI/../zynthian-sys" && pwd); }
     [ -n "$SYS" ] || die "a vintage picture needs the look preset: --sys <zynthian-sys tree> or --preset <file>"
-    PRESET=$SYS/config/ui-looks/openmixer-vintage.sh
+    PRESET=$SYS/config/ui-looks/vintage.sh  # zynthian-sys#51 named the generated preset by its skin
   fi
   [ -f "$PRESET" ] || die "no look preset $PRESET";;
 esac
