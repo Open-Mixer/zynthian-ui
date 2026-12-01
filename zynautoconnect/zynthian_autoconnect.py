@@ -797,9 +797,9 @@ def update_hw_midi_ports(force=False):
     host_usb_connected = is_host_usb_connected()
     fingerprint = hw_port_fingerprint.copy()
     for port in hw_midi_src_ports + hw_midi_dst_ports:
-        if port.name.startswith("a2j:Midi Through"):
+        if port.name.startswith(("a2j:Midi Through", "Midi-Bridge:Midi Through")):
             remove_hw_port(port)
-        elif len(port.aliases) > 0 and port.aliases[0].startswith("USB:f_midi") and not host_usb_connected:
+        elif (port.name.startswith("Midi-Bridge:f_midi") or len(port.aliases) > 0 and port.aliases[0].startswith("USB:f_midi")) and not host_usb_connected:
             remove_hw_port(port)
         elif port not in hw_port_fingerprint or force:
             update_midi_port_aliases(port)
@@ -1588,6 +1588,12 @@ def build_midi_port_name(port):
         return AUDIO2MIDI_UIDS[output], f"Audio \u2794 MIDI {output + 1}"
     elif port.name.startswith("BLE_MIDI:"):
         return port.aliases[0], port.aliases[1]
+    elif port.name.startswith("Midi-Bridge:"):
+        # PipeWire's ALSA MIDI ports: "Midi-Bridge:<ALSA port name> (capture|playback)"
+        port_name = re.sub(r" \((capture|playback)\)$", "", port.name[12:])
+        if port_name.startswith("f_midi"):
+            return ("USB:f_midi IN 1" if port.is_output else "USB:f_midi OUT 1"), "USB HOST"
+        return f"ALSA:{port_name} {'IN' if port.is_output else 'OUT'} 1", port_name
 
     idx = 0
 
