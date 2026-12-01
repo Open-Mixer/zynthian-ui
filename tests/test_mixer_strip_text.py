@@ -94,7 +94,12 @@ class the_fader_text(unittest.TestCase):
         self.assertEqual(self.text_of(self.chain("Lead")), "Lead")
 
     def test_a_chain_with_neither_title_nor_processor_shows_its_default_name(self):
-        self.assertEqual(self.text_of(self.chain()), "Chain 1")
+        # the default name is the chain's own to choose (it differs with the chain's type); the strip shows it whole
+        chain = self.chain()
+        name = chain.get_description_parts(basepath=False, preset=True)
+        self.assertEqual(len(name), 1)
+        self.assertTrue(name[0].endswith("Chain 1"), name)
+        self.assertEqual(self.text_of(chain), name[0])
 
     def test_a_processor_with_no_preset_shows_its_name_alone(self):
         self.assertEqual(self.text_of(self.chain("Lead", processor())), "Lead")
