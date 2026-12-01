@@ -1985,6 +1985,56 @@ class test_below_bar(plugin_hostd_case):
         self.assertEqual(self.commands.calls()[0][:4], ["--system", "query", "--json", "lv2:urn:test:amp"], "it was asked")
 
 
+class test_a_plugin_waiting_for_its_check(plugin_hostd_case):
+    """plugin-hostd 0.23 holds the instance of a plugin with no verdict bypassed: no worker, no JACK client, and an add
+    answered like any other (#207). The engine says what is true, and a bar that offers the plugin is the user's approval."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(fake_plugin_hostd, "UNQUALIFIED", {"urn:test:amp"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # the key is on a client only when a worker holds the instance, as the daemon's workers do
+        self.fake = self.serve()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = \
+            lambda instance: None if instance in self.fake.bypassed or instance not in self.fake.instances else f"effect_{instance}"
+
+    def wire(self):
+        return [l.split()[0] for l in self.fake.lines if l.split()[0] in ("add", "pin_accept", "remove")]
+
+    def test_under_a_bar_that_offers_it_the_plugin_is_approved_and_plays(self):
+        proc = self.add(self.chain(), "PH/Amp")
+        self.assertEqual(self.wire(), ["add", "pin_accept"])
+        self.assertEqual(proc.engine.jackname, "effect_1000", "it is live, in a worker of its own")
+        self.assertFalse(self.fake.bypassed)
+
+    def test_under_qualified_only_it_is_not_approved_and_the_add_says_it_waits_for_its_check(self):
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
+            with self.assertRaises(ph.plugin_hostd_waiting) as e:
+                self.add(self.chain(), "PH/Amp")
+        self.assertNotIsInstance(e.exception, ph.plugin_hostd_down)
+        self.assertIn("not been checked yet", str(e.exception))
+        self.assertEqual(self.wire(), ["add", "remove"], "never approved, and the add is taken back, not left bypassed")
+        self.assertFalse(self.fake.instances)
+        self.assertEqual(ph.daemon.engines, {})
+
+    def test_a_daemon_that_does_not_answer_is_still_down(self):
+        self.fake.stop()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = lambda instance: None
+        engine = ph.zynthian_engine_plugin_hostd("PH/Amp", self.sm)
+        engine.instance = 1000
+        with self.assertRaises(ph.plugin_hostd_down) as e:
+            engine.client_name()
+        self.assertIn("no JACK client", str(e.exception))
+
+    def test_an_instance_a_worker_holds_with_no_client_is_still_down(self):
+        self.fake.UNQUALIFIED = set()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = lambda instance: None
+        with self.assertRaises(ph.plugin_hostd_down):
+            self.add(self.chain(), "PH/Amp")
+        self.assertNotIn("remove", self.wire(), "it is a worker with no client, not a plugin waiting")
+
+
 class test_catalogue(plugin_hostd_case):
 
     def test_clap_files_that_share_a_plugin_id_are_separate_entries(self):
