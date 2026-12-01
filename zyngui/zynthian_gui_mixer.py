@@ -885,9 +885,8 @@ class zynthian_gui_mixer_strip():
 
     def draw_fader_text(self):
         desc_parts = self.chain.get_description_parts(basepath=False, preset=True)
-        line1 = desc_parts[0]
-        bank = desc_parts[1]
-        preset = desc_parts[2]
+        # a chain with a title and no processor has no bank and no preset part
+        line1, bank, preset = (desc_parts + ["", ""])[:3]
         if bank and not line1.endswith(bank):
             line2 = bank
             if preset:
