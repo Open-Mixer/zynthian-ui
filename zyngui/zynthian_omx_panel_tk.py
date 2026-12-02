@@ -12,9 +12,9 @@
 #             screen's width); a section with `bars` is its bar group, one column per bar
 #   controls  knob, switch or selector by the gesture table's rule (zynthian_panel_gestures.widget_of), the same
 #             drawing as the controller's (zynthian_gui_controller_tk: the PIL face under vintage, the arc under stock)
-#   displays  a curve's frame on top, its axis the description's `axis` word (log-frequency, linear, time; owner
-#             ruling Q7: read, never inferred from the kind), the points as one polyline, a delay's taps as stems,
-#             the measured spectrum (the RTA) as bars under a log-frequency curve
+#   displays  a curve's frame on top, its axis the description's `axis` word (log-frequency, linear, time: read,
+#             never inferred from the kind), the points as one polyline, a delay's taps as stems,
+#             the measured spectrum (the RTA) as bars, or a line, under a log-frequency curve
 #   meters    a column at the right, the fill and the peak marker from omx-dsp's view law through its door
 #             (zynthian_meter_view, owner ruling Q6); without the door the meter is not drawn, said once
 #
@@ -88,6 +88,7 @@ class TkPanel:
         self.items = []          # every canvas item of the panel, for close()
         self.cells = {}          # control index -> {kind, box, items...}
         self.curves = {}         # display index -> {box, axis, line, stems, spectrum, ...}
+        self.spectrum_draw = panel_data.RTA_DRAWS[0]  # bars or line (set_spectrum_draw)
         self.meter_parts = {}    # meter index -> {box, fill, marker, view}
         self.bar_groups = []     # (BarGroup, [(control index, bar box)])
         self.gestures = []       # (Gestures, control index)
@@ -547,17 +548,26 @@ class TkPanel:
             if letter.strip():
                 curve["stems"].append(self.c.create_text(x, y - 2, anchor="s", text=letter, fill=cfg.color_tx_off))
 
+    def set_spectrum_draw(self, word):
+        """How the next frames are drawn: one of panel_data.RTA_DRAWS, bars (a bar per band) or line (a line joining the
+        band levels, coloured as the bars are; in both the input stays the thin line over it). Any other is refused."""
+        if word not in panel_data.RTA_DRAWS:
+            raise ValueError(f"no spectrum drawing {word!r}")
+        self.spectrum_draw = word
+
     def set_spectrum(self, k, frame, mode, delta, window):
         """The measured spectrum under a log-frequency curve: True when this display takes one (the widget asks with
-        no frame first), False on any other display. A frame's bands are bars in the level window omx-dsp declares."""
+        no frame first), False on any other display. A frame's bands are bars, or a line (set_spectrum_draw), in the
+        level window omx-dsp declares."""
         curve = self.curves.get(k)
         if not curve or curve.get("refused") or curve["axis"] != AXIS_LOG_FREQUENCY or not window:
             return False
         if "spectrum_line" not in curve:  # the input over the output's fill, in both
             curve["spectrum_line"] = self.c.create_line(0, 0, 0, 0, fill=zynthian_gui_config.color_tx_off, width=1,
                                                         state="hidden")
+        curve.setdefault("spectrum_trace", [])  # the line style's segments, one between each two bands
         if frame is None:
-            for item in curve["spectrum"] + [curve["spectrum_line"]]:
+            for item in curve["spectrum"] + curve["spectrum_trace"] + [curve["spectrum_line"]]:
                 self.c.itemconfig(item, state="hidden")
             return True
         cfg = zynthian_gui_config
@@ -575,6 +585,15 @@ class TkPanel:
             curve["spectrum"] = [self.c.create_rectangle(0, 0, 0, 0, fill=cfg.color_low_on, width=0) for _ in hz]
             for item in curve["spectrum"]:
                 self.c.tag_lower(item, curve["line"])
+        if len(curve["spectrum_trace"]) != max(0, len(hz) - 1):
+            for item in curve["spectrum_trace"]:
+                self.c.delete(item)
+            curve["spectrum_trace"] = [self.c.create_line(0, 0, 0, 0, fill=cfg.color_low_on, width=2, state="hidden")
+                                       for _ in hz[1:]]
+            for item in curve["spectrum_trace"]:
+                self.c.tag_lower(item, curve["line"])
+        as_line = self.spectrum_draw == "line"
+        trace = []  # (x, y, colour) of each band, for the line style
         x0, x1 = math.log10(20.0), math.log10(20000.0)
         if curve.get("frame"):
             x0, x1 = curve["frame"][:2]
@@ -597,7 +616,16 @@ class TkPanel:
                 colour = cfg.color_off  # within omx-dsp's deadband: no change
             else:
                 colour = cfg.color_hl if db > 0 else cfg.color_info  # a boost, a cut
-            self.c.itemconfig(item, state="normal" if r > l else "hidden", fill=colour)
+            self.c.itemconfig(item, state="normal" if r > l and not as_line else "hidden", fill=colour)
+            x = inner.x + (math.log10(hz[n]) - x0) / (x1 - x0) * inner.w
+            flat = tap is not None and colour == cfg.color_off  # the line runs flat about the middle in the deadband
+            trace.append((min(inner.x + inner.w, max(inner.x, x)), inner.y + inner.h - (0.5 if flat else u) * inner.h, colour))
+        for n, item in enumerate(curve["spectrum_trace"]):
+            (xa, ya, ca), (xb, yb, cb) = trace[n], trace[n + 1]
+            # a segment takes its bands' colour; between a boost and a cut, the louder end's
+            colour = ca if ca == cb or tap is None else (ca if abs(ya - (inner.y + inner.h / 2)) >= abs(yb - (inner.y + inner.h / 2)) else cb)
+            self.c.coords(item, xa, ya, xb, yb)
+            self.c.itemconfig(item, state="normal" if as_line else "hidden", fill=colour)
         if line is None:
             self.c.itemconfig(curve["spectrum_line"], state="hidden")
         else:
@@ -740,7 +768,7 @@ class TkPanel:
             self.c.delete(item)
         for curve in self.curves.values():
             line = [curve["spectrum_line"]] if "spectrum_line" in curve else []
-            for item in curve.get("stems", []) + curve.get("spectrum", []) + line:
+            for item in curve.get("stems", []) + curve.get("spectrum", []) + curve.get("spectrum_trace", []) + line:
                 self.c.delete(item)
         self.items, self.photos, self.cells, self.curves, self.meter_parts = [], [], {}, {}, {}
 
