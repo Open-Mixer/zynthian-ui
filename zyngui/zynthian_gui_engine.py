@@ -127,7 +127,11 @@ class zynthian_gui_engine(zynthian_gui_selector):
             pady=self.pady,
             sticky="news")
 
-        # One line under the lists: what the chain costs with the highlighted plugin in it
+        self.build_estimate_label()
+        self.build_info_card()
+
+    def build_estimate_label(self):
+        """The line under the lists: what the chain costs with the highlighted plugin in it."""
         self.estimate_label = tkinter.Label(
             self.main_frame, text="", anchor="w", bd=0,
             font=("sans-serif", int(0.8 * zynthian_gui_config.font_size)),
@@ -135,6 +139,8 @@ class zynthian_gui_engine(zynthian_gui_selector):
         self.estimate_label.grid(row=self.layout['rows'], column=0, columnspan=self.layout['columns'],
                                  padx=self.padx, sticky="we")
 
+    def build_info_card(self):
+        """The card beside the list: the highlighted entry's stars, gears and words."""
         # Canvas for engine info
         self.info_canvas = tkinter.Canvas(
             self.main_frame,
