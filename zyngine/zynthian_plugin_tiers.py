@@ -115,6 +115,20 @@ def tag(answer):
     return SEP.join(words)
 
 
+def card_tag(answer):
+    """The tag the card leads with for a plugin-hostd row (owner 2026-12-03, #219): the row's words (tag()) and, when
+    the record holds them at this rate and quantum, the latency against the line: 'qualified · shared · within ·
+    0 ms of 5 ms'. None for no answer."""
+    if not answer:
+        return None
+    text = tag(answer)
+    figures = answer.get("figures") or {}
+    if figures.get("latencyMs") is not None:
+        against = "" if figures.get("lineMs") is None else f" of {number_text(figures['lineMs'])} ms"
+        text += f"{SEP}{number_text(figures['latencyMs'])} ms{against}"
+    return text
+
+
 def number_text(n):
     return f"{n:.1f}" if isinstance(n, float) and n != int(n) else f"{n:.0f}"
 
@@ -196,7 +210,7 @@ def menu_entries(engines, answer_of, bar=DEFAULT_BAR, order="state", hosted_only
             continue
         ident = plugin_identity(key, info)
         if info.get("NOT_WORKING"):
-            rows.append((NOT_WORKING_RANK, n, key, f"{title}  not working{SEP}{info['NOT_WORKING']}", True, None, ident))
+            rows.append((NOT_WORKING_RANK, n, key, title, True, None, ident))
             continue
         # plugin-db's records are plugin-hostd's: they do not judge a jalv row
         answer = answer_of(info.get("URL", "")) if key.startswith("PH/") else None
@@ -208,7 +222,7 @@ def menu_entries(engines, answer_of, bar=DEFAULT_BAR, order="state", hosted_only
             continue
         if answer["runs"] == v.runs.notLoaded:
             marked.add(key)
-        rows.append((STATE_ORDER.index(answer["state"]), n, key, f"{title}  {tag(answer)}", False,
+        rows.append((STATE_ORDER.index(answer["state"]), n, key, title, False,
                      figure(answer, order), ident))
     rows = one_row_per_plugin(rows)
     if order == "state":
