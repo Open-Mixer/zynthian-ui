@@ -45,14 +45,16 @@ if "zyngine" not in sys.modules:
     _pkg.__path__ = [os.path.join(ROOT, "zyngine")]
     sys.modules["zyngine"] = _pkg
 # zynthian_lv2 needs lilv: a stand-in that knows the ports of one plugin
-LV2_PORTS = {"urn:test:amp": {0: {"symbol": "gain", "name": "Gain", "range": {"min": -90, "max": 90}, "value": 0,
-                                  "is_integer": False, "is_toggled": False}}}
+# a plugin's LV2 ports and properties as zynthian_lv2.get_plugin_ports gives them: a list, in the plugin's order (#213: a
+# dict here hid a .values() that raised on every real plugin, and no LV2 plugin got its file controller)
+LV2_PORTS = {"urn:test:amp": [{"symbol": "gain", "name": "Gain", "range": {"min": -90, "max": 90}, "value": 0,
+                               "is_integer": False, "is_toggled": False}]}
 # One stand-in per process: other test files import this one again under its bare name, and the
 # catalogue must see the same registry as every copy of these tests
 _lv2 = sys.modules.get("zyngine.zynthian_lv2")
 if _lv2 is None:
     _lv2 = types.ModuleType("zyngine.zynthian_lv2")
-    _lv2.get_plugin_ports = lambda uri: LV2_PORTS.get(uri, {})
+    _lv2.get_plugin_ports = lambda uri: LV2_PORTS.get(uri, [])
     _lv2.engines_by_type = {}
     _lv2.lv2_generation = 0  # the stand-in declares no zyngui:widget for any plugin
     _lv2.get_plugin_zyngui_widget = lambda uri: None
@@ -163,7 +165,7 @@ class plugin_hostd_case(unittest.TestCase):
         # zynthian_lv2 is the real module where the suite imported zyngine first (tests/conftest.py): its plugin ports
         # and preset cache are this file's stand-ins for each test
         lv2 = sys.modules["zyngine.zynthian_lv2"]
-        for name, value in (("get_plugin_ports", lambda uri: LV2_PORTS.get(uri, {})),
+        for name, value in (("get_plugin_ports", lambda uri: LV2_PORTS.get(uri, [])),
                             ("get_plugin_presets_cache", lambda name: LV2_PRESETS.get(name, {}))):
             patcher = mock.patch.object(lv2, name, value, create=True)
             patcher.start()
