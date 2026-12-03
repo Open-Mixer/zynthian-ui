@@ -11,8 +11,10 @@ worker of its own, "chain" a worker shared by the chain.
 The pictures are Zynthian V4 (480x320) and Zynthian V5 (800x480), each taken on the Pi with that kit's envars
 (zynthian-sys `config/zynthian_envars_V4.sh`, `zynthian_envars_V5.sh`: display, wiring and UI lines; the Pi's card kept).
 
-The instrument list: each PH plugin's row carries its state, where it runs and its latency against the line; the card
-beside it gives the plugin's description, its format ("LV2, run by plugin-hostd") and its qualification in sentences.
+The instrument list: each row is the plugin's name. The card beside it leads with the highlighted plugin's state, where
+it runs and its latency against the line, then its format ("LV2, run by plugin-hostd"), why a member of the chain is
+unknown when one is, and its description; a tap on the card shows its qualification in sentences. The line under the
+lists is the chain's figures with the plugin in it.
 
 ![The instrument list and Dexed's card on Zynthian V4](img/v4-engines-ph-card.png)
 ![The instrument list and Dexed's card on Zynthian V5](img/v5-engines-ph-card.png)
@@ -34,7 +36,8 @@ shown by name and chosen there (zynthian-ui#214).
 ![Sfizz's Files page on Zynthian V4](img/v4-sfizz-sfz-file.png)
 ![Sfizz's Files page on Zynthian V5](img/v5-sfizz-sfz-file.png)
 
-Dexed as a PH plugin: its controls in the plugin's panel, beside Zynthian's four controllers.
+Dexed as a PH plugin: its eleven controls in the plugin's panel, beside Zynthian's four controllers; the panel's
+controls grow with the room the kit gives them.
 
 ![Dexed on Zynthian V4](img/v4-dexed.png)
 ![Dexed on Zynthian V5](img/v5-dexed.png)
