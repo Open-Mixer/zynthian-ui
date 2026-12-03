@@ -189,3 +189,17 @@ jobs:
           # stand-in): skipped, they ran nothing
           ! grep -qE 'no PIL' /tmp/pytest.log || { echo "::error::a Tk controller or panel test was skipped"; exit 1; }
           ! grep -q 'libsurface-mackie.so.0 not installed' /tmp/pytest.log || { echo "::error::the Mackie driver's libsurface test was skipped"; exit 1; }
+
+      # The one test that needs a display (zynthian-ui#219): every PH text inside its zone and 2 px apart, measured in
+      # real Tk in the kits' fonts. The suite above runs without one (the Tk controller and panel tests draw on a
+      # recording canvas), so this test skips there and runs here, under Xvfb, where a skip is refused.
+      - name: The PH zones fit, in real Tk under a display (tests/test_zones_fit.py)
+        shell: bash
+        run: |
+          set -o pipefail
+          # the kits' fonts: Audiowide and the others from the tree (fonts/), DejaVu Sans (the Pi's sans-serif)
+          apt-get install -y -qq --no-install-recommends xvfb xauth fontconfig fonts-dejavu-core
+          mkdir -p /usr/local/share/fonts/zynthian && cp fonts/*/*.[ot]tf /usr/local/share/fonts/zynthian/ && fc-cache -f >/dev/null
+          xvfb-run -a python3 -m pytest -q -rs -o timeout_method=thread tests/test_zones_fit.py | tee /tmp/fit.log
+          # a skipped fit test measured nothing: refused
+          ! grep -q 'skipping: no display' /tmp/fit.log || { echo "::error::the zones fit test was skipped"; exit 1; }
