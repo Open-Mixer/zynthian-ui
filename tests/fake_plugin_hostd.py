@@ -73,6 +73,7 @@ class fake_plugin_hostd:
         self.params = {}  # instance => {symbol: value}
         self.patches = {}  # instance => {property uri: the file the plugin was given}
         self.bypass = {}
+        self.bypassed = set()  # instances held with no worker (UNQUALIFIED plugins until accepted)
         self.windows = set()  # instances whose own window is shown
         self.chains = {}  # chain => tuple of instances
         self.placed = {}  # instance => the placement an add with place= or a place gave it
@@ -230,7 +231,8 @@ class fake_plugin_hostd:
     def verb_worker_list(self):
         held = {m for members in self.chains.values() for m in members}
         held |= {m for segments, _ in self.applied_plans().values() for s in segments if len(s) > 1 for m in s}
-        records = [f"w{i}:{os.getpid()}:{self.row([i])}:up:1:qualified:own:{i}" for i in sorted(self.instances) if i not in held]
+        records = [f"w{i}:{os.getpid()}:{self.row([i])}:up:1:qualified:own:{i}" for i in sorted(self.instances)
+                   if i not in held and i not in self.bypassed]
         records += [f"{self.chain_worker(c)}:{os.getpid()}:{self.row(m)}:up:1:qualified:chain:{c}:{','.join(map(str, m))}"
                     for c, m in sorted(self.chains.items()) if m]
         records += [f"w{300 + 10 * c + k}:{os.getpid()}:{self.row(s)}:up:1:qualified:chain:{c}.{k}:{','.join(map(str, s))}"
@@ -334,10 +336,19 @@ class fake_plugin_hostd:
     # plugins whose pin carries verdict=refused: their add answers -516 until pin_accept takes them
     REFUSED = set()
 
+    # plugins with no verdict (plugin-hostd 0.23, R-112): the add is answered as any own add is and the instance is held
+    # bypassed, in no worker, until pin_accept (or a verdict, which a test gives with `verdict`)
+    UNQUALIFIED = set()
+
     def verb_pin_accept(self, uri):
         uri = grammar.pin_key(uri)
         self.accepted = getattr(self, "accepted", set()) | {uri}
+        self.bypassed = {n for n in self.bypassed if self.instances.get(n) != uri}  # accepted: live, alone
         return "resp 0"
+
+    def verdict(self, uri):
+        """A verdict lands for the plugin (the check finished): its bypassed instances go live."""
+        self.bypassed = {n for n in self.bypassed if self.instances.get(n) != uri}
 
     def verb_pin_clear(self, uri):
         """The user's choice taken back (or every one, with all), and the pin with it: as the daemon does, a refused pin
@@ -367,6 +378,10 @@ class fake_plugin_hostd:
         self.instances[n] = uri
         self.params[n] = {s: p[4] for s, p in PLUGINS[uri]["params"].items()}
         self.patches[n] = {}
+        if uri in self.UNQUALIFIED and uri not in getattr(self, "accepted", set()):
+            self.bypassed.add(n)
+            self.placed[n] = "own"
+            return f"resp {n} own pinned,not-qualified-shared,cost-unknown"
         if placed:
             self.placed[n] = placed[0]
             return f"resp {n} {placed[0]} {placed[1]}"
@@ -415,6 +430,7 @@ class fake_plugin_hostd:
         if n not in self.instances:
             return "resp -3"
         del self.instances[n], self.params[n], self.patches[n]
+        self.bypassed.discard(n)
         for chain, members in list(self.chains.items()):
             if n in members:
                 self.chains[chain] = tuple(m for m in members if m != n)

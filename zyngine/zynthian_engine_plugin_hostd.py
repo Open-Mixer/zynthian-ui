@@ -215,6 +215,16 @@ class plugin_hostd_down(Exception):
     """No daemon answers and none could be started."""
 
 
+class plugin_hostd_waiting(Exception):
+    """The daemon holds the plugin's instance bypassed, in no worker, until the plugin's check gives a verdict or the user
+    approves the plugin (plugin-hostd R-112): the daemon is up and the plugin is not loaded. The text is what the person
+    reads; plugin-hostd-protocol declares no code for it, so it is not an owner's sentence (Open-Mixer/plugin-hostd-protocol)."""
+
+
+WAITING_TEXT = ("This plugin has not been checked yet and is not loaded. Approve the plugin (plugin bar: Warn on crashes "
+                "or Load all) to load it now, or add it again once its check is done.")
+
+
 class plugin_hostd_timeout(Exception):
     """The daemon took longer than the timeout to answer."""
 
@@ -505,6 +515,17 @@ class plugin_hostd_daemon:
             if not self.places:
                 log_once("no place", "plugin-hostd has no place: no placement is offered and the add is the line it was")
         return self.places
+
+    def held(self, instance):
+        """Whether a worker holds the instance, as worker_list lists the members of each worker; None when the daemon does
+        not answer it. plugin-hostd declares no word for an instance it holds bypassed (a plugin with no verdict, R-112):
+        its add answers like any other, and its instance is in no worker. worker_list is the one place that shows it:
+        a worker that is down or given up still lists its members."""
+        try:
+            records = self.call(command("worker_list"))[1].split()
+        except (OSError, *FAILURES):
+            return None
+        return any(instance in w[5] for w in map(worker_record, records) if w)
 
     def accept_below_bar(self, uri):
         """The user chose a plugin below our bar: tell the daemon it is the user's choice, so its add is taken. The one
@@ -1521,8 +1542,20 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def client_name(self):
         """The JACK client of this instance: the one carrying plugin-hostd's instance key, whatever it is called
         (plugin-hostd-protocol's node_metadata, plugin-hostd#33). The worker sets the key before it answers the add.
-        plugin_hostd_down when no client carries it."""
+        No client with the daemon answering and no worker holding the instance: the daemon holds it bypassed, waiting
+        for the plugin's check (plugin_hostd_waiting); the user's bar that offers such a plugin is the user's approval
+        (the add of a refused one is accepted the same way), so the daemon is told (pin_accept), which makes the instance
+        live at once. plugin_hostd_down when no client carries it and the daemon is not answering, or does hold it."""
         name = zynautoconnect.hosted_client(self.instance)
+        if name is None and daemon.held(self.instance) is False:
+            if zynthian_plugin_tiers.plugin_bar() != plugin_db_words.bar.qualifiedOnly:
+                daemon.accept_below_bar(self.plugin_uri)
+                name = zynautoconnect.hosted_client(self.instance)
+            if name is None:
+                # the check goes on in the daemon (its request stays): the add is taken back, not left bypassed with no engine
+                daemon.remove(self.instance)
+                self.instance = None
+                raise plugin_hostd_waiting(WAITING_TEXT)
         if name is None:
             raise plugin_hostd_down(f"no JACK client carries the instance key of plugin-hostd instance {self.instance}")
         return name
