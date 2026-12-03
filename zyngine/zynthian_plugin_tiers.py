@@ -5,11 +5,18 @@
 # A plugin's place in the plugin menus, from plugin-db's answer for it (zynthian_plugin_qualification). Every word
 # shown is plugin-db's: nothing here works out a state, a tier or where a plugin runs.
 #
-#   a row     <title>  <state> · <runs>[ · <standing>]     qualified · shared · within
+#   a row     <title>                                     Dexed (PH)
+#   its tag   <state> · <runs>[ · <standing>]             qualified · shared · within
 #                                                          unqualified · alone
 #                                                          refused · not-loaded
 #   the detail panel: the sentences of the state, of its reason, of where it runs and of its source, the record's
 #   tier (in-process, isolated) and, where the record holds it, the latency at this rate and quantum against the line.
+#
+# A row is the plugin's title alone; its tag leads the card beside the list, for the highlighted row (owner 2026-12-03,
+# zynthian-ui#219, docs/ui-look-tk-widgets.md section 8): a list row is one line in one font, and on Zynthian V4 the
+# titles alone fill it, so a tag in the row was cut at the list's edge. The rows keep their order (by state, name or
+# latency) and their style: a plugin not loaded as things stand is painted in the warning colour, one that does not
+# load at all is greyed, and the card says why.
 #
 # A row plugin-db has no answer for (a jalv row, which plugin-hostd's records do not judge; an entry that is no
 # plugin; an entry the store does not hold) keeps its plain title.
@@ -20,7 +27,7 @@
 # is added under a bar that offers it is the user's choice: plugin-hostd is told, and runs it alone. A row whose
 # plugin is not loaded as things stand (refused, absent) carries the style BELOW (the screen paints it in the
 # warning colour) and comes after the others. An entry the catalogue or a refused add marked NOT_WORKING (it does
-# not load at all) is listed last, greyed, with its word; the detail panel says why.
+# not load at all) is listed last, greyed, its words on the card; the detail panel says why.
 #
 # A menu is ordered by state (the states in the order STATE_ORDER lists them, then in their own order), by name, or
 # by the latency plugin-db answers with, a row without one after the ones that have it. hosted_only keeps the rows
