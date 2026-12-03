@@ -453,8 +453,9 @@ causes and a fix per zone; he accepted all of it and answered its seven question
 - **The floors are drawing code, not skin** (Q6): the 0.7 readable floor and `MIN_FS` are legibility floors, which
   section 7 keeps in the drawing module; the skin keeps the proportions.
 - **Zynthian V4 opens as it does** (Q1): with the side controls shown, Dexed's eleven controls fit at 8 px labels and
-  about 30 px knobs; with the side controls hidden (upstream's TOGGLE_SIDEBAR) at 11 px and about 62 px. No default
-  of Zynthian's changes.
+  29 px knobs (the Pi, 2026-12-03). On a 480x288 canvas, the panel with the side controls hidden, they fit at 11 px
+  and 62 px (the fit test); on the Pi, upstream's TOGGLE_SIDEBAR left the control screen's side controls in place, so
+  that view is not one action away there yet. No default of Zynthian's changes.
 - **The engine list's rows are the plugin's name** (Q3; `zyngine/zynthian_plugin_tiers.py` holds the row's design):
   the tag words (state, where it runs, latency standing) lead the card instead, for the highlighted row. A row whose
   plugin is not loaded keeps its warning colour, a not-working one stays greyed. The list's text and the categories'
