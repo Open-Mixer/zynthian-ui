@@ -151,6 +151,8 @@ class zynthian_gui_engine(zynthian_gui_selector):
             highlightthickness=0,
             bg=zynthian_gui_config.color_bg)
         self.info_canvas.bind('<ButtonRelease-1>', self.cb_info_press)
+        # laid out again at its real size once the grid gives it one (place_card)
+        self.info_canvas.bind('<Configure>', lambda e: self.update_info() if getattr(self, "list_data", None) else None)
         # Position at top of column containing selector
         self.info_canvas.grid(row=0, column=self.layout['list_pos'][1] + 1, rowspan=4, sticky="news")
 
@@ -270,12 +272,17 @@ class zynthian_gui_engine(zynthian_gui_selector):
         return "\n\n".join(t for t in (tag, said, (eng_info.get("DESCR") or "").strip()) if t)
 
     def card_size(self):
-        """(width, height) of the card as laid out: the canvas's own once it is mapped, else the size it was given."""
+        """(width, height) of the card: the canvas's own once it is mapped; before that (the first show), its column of
+        the layout and the body's height less the cost line, which is what the grid gives it. A card given a size of
+        its own (a test) keeps it."""
         c = self.info_canvas
         w, h = c.winfo_width(), c.winfo_height()
-        if w <= 1 or h <= 1:
-            w, h = int(float(c.cget("width"))), int(float(c.cget("height")))
-        return w, h
+        if w > 1 and h > 1:
+            return w, h
+        w, h = int(float(c.cget("width"))), int(float(c.cget("height")))
+        if w > 1 and h > int(0.6 * self.height):
+            return w, h
+        return int(self.layout['ctrl_width'] * self.width), self.height - self.estimate_label.winfo_reqheight()
 
     def place_card(self, text):
         """The stars, the gears and <text> stacked in the card, each 2 px below the last, all inside it: the stars no
