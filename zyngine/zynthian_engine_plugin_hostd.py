@@ -2009,8 +2009,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             return [(p["id"], p["name"], {"travel": {"min": p["min"], "max": p["max"], "default": p["default"]}})
                     for p in clap_plugins[self.nickname]["params"]]
         try:
-            from zyngine import zynthian_lv2
-            ports = zynthian_lv2.get_plugin_ports(self.plugin_uri).values()
+            ports = self.lv2_ports()
         except Exception as e:
             logging.error(f"Can't read the ports of {self.plugin_uri} => {e}")
             return []
@@ -2189,14 +2188,19 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     # (plugin-hostd-protocol: patch_set is a recorded state verb, keyed by its property); a daemon that is replaced
     # is given it again by replay_lines, a snapshot keeps it as the controller's value, a user preset in its "patch" member.
 
+    def lv2_ports(self):
+        """The plugin's LV2 control ports and patch properties, as zynthian_lv2.get_plugin_ports reads them from its TTL:
+        a list of dicts in the plugin's order, empty when it gives none. Raises what the reader raises."""
+        from zyngine import zynthian_lv2
+        return list(zynthian_lv2.get_plugin_ports(self.plugin_uri) or [])
+
     def path_properties(self):
         """[(symbol, name, property URI, file types)] of the plugin's file properties: an LV2 plugin's patch:writable
         properties whose range is atom:Path. A CLAP plugin has none."""
         if not self.is_lv2():
             return []
         try:
-            from zyngine import zynthian_lv2
-            ports = zynthian_lv2.get_plugin_ports(self.plugin_uri).values()
+            ports = self.lv2_ports()
         except Exception as e:
             log_once(("paths", self.plugin_uri), "no file properties for %s: %s", self.plugin_uri, e)
             return []
