@@ -317,7 +317,7 @@ class Engine(unittest.TestCase):
                     outside, close = misfits(items, e.card_w, e.card_h)
                     self.assertEqual(outside, [], f"texts outside the {e.card_w}x{e.card_h} card")
                     self.assertEqual(close, [], "texts closer than 2 px")
-                    words = " ".join(t for t, _, _ in items)
+                    words = " ".join(" ".join(t for t, _, _ in items).split())  # the lines joined back
                     self.assertIn("qualified", words, "the tag words lead the card")
                     self.assertIn("No plugin with that address", words, "why a member is unknown is on the card")
 

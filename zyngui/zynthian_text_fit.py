@@ -64,23 +64,51 @@ def sizes(top, floor=MIN_FS):
     return range(int(top), min(int(top), floor) - 1, -1)
 
 
-def wrap(text, width, measure, size):
+def wrap(text, width, measure, size, limit=None):
     """The lines of <text> within <width> at <size>, broken only between words (a newline is a break too); None when a
-    single word is wider than <width>. An empty paragraph is an empty line."""
+    single word is wider than <width>. An empty paragraph is an empty line. Each word is measured once and a line is
+    the sum of its words and spaces, checked whole before it is kept (kerning across a space moves a pixel at most).
+    <limit>: stop after that many lines (the caller wants to know only whether it fits)."""
+    widths = {}
+    space = measure.width(" ", size)
+
+    def w(word):
+        if word not in widths:
+            widths[word] = measure.width(word, size)
+        return widths[word]
+
     lines = []
     for paragraph in str(text).split("\n"):
-        line = ""
+        if limit is not None and len(lines) > limit:
+            break
+        words, run = [], 0
         for word in paragraph.split():
-            if measure.width(word, size) > width:
+            ww = w(word)
+            if ww > width:
                 return None
-            joined = f"{line} {word}" if line else word
-            if measure.width(joined, size) <= width:
-                line = joined
-            else:
-                lines.append(line)
-                line = word
-        lines.append(line)
-    return lines
+            if words and run + space + ww <= width:
+                words.append(word)
+                run += space + ww
+                continue
+            if words:
+                lines.append(words)
+                if limit is not None and len(lines) > limit:
+                    words = None
+                    break
+            words, run = [word], ww
+        if words is not None:
+            lines.append(words)
+    out = []
+    for words in lines:  # each line checked whole: what does not fit after all starts the next line
+        if not words:
+            out.append("")
+        while words:
+            n = len(words)
+            while n > 1 and measure.width(" ".join(words[:n]), size) > width:
+                n -= 1
+            out.append(" ".join(words[:n]))
+            words = words[n:]
+    return out
 
 
 def largest(texts, width, measure, top, floor=MIN_FS, max_lines=1):
@@ -143,32 +171,27 @@ def cut(text, width, measure, size, end=ELLIPSIS):
 
 def block(text, width, height, measure, top, floor=MIN_FS, more=MORE):
     """(size, lines) of a text block within <width> x <height>: the largest size from <top> down to <floor> at which
-    all of it wraps (words whole) into <height>; else at <floor>, the lines that fit, the last one ending in <more>."""
+    all of it wraps (words whole) into <height>; else at <floor>, the lines that fit, the last one ending in <more>.
+    A size whose text, laid end to end, is already more lines than the height holds is skipped unwrapped."""
+    paragraphs = str(text).split("\n")
     for size in sizes(top, floor):
-        lines = wrap(text, width, measure, size)
-        if lines is not None and len(lines) * measure.linespace(size) <= height:
+        room = int(height // measure.linespace(size))
+        if room < 1 or sum(max(1, -(-measure.width(p, size) // width)) for p in paragraphs) > room:
+            continue
+        lines = wrap(text, width, measure, size, limit=room)
+        if lines is not None and len(lines) <= room:
             return size, lines
     size = max(MIN_FS, min(int(top), int(floor)))
     room = max(1, int(height // measure.linespace(size)))
-    lines = []
-    for paragraph in str(text).split("\n"):
-        line_ = ""
-        for word in paragraph.split():
-            if measure.width(word, size) > width:
-                word = cut(word, width, measure, size)
-            joined = f"{line_} {word}" if line_ else word
-            if measure.width(joined, size) <= width:
-                line_ = joined
-            else:
-                lines.append(line_)
-                line_ = word
-        lines.append(line_)
+    whole = "\n".join(" ".join(w if measure.width(w, size) <= width else cut(w, width, measure, size) for w in p.split())
+                      for p in paragraphs)
+    lines = wrap(whole, width, measure, size, limit=room) or [""]
     if len(lines) <= room:
         return size, lines
     kept = lines[:room]
     last = kept[-1]
     while True:
-        t = (last.rstrip(" ,.;:·") + more) if last else more.lstrip(ELLIPSIS + " ")
+        t = (last.rstrip(" ,.;:\u00b7") + more) if last else more.lstrip(ELLIPSIS + " ")
         if measure.width(t, size) <= width or not last:
             kept[-1] = t
             return size, kept
