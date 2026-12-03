@@ -51,6 +51,13 @@ class Fonts:
         return self.font(size).metrics("linespace")
 
 
+class Ruler:
+    """A Measure from two functions: width(text, size) and linespace(size)."""
+
+    def __init__(self, width, linespace):
+        self.width, self.linespace = width, linespace
+
+
 def sizes(top, floor=MIN_FS):
     """The sizes tried, largest first: <top> down to <floor> (never under MIN_FS, never above top)."""
     floor = max(MIN_FS, int(floor))
