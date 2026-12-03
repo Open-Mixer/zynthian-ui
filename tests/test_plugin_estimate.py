@@ -50,7 +50,7 @@ class estimate_footer(plugin_hostd_case):
         # the member's reason is NO_RECORD's sentence from its owner, in the device's language (#6)
         no_record = est.reason(ph_protocol.reply_codes().code("reply.plugin-hostd.no-record"))
         self.assertEqual(wait_for(e)[1], ("chain +0 fr \u00b7 1.5 % CPU \u00b7 RAM unknown \u00b7 1 workers \u00b7 1 unknown",
-                                          "Not known in this chain: member 2, %s." % no_record))
+                                          "Not known in this chain: member 2, %s." % no_record.rstrip(". ")))
 
     def test_a_daemon_without_the_verb_gives_no_figure_and_no_unavailable_text(self):
         fake = self.serve()

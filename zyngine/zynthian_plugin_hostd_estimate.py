@@ -44,7 +44,7 @@ def unknown_text(est):
     <reason>; member 3, <reason>.'; '' when every member is known. Members are counted from 1 here."""
     if not est["unknown_count"] or not est["members"]:
         return ""
-    return "Not known in this chain: " + "; ".join(f"member {m['member'] + 1}, {reason(m['code'])}"
+    return "Not known in this chain: " + "; ".join(f"member {m['member'] + 1}, {reason(m['code']).rstrip('. ')}"
                                                   for m in sorted(est["members"], key=lambda m: m["member"])) + "."
 
 
