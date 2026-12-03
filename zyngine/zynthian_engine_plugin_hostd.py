@@ -530,8 +530,8 @@ class plugin_hostd_daemon:
         does not read."""
         try:
             reply = self.call(command("instance_info", instance))[1]
-            state = protocol.client.read_reply("instance_info", reply.split())["state"]
-        except (OSError, zynthian_plugin_hostd_protocol.ProtocolError, KeyError, *FAILURES):
+            state = protocol.client.read_reply(protocol.client.verb.instance_info, reply.split())["state"]
+        except (OSError, AttributeError, zynthian_plugin_hostd_protocol.ProtocolError, KeyError, *FAILURES):
             return None
         return state if HELD.held(state) else None
 
