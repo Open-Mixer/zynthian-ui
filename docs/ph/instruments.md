@@ -8,6 +8,17 @@ The Pi is a Raspberry Pi 5 whose sound card is a USB Audio CODEC (`hw:CODEC`) at
 is the peak at the output, from one run at 48000 Hz and 256 frames, in Zynthian or on a private JACK server; "own" is a
 worker of its own, "chain" a worker shared by the chain.
 
+The pictures are Zynthian V4 (480x320) and Zynthian V5 (800x480), each taken on the Pi with that kit's envars
+(zynthian-sys `config/zynthian_envars_V4.sh`, `zynthian_envars_V5.sh`: display, wiring and UI lines; the Pi's card kept).
+
+The instrument list: each row is the plugin's name. The card beside it leads with the highlighted plugin's state, where
+it runs and its latency against the line, then its format ("LV2, run by plugin-hostd"), why a member of the chain is
+unknown when one is, and its description; a tap on the card shows its qualification in sentences. The line under the
+lists is the chain's figures with the plugin in it.
+
+![The instrument list and Dexed's card on Zynthian V4](img/v4-engines-ph-card.png)
+![The instrument list and Dexed's card on Zynthian V5](img/v5-engines-ph-card.png)
+
 ## Zynthian's own engines, as plugins
 
 | Engine | As a plugin under PH | Level | What it needs |
@@ -18,6 +29,24 @@ worker of its own, "chain" a worker shared by the chain.
 | Sfizz | LV2, its SFZ file a controller | Accurate Salamander Grand: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127; with no file it plays its default sine | in review: zynthian-ui#214; a snapshot keeps the file through a save and a restore |
 | LinuxSampler | native and LV2 | Accurate Salamander Grand: -37.8 / -22.0 / -9.1 dBFS at velocity 20 / 64 / 127, with LinuxSampler's own fix r3593 (2.2.0) on 2.1.1 | the 2.1.1 packages crash loading an SFZ piano whose regions depend on two controllers; a rebuild of `linuxsampler` and `linuxsampler-plugins` with r3593 (the device check: zynthian-sys#96). Its LV2 server always takes port 8888, so two instances collide |
 | Pianoteq | Zynthian's own engine (the demo) | a held C4 -23.0 dBFS in a Zynthian chain | its LV2 under PH is not proven yet: the add timed out at 5 s with the worker on one shared core |
+
+Sfizz's SFZ file is a controller on the Files page: the file the snapshot holds, the Accurate Salamander Grand here,
+shown by name and chosen there (zynthian-ui#214).
+
+![Sfizz's Files page on Zynthian V4](img/v4-sfizz-sfz-file.png)
+![Sfizz's Files page on Zynthian V5](img/v5-sfizz-sfz-file.png)
+
+Dexed as a PH plugin: its eleven controls in the plugin's panel, beside Zynthian's four controllers; the panel's
+controls grow with the room the kit gives them.
+
+![Dexed on Zynthian V4](img/v4-dexed.png)
+![Dexed on Zynthian V5](img/v5-dexed.png)
+
+Layering today is Zynthian's own: two chains on one MIDI channel play together. Sfizz (PH) and Pianoteq (Zynthian's
+engine) both on channel 1, Dexed on channel 2:
+
+![Sfizz and Pianoteq layered on Zynthian V4](img/v4-layer-sfizz-pianoteq.png)
+![Sfizz and Pianoteq layered on Zynthian V5](img/v5-layer-sfizz-pianoteq.png)
 
 Among the effects, Gx Tape Stereo plays at -2.8 dBFS own and -2.6 dBFS in a chain: the guitarix recipe gives it
 guitarix's stereo noise generator, without which it crashes on its first block on the Pi.
