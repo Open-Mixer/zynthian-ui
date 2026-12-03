@@ -2034,6 +2034,38 @@ class test_a_plugin_waiting_for_its_check(plugin_hostd_case):
             self.add(self.chain(), "PH/Amp")
         self.assertNotIn("remove", self.wire(), "it is a worker with no client, not a plugin waiting")
 
+    def test_the_held_state_is_read_from_instance_info_not_inferred_from_worker_list(self):
+        """plugin-hostd-protocol#221: the engine asks instance_info, the daemon's declared answer, and never worker_list"""
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
+            with self.assertRaises(ph.plugin_hostd_waiting):
+                self.add(self.chain(), "PH/Amp")
+        sent = [l.split()[0] for l in self.fake.lines]
+        after_add = sent[sent.index("add"):]
+        self.assertEqual(after_add, ["add", "instance_info", "remove"], "the held state is asked of instance_info alone")
+
+    def test_a_held_instance_whose_check_refused_it_says_the_refused_pin_sentence(self):
+        """a held instance the check refused answers instance_info refused: under Qualified only the add is taken back
+        with the refused pin's own refusal (its owner's sentence), not 'not been checked yet'"""
+        real_add = self.fake.verb_add
+
+        def add_then_refused(*args):
+            reply = real_add(*args)
+            self.fake.verdict("urn:test:amp", refused=True)
+            return reply
+        self.fake.verb_add = add_then_refused
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
+            with self.assertRaises(ph.plugin_hostd_error) as e:
+                self.add(self.chain(), "PH/Amp")
+        self.assertEqual(e.exception.code, ph.PIN_REFUSED)
+        self.assertEqual(self.wire(), ["add", "remove"], "never approved, and the add is taken back")
+
+    def test_an_answer_that_is_no_held_state_is_still_down(self):
+        """a worker that holds the instance answers instance_info with its own state: the missing client is a fault"""
+        self.fake.verb_instance_info = lambda n: f"resp 0 w{n} 1 backoff 0 0"
+        with self.assertRaises(ph.plugin_hostd_down):
+            self.add(self.chain(), "PH/Amp")
+        self.assertNotIn("pin_accept", self.wire())
+
 
 class test_catalogue(plugin_hostd_case):
 
