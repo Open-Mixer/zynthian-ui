@@ -463,8 +463,10 @@ causes and a fix per zone; he accepted all of it and answered its seven question
 - **The cost line is the chain's figures only**, on one line (`chain +0 fr · 0.0 % CPU · 33.7 MB · 0 workers ·
   1 unknown`); why a member is unknown goes to the card (Q4).
 - **The card** holds the stars (never taller than 7 % of the screen), the tag words with the latency figure, the
-  description, the format line, why the plugin does not work, and why a chain member is unknown, fitted to the card's
-  height. plugin-db's sentences are on the details screen the card opens on a tap (Q5).
+  format line, why the plugin does not work, why a chain member is unknown and, last, the description, fitted to the
+  card's height. The description is last because it is the only part of any length (one of the Pi's is 3918
+  characters): when the card's text is cut, the cut ends the description, never a reason. plugin-db's sentences are on
+  the details screen the card opens on a tap (Q5).
 - **Held by:** `tests/test_text_fit.py` (the fitter, on a stand-in font), `tests/test_zones_fit.py` (real Tk and the
   kits' fonts under Xvfb, in `openmixer-fit.yml`: every text of Dexed's panel and of the engine screen inside its zone
   and at least 2 px from every other, at the Zynthian V4 and V5 sizes; red on the code before this section), and the
