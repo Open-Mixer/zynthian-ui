@@ -430,3 +430,42 @@ glass, the frame's 2 px) were constants of `zyngui/zynthian_gui_controller_tk.py
   the drawing moves with a token: a travel of 300 degrees, seven ticks, a pointer that ends elsewhere), and a check that
   the tokens this tree reads are the ones omx-panel declares, against the declaration as omx-panel ships it
   (`tests/fixtures/omx_panel/tk-skin.json`, its copy at the commit the fixture names).
+
+## 8. Every text fits its zone (owner, 2026-12-03, zynthian-ui#219)
+
+The kit pictures of zynthian-ui#218 showed five zones of the PH screens that broke the owner's rule (a zone's content
+fits inside it: nothing spreads, overlaps or hides; when there is room the widgets grow, not the empty space): the
+plugin panel's labels overlapped (Zynthian V4 and V5) and the panel spread on V5; the engine list's row tags, the
+chain's cost line and the plugin card's text were cut. The design page the owner reviewed (2026-12-03) gave the
+causes and a fix per zone; he accepted all of it and answered its seven questions as it recommended. The rules:
+
+- **One text fitter.** `zyngui/zynthian_text_fit.py` fits a text to a place for every PH zone: the panel's labels,
+  values, matrix heads and meter labels, the card, the cost line and the two lists. It measures in the real font
+  (never a width per character guessed from the height), breaks lines between words only (never inside a word), and
+  steps the size down to Zynthian's smallest, 8 (`MIN_FS`). A text that does not fit even there is cut at a whole word
+  and says so (an ellipsis; on the card "... tap for more", Q5).
+- **The panel's labels** of a section share one size, the largest at which all of them fit their cells. A label takes
+  two lines only when one line would put the section under 0.7 of the UI's text size (Q2), and never splits a word.
+- **The panel's grid** is the one where the controls come out largest, with readable labels first: every column count
+  is tried; among the grids within a tenth of the biggest control, the one with the fewest empty cells, then the
+  biggest label. The fixed 72 px column is gone (Q6). Label, control and value are one group centred in its cell, a
+  row apart from the next: nothing is pinned to a cell's top or foot, so nothing spreads.
+- **The floors are drawing code, not skin** (Q6): the 0.7 readable floor and `MIN_FS` are legibility floors, which
+  section 7 keeps in the drawing module; the skin keeps the proportions.
+- **Zynthian V4 opens as it does** (Q1): with the side controls shown, Dexed's eleven controls fit at 8 px labels and
+  about 30 px knobs; with the side controls hidden (upstream's TOGGLE_SIDEBAR) at 11 px and about 62 px. No default
+  of Zynthian's changes.
+- **The engine list's rows are the plugin's name** (Q3; `zyngine/zynthian_plugin_tiers.py` holds the row's design):
+  the tag words (state, where it runs, latency standing) lead the card instead, for the highlighted row. A row whose
+  plugin is not loaded keeps its warning colour, a not-working one stays greyed. The list's text and the categories'
+  are the largest size at which the menu's longest name fits; "(PH)" stays in the names (Q7), so a V4 menu with
+  "Mutated Instruments (PH)" is drawn at 11 instead of 14.
+- **The cost line is the chain's figures only**, on one line (`chain +0 fr · 0.0 % CPU · 33.7 MB · 0 workers ·
+  1 unknown`); why a member is unknown goes to the card (Q4).
+- **The card** holds the stars (never taller than 7 % of the screen), the tag words with the latency figure, the
+  description, the format line, why the plugin does not work, and why a chain member is unknown, fitted to the card's
+  height. plugin-db's sentences are on the details screen the card opens on a tap (Q5).
+- **Held by:** `tests/test_text_fit.py` (the fitter, on a stand-in font), `tests/test_zones_fit.py` (real Tk and the
+  kits' fonts under Xvfb, in `openmixer-fit.yml`: every text of Dexed's panel and of the engine screen inside its zone
+  and at least 2 px from every other, at the Zynthian V4 and V5 sizes; red on the code before this section), and the
+  kit pictures taken again on the Pi (`tools/pi/kit_shots.sh`).
