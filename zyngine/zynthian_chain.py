@@ -197,7 +197,7 @@ class zynthian_chain:
         self.init_MPE()
 
     # Plugins that take MPE, by name: the engine prefix (JV/ jalv, PH/ plugin-hostd) does not decide it
-    MPE_PLUGINS = ("Surge XT", "OB-Xf", "TAL U-No-LX-V2")
+    MPE_PLUGINS = ("Surge XT", "OB-Xf", "TAL U-No-LX-V2", "PT")
 
     @classmethod
     def eng_code_has_MPE(cls, eng_code):
