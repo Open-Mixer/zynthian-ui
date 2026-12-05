@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Controller (zynthian_controller)
 #
@@ -82,7 +81,7 @@ class zynthian_controller:
         self.ticks = None  # List of discrete value ticks
         self.range_reversed = False  # Flag if ticks order is reversed
         self.is_toggle = False  # True if control is Boolean toggle
-        self.is_trigger = False  # True if control is one-shot trigger
+        self.is_trigger = False  # True if control is a trigger: it fires a value, then rests at its default (see get_trigger_rest)
         self.is_integer = True  # True if control is Integer
         self.is_logarithmic = False  # True if control uses logarithmic scale
         self.is_bypass = False  # True for the processor's bypass controller, if any. Shouldn't be more than one by processor.
@@ -114,7 +113,7 @@ class zynthian_controller:
         self.midi_cc_debounce_timer = None
         self.osc_path = None  # OSC path to send value to
         self.graph_path = None  # Complex map of control to engine parameter
-        self.send_value_cb = None  # Called when value changes to send feedback to MIDI controllers
+        self.feedback = None  # CC feedback broker (zynthian_cc_feedback) while bound to a device that wants feedback
 
         self.label2value = None  # Dictionary for fast conversion from discrete label to value
         self.value2label = None  # Dictionary for fast conversion from discrete value to label
@@ -134,7 +133,7 @@ class zynthian_controller:
                 self.short_name = self.name
         if 'short_name' in options:
             self.short_name = options['short_name']
-        if 'group_name' in options:
+        if 'group_name' in options and options['group_name']:
             self.group_name = options['group_name']
         if 'group_symbol' in options and options['group_symbol'] is not None:
             self.group_symbol = options['group_symbol']
@@ -177,6 +176,8 @@ class zynthian_controller:
             self.is_trigger = options['is_trigger']
         if 'midi_cc_momentary_switch' in options:
             self.midi_cc_momentary_switch = options['midi_cc_momentary_switch']
+        if 'midi_cc_mode' in options:
+            self.midi_cc_mode = options['midi_cc_mode']
         if 'midi_cc_debounce' in options:
             self.midi_cc_debounce = options['midi_cc_debounce']
         if 'is_integer' in options:
@@ -380,12 +381,6 @@ class zynthian_controller:
         else:
             return False
 
-    def set_send_value_cb(self, cb_func):
-        self.send_value_cb = cb_func
-
-    def reset_send_value_cb(self):
-        self.send_value_cb = None
-
     def get_path(self):
         if self.osc_path:
             return str(self.osc_path)
@@ -402,7 +397,32 @@ class zynthian_controller:
     def get_value(self):
         return self.value
 
+    def get_trigger_rest(self):
+        """Value a trigger rests at between firings (its default, else its minimum)"""
+        if self.value_default is None or isinstance(self.value_default, str):
+            return self.value_min
+        return self.value_default
+
+    def is_nudge_trigger(self):
+        """True if the control is a bidirectional trigger (a nudge): its range lies either side of its rest value,
+        e.g. -1/0/+1. Turning it up fires value_max, turning it down fires value_min."""
+        if not self.is_trigger or self.value_min is None or self.value_max is None:
+            return False
+        try:
+            return self.value_min < self.get_trigger_rest() < self.value_max
+        except TypeError:
+            return False
+
     def nudge(self, val, send=True, fine=False):
+        if self.is_nudge_trigger():
+            # One firing per step, up or down (capped, so a fast spin does not queue a long burst)
+            if not val:
+                return False
+            target = self.value_max if val > 0 else self.value_min
+            for i in range(min(max(1, abs(int(val))), 8)):
+                self.set_value(target, send)
+            return True
+
         if self.is_path:
             logging.debug(f"OPEN FILE SELECTOR FOR TYPES: {self.path_file_types} ")
             zynsigman.send_queued(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_FILE_SELECTOR,
@@ -492,15 +512,21 @@ class zynthian_controller:
     def set_value(self, val, send=True):
         if self.readonly:
             return
+        if self.is_trigger:
+            # A trigger fires each time it is set to a value other than its rest value, then rests again.
+            # The engine is responsible for putting the target back to the rest value (see jalv engine).
+            rest = self.get_trigger_rest()
+            self._set_value(val)
+            if self.value != rest:
+                self.send_value(send)
+            self.value = rest
+            return
         old_val = self.value
         self._set_value(val)
         if old_val == self.value:
             return
         self.send_value(send)
-        if self.is_trigger:
-            self.value = self.value_min
-        else:
-            self.is_dirty = True
+        self.is_dirty = True
 
     def send_value(self, send=True):
         mval = None
@@ -521,9 +547,14 @@ class zynthian_controller:
                 except Exception as e:
                     logging.warning("Can't send controller '{}' => {}".format(self.symbol, e))
 
-        if self.send_value_cb and callable(self.send_value_cb):
+        self.send_feedback()
+
+    def send_feedback(self):
+        """Send the value to the devices it is bound to, through the CC feedback broker"""
+
+        if self.feedback is not None:
             try:
-                self.send_value_cb(self)
+                self.feedback.value_changed(self)
             except Exception as e:
                 logging.warning(f"Can't send value change feedback for {self.symbol} => {e}")
 
@@ -622,7 +653,10 @@ class zynthian_controller:
         """
         state = {}
         try:
-            if full:
+            if self.is_trigger:
+                # A trigger has no value to keep: it rests at its default between firings
+                pass
+            elif full:
                 if math.isnan(self.value):
                     state['value'] = None
                 else:
@@ -638,6 +672,8 @@ class zynthian_controller:
             state['midi_cc_val2'] = self.midi_cc_val2
         if self.midi_cc_momentary_switch:
             state['midi_cc_momentary_switch'] = self.midi_cc_momentary_switch
+        if self.midi_cc_mode != -1:
+            state['midi_cc_mode'] = self.midi_cc_mode
         if self.midi_cc_debounce:
             state['midi_cc_debounce'] = self.midi_cc_debounce
         return state

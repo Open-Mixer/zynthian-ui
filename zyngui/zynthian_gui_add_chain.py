@@ -1,11 +1,9 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
 # Zynthian GUI Add Chain Selector Grid Class
 #
-# Copyright (C) 2025 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2025-2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #

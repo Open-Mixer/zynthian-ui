@@ -1,10 +1,9 @@
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Engine (zynthian_engine_aeolus)
 #
 # zynthian_engine implementation for Aeolus
 #
-# Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2025 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -543,7 +542,7 @@ class zynthian_engine_aeolus(zynthian_engine):
         return res
 
     def all_stops_off(self, processor=None):
-        if processor == None:
+        if processor is None:
             processors = self.processors
         else:
             processors = [processor]

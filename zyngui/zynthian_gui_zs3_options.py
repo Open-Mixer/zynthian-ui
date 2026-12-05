@@ -1,11 +1,9 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
 # Zynthian GUI ZS3 options selector Class
 #
-# Copyright (C) 2015-2020 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -42,6 +40,7 @@ class zynthian_gui_zs3_options(zynthian_gui_selector_info):
         self.prog_chan = self.prog_num = 0
 
     def config(self, id):
+        #TODO: Refactor to remove shadow of Tk config() method.
         self.last_action = None
         self.zs3_id = id
 

@@ -1,10 +1,10 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Control Device Driver
 #
 # Zynthian Control Device Driver for "Novation Launchkey MK3 88"
 # Vangelis branch
+#
+# Copyright (C) 2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #

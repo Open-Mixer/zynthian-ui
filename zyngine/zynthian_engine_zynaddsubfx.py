@@ -1,10 +1,9 @@
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Engine (zynthian_engine_zynaddsubfx)
 #
 # zynthian_engine implementation for ZynAddSubFX Synthesizer
 #
-# Copyright (C) 2015-2023 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -418,7 +417,7 @@ class zynthian_engine_zynaddsubfx(zynthian_engine):
         if os.path.isdir(dpath):
             # Get list of directories (banks) containing xiz files ...
             xiz_files = check_output(
-                "find \"{}\" -type f -iname *.xiz".format(dpath), shell=True).decode("utf-8").split("\n")
+                ["find", dpath, "-type", "f", "-iname", "*.xiz"]).decode("utf-8").split("\n")
 
             # Copy xiz files to destiny, creating the bank if needed ...
             count = 0

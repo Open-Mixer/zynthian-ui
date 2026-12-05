@@ -1,12 +1,10 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
 # Zynthian GUI Step-Sequencer Pattern Editor Base Class
 #
 # Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
-#                         Brian Walton <brian@riban.co.uk>
+#                         Brian Walton <riban@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -36,6 +34,7 @@ from zyncoder.zyncore import lib_zyncore
 from zynlibs.zynseq import zynseq
 from zynlibs.zynsmf import zynsmf
 from zyngui.zynthian_gui_base import zynthian_gui_base
+from zyngine.zynthian_signal_manager import zynsigman
 from zyngui import zynthian_gui_config
 
 # ------------------------------------------------------------------------------
@@ -237,6 +236,8 @@ class zynthian_gui_pated_base(zynthian_gui_base):
 
     DEFAULT_VIEW_STEPS = 16
     DEFAULT_VIEW_ROWS = 16
+    SCREEN_NAME = None
+    last_editor = None
 
     # Function to initialise class
     def __init__(self):
@@ -409,6 +410,36 @@ class zynthian_gui_pated_base(zynthian_gui_base):
     def get_name(self):
         return "pated base"
 
+    # -------------------------------------------------------------------------
+    # View state, reported by the "screen_state" websocket feedback
+    #
+    # "pattern_index", "pattern": pattern content, read from zynseq (format: zynlibs/zynseq/pattern.schema.json)
+    # "cursor": selected cell => step, row (+ "note" in the notes editor; in the CC editor, row is the CC value)
+    # + editor values: phrase, sequence, midi_chan, edit_mode (+ chord_mode / cc_num), see get_editor_state
+    # Signals: SS_GUI_VIEW_LIST when the content or the editor values may have changed (from refresh_status,
+    # that already checks the zynseq modified flag, and the param editor), SS_GUI_VIEW_SELECT when the cursor
+    # moves, SS_GUI_VIEW_STATE when a pattern is loaded. The screen_state feedback only listens (and reads the
+    # pattern from zynseq) while someone is subscribed, and only sends the values that changed.
+    # -------------------------------------------------------------------------
+
+    def get_state(self, what="all"):
+        if what == "select":
+            return {"cursor": self.get_cursor_state()}
+        # Small and cheap, so the editor values (CC number, edit mode, ...) go with every content update too
+        return {"pattern_index": self.pattern, "pattern": self.zynseq.get_pattern_data(self.pattern),
+                "cursor": self.get_cursor_state(), **self.get_editor_state()}
+
+    def get_cursor_state(self):
+        return {"step": self.selected_cell[0], "row": self.selected_cell[1]}
+
+    def get_editor_state(self):
+        """Editor specific values"""
+        return {"phrase": self.phrase, "sequence": self.sequence, "midi_chan": self.channel,
+                "edit_mode": self.edit_mode}
+
+    def send_state_signal(self, ss=zynsigman.SS_GUI_VIEW_LIST):
+        zynsigman.send(zynsigman.S_GUI, ss, view=self)
+
     # Function to set up behaviour of encoders
     def setup_zynpots(self):
         for i in range(zynthian_gui_config.num_zynpots):
@@ -419,7 +450,7 @@ class zynthian_gui_pated_base(zynthian_gui_base):
         #logging.debug(f"BANK: {bank}, SEQUENCE: {sequence}")
         if seq_name:
             try:
-                synth_chain = self.zyngui.chain_manager.get_synth_chain(self.channel)
+                synth_chain = self.chain_manager.get_synth_chain(self.channel)
                 chain_name = synth_chain.get_title()
             except:
                 chain_name = ""
@@ -447,6 +478,8 @@ class zynthian_gui_pated_base(zynthian_gui_base):
     # Function to enable edit mode => It *MUST* be redefined in child class
     #   mode: Edit mode to enable [EDIT_MODE_NONE | others to define in child classes]
     def set_edit_mode(self, mode):
+        if mode != self.edit_mode:
+            self.send_state_signal()
         self.edit_mode = mode
         color_fg = zynthian_gui_config.color_header_bg
         color_bg = zynthian_gui_config.color_panel_tx
@@ -467,8 +500,26 @@ class zynthian_gui_pated_base(zynthian_gui_base):
         else:
             self.set_title()
 
+    def get_editor_screen(self):
+        """ Get the name of the editor screen to show when the pattern editor is requested
+
+        Returns: Name of the screen to show
+        """
+
+        editor = zynthian_gui_pated_base.last_editor
+        if editor is None or editor is self:
+            return self.SCREEN_NAME
+        try:
+            editor.refresh_sequence_info()
+            editor.load_pattern(self.pattern)
+            return editor.SCREEN_NAME
+        except Exception as e:
+            logging.warning(f"Can't show last pattern editor: {e}")
+        return self.SCREEN_NAME
+
     # Function to show GUI
     def build_view(self):
+        zynthian_gui_pated_base.last_editor = self
         self.zynseq.libseq.selectSequence(self.zynseq.scene, self.phrase, self.sequence)
         # Temporarily set sequence to loop - do not update cache which is used to restore configured state on hide
         self.zynseq.libseq.setSequenceRepeat(self.zynseq.scene, self.phrase, self.sequence, 255)
@@ -596,10 +647,6 @@ class zynthian_gui_pated_base(zynthian_gui_base):
                 if paste is not None and paste[0] == "PAT" and paste[3] != self.pattern:
                     name = self.zynseq.get_sequence_name(self.zynseq.scene, paste[1], paste[2])
                     options[f"Paste {name} from clipboard #{i + 1}"] = ('Paste pattern', i)
-        options['Load pattern'] = 'Load pattern'
-        options['Save pattern'] = 'Save pattern'
-        options['Import from SMF'] = 'Import from SMF'
-        options['Export to SMF'] = 'Export to SMF'
         options['Clear pattern ALL'] = 'Clear pattern ALL'
         menu_options['EDIT'] = options
         return menu_options
@@ -737,6 +784,7 @@ class zynthian_gui_pated_base(zynthian_gui_base):
                     }, self.add_program_change)
 
     def send_controller_value(self, zctrl):
+        self.send_state_signal()
         match zctrl.symbol:
             case 'zoom':
                 self.set_grid_zoom(zctrl.value)
@@ -884,6 +932,7 @@ class zynthian_gui_pated_base(zynthian_gui_base):
         self.play_canvas.coords("playCursor", 1, 0, 1 + self.step_width, PLAYHEAD_HEIGHT)
         self.set_title()
         self.set_grid_zoom(self.zynseq.libseq.getPatternZoom())
+        self.send_state_signal(zynsigman.SS_GUI_VIEW_STATE)
 
     def save_pattern_file(self, fname):
         fpath = f"{self.my_patterns_dpath}/{fname}.zpat"
@@ -909,8 +958,7 @@ class zynthian_gui_pated_base(zynthian_gui_base):
         # I don't understand why this is needed when steps/beat has changed
         n_beats = self.zynseq.libseq.getBeatsInPattern(self.pattern)
         self.zynseq.libseq.setBeatsInPattern(self.pattern, n_beats)
-        # Reset pattern snapshots => No undo/redo after loading pattern!!
-        self.zynseq.libseq.resetPatternSnapshots()
+        # No undo/redo after loading a pattern: libseq.setPattern() already reset the snapshots
         self.changed = False
 
     # If changed, save snapshot:
@@ -1229,7 +1277,25 @@ class zynthian_gui_pated_base(zynthian_gui_base):
             midi_record = not self.midi_record
             self.midi_record = midi_record
         self.zynseq.libseq.enableMidiRecord(midi_record)
+        if midi_record:
+            self.update_learn_mapping()
         self.save_pattern_snapshot(now=True, force=False)
+
+    def update_learn_mapping(self):
+        """ Rebuild libseq mapping of learned CC to automation CC, used when recording MIDI """
+
+        self.zynseq.libseq.clearLearnMapping()
+        try:
+            processors = self.chain_manager.get_processors(self.chain_manager.active_chain.chain_id)
+            for proc in processors:
+                for zctrl in proc.controllers_dict.values():
+                    ml_a = self.chain_manager.get_midi_binding_from_zctrl(zctrl, filter_chain=False, filter_global=False, max_results=1)
+                    if ml_a:
+                        automate_cc = ml_a[0][0] & 0x7f
+                        for ml in self.chain_manager.get_midi_binding_from_zctrl(zctrl, filter_automate=False):
+                            self.state_manager.zynseq.libseq.addLearnMapping(ml[0], automate_cc)
+        except Exception as e:
+            logging.warning(e)
 
     # -------------------------------------------------------------------------
     # Touch event management
@@ -1879,6 +1945,8 @@ class zynthian_gui_pated_base(zynthian_gui_base):
         if (self.zynseq.libseq.isPatternModified()) and self.redraw_pending < 3:
             self.redraw_pending = 3
         if self.redraw_pending:
+            # Content changes always end in a redraw
+            self.send_state_signal()
             self.draw_grid()
         self.save_pattern_snapshot(now=False, force=False)
 
@@ -1998,7 +2066,7 @@ class zynthian_gui_pated_base(zynthian_gui_base):
         i = params[0]
         t = params[1].upper()
         if i == 0:
-            if t == 'S' or t == 'B':
+            if t == 'S':
                 self.zyngui.toggle_pated()
                 return True
         elif i == 1:
@@ -2106,6 +2174,23 @@ class zynthian_gui_pated_base(zynthian_gui_base):
     def get_alt_mode(self):
         return self.alt_mode
 
+    def cuia_set_pattern_json(self, params):
+        """SET_PATTERN_JSON while a pattern editor is shown: as the global CUIA, but if the edited pattern
+        is replaced, it's reloaded, so the editor (and its screen_state feedback) shows the new content."""
+        try:
+            patnum = int(params[0])
+            self.zynseq.set_pattern_json(patnum, params[1])
+        except Exception as err:
+            logging.error(f"Can't set pattern => {err}")
+            return True
+        if patnum == self.pattern:
+            # Same as do_load_pattern_file()
+            self.load_pattern(patnum)
+            n_beats = self.zynseq.libseq.getBeatsInPattern(patnum)
+            self.zynseq.libseq.setBeatsInPattern(patnum, n_beats)
+            self.changed = False
+        return True
+
     def cuia_toggle_record(self, params=None):
         self.toggle_midi_record()
         return True
@@ -2140,9 +2225,9 @@ class zynthian_gui_pated_base(zynthian_gui_base):
                         cpfc = self.launcher.can_paste_from_clipboard(i)
                         if cpfc is None:
                             wsl.blink(leds[wsli], wsl.wscolor_red)
-                        elif cpfc == False:
+                        elif cpfc is False:
                             wsl.blink(leds[wsli], wsl.wscolor_active2)
-                        elif cpfc == True:
+                        elif cpfc is True:
                             wsl.blink(leds[wsli], wsl.wscolor_active)
 
             # Block Selection (F3 in V5)

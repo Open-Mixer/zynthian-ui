@@ -1,10 +1,9 @@
-# -*- coding: utf-8 -*-
 # ********************************************************************
 # ZYNTHIAN PROJECT: Zynthian Autoconnector
 #
 # Autoconnect Jack clients
 #
-# Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ********************************************************************
 #
@@ -33,12 +32,13 @@ import logging
 import alsaaudio
 import traceback
 from time import sleep
-from threading import Thread, Lock
+from threading import Thread
 
 # Zynthian specific modules
 import zynconf
 from zyncoder.zyncore import lib_zyncore
 from zyngui import zynthian_gui_config
+from zyngine.zynthian_mainloop_lock import MainLoopLock
 
 # -------------------------------------------------------------------------------
 # Configure logging
@@ -74,6 +74,57 @@ class fake_port:
             pass
 
 # -------------------------------------------------------------------------------
+# Patch the jack library when running under pipewire
+# -------------------------------------------------------------------------------
+
+def patch_jack_library():
+    # 1. Capture the original, official read-only property logic
+    original_aliases_getter = jack.Port.aliases
+
+    # 2. Define a custom getter that checks for our injected fallback aliases
+    def patched_aliases_getter(self):
+        # Check if we manually force-injected aliases onto this specific port instance
+        if hasattr(self, '_forced_aliases'):
+            return self._forced_aliases
+
+        # Otherwise, fallback cleanly to standard library behavior
+        return original_aliases_getter.__get__(self, jack.Port)
+
+    # 3. Define a custom setter to gracefully consume `port.aliases = [...]` calls
+    def patched_aliases_setter(self, value):
+        if isinstance(value, list):
+            self._forced_aliases = value
+        else:
+            raise TypeError("Aliases must be provided as a list of strings.")
+
+    # 4. Inject the new writable property directly into the base library
+    jack.Port.aliases = property(patched_aliases_getter, patched_aliases_setter)
+
+    # 5. Patch the set_alias/unset_alias methods to avoid pw-jack failure loops
+    def patched_set_alias(self, alias):
+        if not hasattr(self, '_forced_aliases'):
+            # Initialize with current system ones if empty
+            self._forced_aliases = original_aliases_getter.__get__(self, jack.Port)
+        if alias not in self._forced_aliases and len(self._forced_aliases) < 2:
+            self._forced_aliases.append(alias)
+        return 0  # Return success code
+
+    def patched_unset_alias(self, alias):
+        if hasattr(self, '_forced_aliases') and alias in self._forced_aliases:
+            self._forced_aliases.remove(alias)
+        return 0  # Return success code
+
+    jack.Port.set_alias = patched_set_alias
+    jack.Port.unset_alias = patched_unset_alias
+
+
+# Patch jack library when running under PipeWire
+if "pipewire" in jack.version_string().lower():
+    logging.info("[*] Detected PipeWire backend. Patching jack library ...")
+    patch_jack_library()
+
+
+# -------------------------------------------------------------------------------
 # Define some Constants and Global Variables
 # -------------------------------------------------------------------------------
 
@@ -89,9 +140,15 @@ xruns = 0						# Quantity of xruns since startup or last reset
 deferred_midi_connect = False
 # True to perform audio connect on next port check cycle
 deferred_audio_connect = False
-# List of hardware MIDI  source ports (including network, aubionotes, etc.)
+# Audio to MIDI converter (global processor): JACK client and the UID of its MIDI port
+AUDIO2MIDI_CLIENT = "audio2midi"
+AUDIO2MIDI_PORTS = (f"{AUDIO2MIDI_CLIENT}:midi_out", f"{AUDIO2MIDI_CLIENT}:midi_out_2")  # MIDI port of each output
+AUDIO2MIDI_INPUTS = (f"{AUDIO2MIDI_CLIENT}:input", f"{AUDIO2MIDI_CLIENT}:input_2")  # Audio port of each input
+AUDIO2MIDI_UIDS = ("AUDIO2MIDI:in", "AUDIO2MIDI:in_2")  # UID of each output's MIDI port
+AUDIO2MIDI_UID = AUDIO2MIDI_UIDS[0]
+# List of hardware MIDI  source ports (including network, audio to MIDI, etc.)
 hw_midi_src_ports = []
-# List of hardware MIDI destination ports (including network, aubionotes, etc.)
+# List of hardware MIDI destination ports (including network, etc.)
 hw_midi_dst_ports = []
 hw_audio_dst_ports = []			# List of physical audio output ports
 sidechain_map = {}				# Map of all audio target port names to use as sidechain inputs, indexed by jack client regex
@@ -357,13 +414,36 @@ def update_midi_in_dev_mode_all():
 
 
 def reset_midi_in_dev_all():
-    """Set all MIDI input devices to Active Chain mode and route to all chains"""
+    """Set all MIDI input devices to Active Chain mode and route to all chains (except the audio to MIDI converter)"""
 
     for zmip in range(len(devices_in_mode)):
         lib_zyncore.zmip_set_flag_active_chain(zmip, 1)
         devices_in_mode[zmip] = 1
+        route = 0 if is_audio2midi_zmip(zmip) else 1
         for zmop in range(16):
-            lib_zyncore.zmop_set_route_from(zmop, zmip, 1)
+            lib_zyncore.zmop_set_route_from(zmop, zmip, route)
+
+
+def is_audio2midi_zmip(zmip):
+    """Check if a MIDI input device (zmip) is an output of the audio to MIDI converter. These are not routed to
+    chains by default: an output is only analysed (costs CPU) while routed to a chain."""
+
+    try:
+        return devices_in[zmip].aliases[0] in AUDIO2MIDI_UIDS
+    except:
+        return False
+
+
+def get_audio2midi_zmips():
+    """List of the zmip of each audio to MIDI converter output (None if the port doesn't exist)"""
+
+    zmips = [None] * len(AUDIO2MIDI_UIDS)
+    for zmip, dev in enumerate(devices_in):
+        try:
+            zmips[AUDIO2MIDI_UIDS.index(dev.aliases[0])] = zmip
+        except:
+            pass
+    return zmips
 
 
 # ------------------------------------------------------------------------------
@@ -651,7 +731,7 @@ def update_hw_midi_ports(force=False):
             hw_midi_dst_ports += ports
         except:
             pass
-    for port_name in ("QmidiNet:out", "jackrtpmidid:rtpmidi_out", "jacknetumpd:netump_out", "RtMidiOut Client:TouchOSC Bridge", "aubio"):
+    for port_name in ("QmidiNet:out", "jackrtpmidid:rtpmidi_out", "jacknetumpd:netump_out", "RtMidiOut Client:TouchOSC Bridge", f"{AUDIO2MIDI_CLIENT}:midi_out"):  # (regex: all converter outputs)
         try:
             ports = jclient.get_ports(port_name, is_midi=True, is_output=True)
             hw_midi_src_ports += ports
@@ -719,7 +799,7 @@ def midi_autoconnect():
             busy_idevs.append(devnum)
 
             # Enable external MIDI-clock sync for the configured device
-            if devices_in[devnum].aliases[0] == ext_clock_device_name:
+            if ext_clock_device_name and devices_in[devnum].aliases[0] == ext_clock_device_name:
                 ext_clock_zmip = devnum
 
             # Try to connect ctrldev driver's RT MIDI processor between input device and zmip
@@ -743,12 +823,15 @@ def midi_autoconnect():
         # Delete disconnected input devices from list and unload driver
         if i not in busy_idevs and devices_in[i] is not None:
             logger.debug(f"Disconnected MIDI-in device {i}: {devices_in[i].name}")
+            if is_audio2midi_zmip(i):
+                state_manager.forget_audio2midi_port(i, devices_in[i].aliases[0])
             devices_in[i] = None
             # Disable external MIDI clock sync when device is disconnected
             if ext_clock_zmip == i:
                 ext_clock_zmip = -1
             # Unload device drivers
             state_manager.ctrldev_manager.unload_driver(i)
+            state_manager.ctrldev_manager.forget_identity(i)
 
     # Connect MIDI Output Devices
     busy_odevs = []
@@ -1022,6 +1105,13 @@ def midi_autoconnect():
             state_manager.ctrldev_manager.load_driver(i)
     if midi_capture_state:
         state_manager.set_midi_capture_state(midi_capture_state)
+    # Audio to MIDI converter outputs are routed only as configured (not to every chain by default)
+    for i in new_idev:
+        if is_audio2midi_zmip(i):
+            uid = devices_in[i].aliases[0]
+            state_manager.restore_audio2midi_port(i, uid, uid in midi_capture_state)
+    # Only the converter outputs routed to chains are analysed
+    state_manager.update_audio2midi_outputs()
 
     # Release Mutex Lock
     release_lock()
@@ -1126,13 +1216,16 @@ def audio_autoconnect():
     except Exception as e:
         logger.warning(e)
 
-    # Connect inputs to aubionotes
-    if zynthian_gui_config.midi_aubionotes_enabled:
-        capture_ports = get_audio_capture_ports()
-        for port in jclient.get_ports("aubio", is_input=True, is_audio=True):
-            for i in state_manager.aubio_in:
+    # Connect audio inputs to the audio to MIDI converter inputs (mixed into each). Not connected by default: a
+    # converter input only analyses audio while connected.
+    capture_ports = None
+    for a2m_input, audio_in in zip(AUDIO2MIDI_INPUTS, state_manager.audio2midi_in):
+        if a2m_input in required_routes:
+            if capture_ports is None:
+                capture_ports = get_audio_capture_ports()
+            for i in audio_in:
                 try:
-                    required_routes[port.name].add(capture_ports[i - 1].name)
+                    required_routes[a2m_input].add(capture_ports[i - 1].name)
                 except:
                     pass
 
@@ -1435,8 +1528,9 @@ def build_midi_port_name(port):
         return f"NET:qmidi_{port.name[9:]}", "QmidiNet"
     elif port.name.endswith(" Client:TouchOSC Bridge"):
         return f"NET:touchosc_{port.name.split()[0][6:]}", "TouchOSC"
-    elif port.name.startswith("aubio:midi_out"):
-        return f"AUBIO:in", "Audio\u2794MIDI"
+    elif port.name in AUDIO2MIDI_PORTS:
+        output = AUDIO2MIDI_PORTS.index(port.name)
+        return AUDIO2MIDI_UIDS[output], f"Audio \u2794 MIDI {output + 1}"
     elif port.name.startswith("BLE_MIDI:"):
         return port.aliases[0], port.aliases[1]
 
@@ -1525,8 +1619,10 @@ def update_midi_port_aliases(port):
             else:
                 port.set_alias(alias1)
     except:
-        logger.warning(f"Unable to set alias for port {port.name}")
-        return False
+        #logger.warning(f"Unable to set alias for port {port.name}")
+        # Do the trick for pw-jack
+        port.aliases = [alias1, alias2]
+        return True
     return True
 
 
@@ -1674,8 +1770,9 @@ def start(sm):
     except Exception as e:
         logger.error(f"Can't load sidechain map ({e})")
 
-    # Create Lock object (Mutex) to avoid concurrence problems
-    lock = Lock()
+    # Create Lock object (Mutex) to avoid concurrence problems. The UI main thread takes it (e.g. chain
+    # routing changes) while the autoconnect thread may reach UI code holding it: MainLoopLock avoids deadlocks.
+    lock = MainLoopLock(reentrant=False)
 
     # Start port change checking thread
     thread = Thread(target=auto_connect_thread, args=())

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Engine (zynthian_engine_alsa_mixer)
 #
@@ -209,7 +208,47 @@ class zynthian_engine_alsa_mixer(zynthian_engine):
 
         return self.zctrls
 
-    def get_mixer_zctrls(self, device_name=None, ctrl_list=[]):
+    @staticmethod
+    def get_ctrl_chan(config):
+        """Soundcard channel (0-based) of a mixer control, from its configuration (as returned by get_mixer_zctrls)
+
+        Returns None if the control applies to all channels (e.g. mono enums, switches shared by all channels)
+        """
+        graph_path = config.get("graph_path")
+        if callable(graph_path) or not graph_path:
+            return None
+        ctrl_name, idx, chan, ctrl_type, ctrl_array = graph_path
+        if ctrl_array:
+            # One ALSA control element per channel
+            return idx
+        # Enums & switches have a single value for all channels: guess the channel from the name
+        words = re.split(r"[\s_]+", ctrl_name.lower())
+        if "left" in words:
+            return 0
+        if "right" in words:
+            return 1
+        if ctrl_type in ("playback_level", "capture_level") and config.get("name") != ctrl_name:
+            # Multichannel level control => one zctrl per channel
+            return chan
+        return None
+
+    def get_io_ctrl_list(self, chans, group):
+        """Get the symbols of the mixer controls related to some soundcard inputs or outputs
+
+        chans : List of soundcard channels (0-based)
+        group : "input" or "output"
+        Returns list of symbols, to be passed as ctrl_list to the audio levels view
+        """
+        ctrl_list = []
+        for symbol, config in self.get_mixer_zctrls(self.device_name, None).items():
+            if config.get("group_symbol") != group:
+                continue
+            chan = self.get_ctrl_chan(config)
+            if chan is None or chan in chans:
+                ctrl_list.append(symbol)
+        return ctrl_list
+
+    def get_mixer_zctrls(self, device_name, ctrl_list):
         _ctrls = {}
         if device_name:
             device = f"hw:{device_name}"
@@ -604,7 +643,7 @@ class zynthian_engine_alsa_mixer(zynthian_engine):
 
         try:
             cmd = self.sys_dir + "/sbin/get_rbpi_audio_device.sh"
-            self.rbpi_device_name = check_output(cmd, shell=True).decode("utf-8")
+            self.rbpi_device_name = check_output([cmd]).decode("utf-8")
         except:
             self.rbpi_device_name = None
 
@@ -647,7 +686,7 @@ class zynthian_engine_alsa_mixer(zynthian_engine):
                                "Unbalanced Mono TR", "Stereo TRS to Mono", "Balanced Mono TRS"],
                                "group_symbol": "input", 'group_name': "Input levels"},
             "ADC_Right_Input": {"name": f"Input 2 Mode", "labels": ["Disabled", "Unbalanced Mono TS",
-                                "Unbalanced Mono TR", "Stereo TRS to Mono", "Balanced Mono TRS"], 
+                                "Unbalanced Mono TR", "Stereo TRS to Mono", "Balanced Mono TRS"],
                                 "group_symbol": "input", 'group_name': "Input levels"}
         }
 
@@ -687,7 +726,7 @@ class zynthian_engine_alsa_mixer(zynthian_engine):
             overrides[f"Mute_{i}"] = {"name": f"Mute {i + 1}", "group_symbol": f"mixer{i}", "group_name": f"Mixer {i + 1}", "labels": ["mute", "unmute"], "display_priority": 2}
             #overrides[f"Level_Meter_{i}"] = {"name": f"Meter {i + 1}", "group_symbol": f"mixer{i}", "group_name": f"Mixer {i + 1}"}
         overrides["Buss_Out"] = {"name": "Mixdown", "group_symbol": "mixer_main", "group_name": "Mixer Main", "display_priority": 7}
-        overrides["Master"] = {"name": "Main Fader", "group_symbol": "mixer_main", "group_name": "Mixer Main", "labels": ["on", "off"], "labels": [f"{j} dB" for j in range(-127, 7)], "display_priority": 6}
+        overrides["Master"] = {"name": "Main Fader", "group_symbol": "mixer_main", "group_name": "Mixer Main", "labels": [f"{j} dB" for j in range(-127, 7)], "display_priority": 6}
         overrides["Master_Mute"] = {"name": "Main Mute", "group_symbol": "mixer_main", "group_name": "Mixer Main", "labels": ["mute", "unmute"], "display_priority": 5}
         self.device_overrides["US16x08"] = overrides
 

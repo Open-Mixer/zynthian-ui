@@ -1,12 +1,11 @@
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Engine (zynthian_engine_pianoteq)
 #
 # zynthian_engine implementation for Pianoteq (>=v7.5)
 #
-# Copyright (C) 2023-2024 Fernando Moyano <jofemodo@zynthian.org>
-# 			  Holger Wirtz <holger@zynthian.org>
-#             Brian Walton <riban@zynthian.org>
+# Copyright (C) 2023-2026 Fernando Moyano <jofemodo@zynthian.org>
+#                         Holger Wirtz <holger@zynthian.org>
+#                         Brian Walton <riban@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -32,7 +31,7 @@ import logging
 import requests
 from time import sleep
 from xml.etree import ElementTree
-from subprocess import Popen, PIPE, check_output
+from subprocess import Popen, PIPE, check_output, run
 
 from zynconf import ServerPort
 from zyngine.zynthian_engine import zynthian_engine
@@ -212,7 +211,7 @@ def get_pianoteq_binary_info():
         'jackname': 'Pianoteq'
     }
     if check_pianoteq_binary():
-        version_pattern = re.compile(" version ([0-9]+\.[0-9]+\.[0-9]+)", re.IGNORECASE)
+        version_pattern = re.compile(r" version ([0-9]+\.[0-9]+\.[0-9]+)", re.IGNORECASE)
         stage_pattern = re.compile(" stage ", re.IGNORECASE)
         pro_pattern = re.compile(" pro ", re.IGNORECASE)
         trial_pattern = re.compile(" trial ", re.IGNORECASE)
@@ -260,7 +259,7 @@ def get_pianoteq_binary_info():
         if info['product'] == "STANDARD":
             lkey = get_pianoteq_config_value('LKey')
             if len(lkey) > 0:
-                lkey_product_pattern = re.compile(" Pianoteq \d* (\w*)")
+                lkey_product_pattern = re.compile(r" Pianoteq \d* (\w*)")
                 m = lkey_product_pattern.search(lkey[0])
                 if m:
                     info['product'] = m.group(1).upper()
@@ -751,6 +750,12 @@ class zynthian_engine_pianoteq(zynthian_engine):
         super().add_processor(processor)
         processor.auto_save_bank = True
 
+    def get_name(self, processor=None):
+        try:
+            return self.name + " " + processor.bank_name
+        except:
+            return self.name
+
     # ---------------------------------------------------------------------------
     # MIDI Channel Management
     # ---------------------------------------------------------------------------
@@ -773,8 +778,19 @@ class zynthian_engine_pianoteq(zynthian_engine):
         return banks
 
     def set_bank(self, processor, bank):
-        #self.name = (f"Pianoteq {bank[0]}")
         return True
+
+    def get_name(self, processor=None):
+        """Get display name, including the loaded instrument (e.g. "Pianoteq Steinway Hamburg")"""
+
+        instrument = None
+        if self.preset and self.preset[3]:
+            instrument = self.preset[3]
+        elif processor and processor.bank_name:
+            instrument = processor.bank_name
+        if instrument:
+            return f"{self.nickname}: {instrument}"
+        return self.name
 
     # ----------------------------------------------------------------------------
     # Preset Managament
@@ -1036,7 +1052,7 @@ class zynthian_engine_pianoteq(zynthian_engine):
     def zynapi_remove_preset(cls, preset_path):
         if preset_path[-4:].lower() != ".fxp":
             return False
-        os.system(f"rm '{preset_path}'")
+        run(["rm", preset_path])
         return True
 
 

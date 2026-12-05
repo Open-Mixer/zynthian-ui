@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Engine (zynthian_engine_jalv)
 #
@@ -32,7 +31,8 @@ import logging
 import traceback
 from time import sleep
 #from datetime import datetime
-from threading import Thread
+from threading import Thread, Condition
+from collections import deque
 from subprocess import Popen, check_output, STDOUT, PIPE
 
 import zynautoconnect
@@ -247,6 +247,9 @@ class zynthian_engine_jalv_base(zynthian_engine):
                 if zctrl.get_ignore_engine_fb():
                     #logging.debug(f"Ignoring feedback value for {zctrl.symbol} from {self.name} => {val}")
                     pass
+                elif zctrl.is_trigger:
+                    # The echo of a firing or of its reset: nothing to show (it rests at its default)
+                    pass
                 else:
                     zctrl.set_value(val, False)
                 if zctrl.graph_path is None:
@@ -329,7 +332,11 @@ class zynthian_engine_jalv_base(zynthian_engine):
         logging.info("Getting Controller List from LV2 Plugin ...")
         zctrls = {}
         self.bypass_zctrl = None
-        for i, info in zynthian_lv2.get_plugin_ports(self.plugin_url).items():
+        ports = list(zynthian_lv2.get_plugin_ports(self.plugin_url))
+        # A port designated lv2:enabled is the plugin's own bypass and takes precedence
+        # over any port that merely looks like a bypass by its symbol.
+        has_designated_bypass = any(info['is_bypass'] for info in ports)
+        for info in ports:
             symbol = info['symbol']
 
             if not self.customize_lv2_controller(info):
@@ -340,16 +347,53 @@ class zynthian_engine_jalv_base(zynthian_engine):
 
             try:
                 if not info['is_bypass'] and self.type == "Audio Effect" and symbol.lower() in ("bypass", "enable"):
-                    # Detect a native bypass/enable toggle that is not designated as it should
-                    info['is_bypass'] = True
-                    # Deduce bypass logic => Assume default (initial) state is NOT bypassed
-                    info['bypass_value'] = int(not info['value'])
+                    if has_designated_bypass:
+                        # Redundant undesignated bypass/enable toggle => hide it so the
+                        # designated one is the only bypass presented
+                        info['not_on_gui'] = True
+                    else:
+                        # Detect a native bypass/enable toggle that is not designated as it should
+                        info['is_bypass'] = True
+                        # Deduce bypass logic => Assume default (initial) state is NOT bypassed
+                        info['bypass_value'] = int(not info['value'])
 
                 display_priority = info['display_priority']
                 if info['group_display_priority'] > 0:
                     display_priority += 1000000 * info['group_display_priority']
+                # Trigger (pprops:trigger) => fires a value, then the port is reset to its default (rest) value.
+                # A trigger whose range lies either side of its default (e.g. -1/0/+1) is a nudge: turning the
+                # knob up fires the maximum, down the minimum. Otherwise it is a one-shot that fires the maximum.
+                if info['is_trigger']:
+                    vmin = info['range']['min']
+                    vmax = info['range']['max']
+                    vdef = info['range']['default']
+                    if vdef is None or vdef < vmin or vdef > vmax:
+                        vdef = vmin
+                    if info['is_integer']:
+                        vmin, vmax, vdef = int(vmin), int(vmax), int(vdef)
+                    options = {
+                        'name': info['name'],
+                        'group_symbol': info['group_symbol'],
+                        'group_name': info['group_name'],
+                        'value': vdef,
+                        'value_default': vdef,
+                        'value_min': vmin,
+                        'value_max': vmax,
+                        'is_toggle': False,
+                        'is_trigger': True,
+                        'is_integer': info['is_integer'],
+                        'is_logarithmic': False,
+                        'is_path': False,
+                        'path_file_types': None,
+                        'not_on_gui': info['not_on_gui'],
+                        'display_priority': display_priority
+                    }
+                    if not vmin < vdef < vmax:
+                        options['labels'] = ['trig']
+                    zctrls[symbol] = zynthian_controller(self, symbol, options)
+
                 # If there is points info ...
-                if len(info['scale_points']) > 1:
+                elif len(info['scale_points']) > 1:
                     labels = []
                     values = []
                     for p in info['scale_points']:
@@ -363,7 +407,6 @@ class zynthian_engine_jalv_base(zynthian_engine):
                         'name': info['name'],
                         'group_symbol': info['group_symbol'],
                         'group_name': info['group_name'],
-                        #'graph_path': info['index'],
                         'value': info['value'],
                         'labels': labels,
                         'ticks': values,
@@ -393,7 +436,6 @@ class zynthian_engine_jalv_base(zynthian_engine):
                             'name': info['name'],
                             'group_symbol': info['group_symbol'],
                             'group_name': info['group_name'],
-                            #'graph_path': info['index'],
                             'value': val,
                             'labels': ['off', 'on'],
                             'ticks': [int(info['range']['min']), int(info['range']['max'])],
@@ -416,7 +458,6 @@ class zynthian_engine_jalv_base(zynthian_engine):
                             'name': info['name'],
                             'group_symbol': info['group_symbol'],
                             'group_name': info['group_name'],
-                            #'graph_path': info['index'],
                             'value': int(info['value']),
                             'value_default': int(info['value']),
                             'value_min': int(info['range']['min']),
@@ -441,7 +482,6 @@ class zynthian_engine_jalv_base(zynthian_engine):
                         'name': info['name'],
                         'group_symbol': info['group_symbol'],
                         'group_name': info['group_name'],
-                        #'graph_path': info['index'],
                         'value': val,
                         'labels': ['off', 'on'],
                         'ticks': [info['range']['min'], info['range']['max']],
@@ -459,33 +499,11 @@ class zynthian_engine_jalv_base(zynthian_engine):
                         'not_on_gui': info['not_on_gui'],
                         'display_priority': display_priority
                     })
-                elif info['is_trigger']:
-                    val = info['range']['min']
-                    zctrls[symbol] = zynthian_controller(self, symbol, {
-                        'name': info['name'],
-                        'group_symbol': info['group_symbol'],
-                        'group_name': info['group_name'],
-                        #'graph_path': info['index'],
-                        'value': val,
-                        'labels': ['trig'],
-                        'value_default': val,
-                        'value_min': info['range']['min'],
-                        'value_max': info['range']['max'],
-                        'is_toggle': False,
-                        'is_trigger': True,
-                        'is_integer': False,
-                        'is_logarithmic': False,
-                        'is_path': False,
-                        'path_file_types': None,
-                        'not_on_gui': info['not_on_gui'],
-                        'display_priority': display_priority
-                    })
                 elif info['is_path']:
                     zctrls[symbol] = zynthian_controller(self, symbol, {
                         'name': info['name'],
                         'group_symbol': info['group_symbol'],
                         'group_name': info['group_name'],
-                        #'graph_path': info['index'],
                         'value': None,
                         'value_default': None,
                         'value_min': None,
@@ -505,7 +523,6 @@ class zynthian_engine_jalv_base(zynthian_engine):
                         'name': info['name'],
                         'group_symbol': info['group_symbol'],
                         'group_name': info['group_name'],
-                        #'graph_path': info['index'],
                         'value': float(info['value']),
                         'value_default': float(info['value']),
                         'value_min': float(info['range']['min']),
@@ -526,7 +543,11 @@ class zynthian_engine_jalv_base(zynthian_engine):
                     })
 
                 if info['is_bypass']:
-                    self.bypass_zctrl = zctrls[symbol]
+                    if self.bypass_zctrl is None:
+                        self.bypass_zctrl = zctrls[symbol]
+                    else:
+                        # Only one bypass per processor => demote any extra one
+                        zctrls[symbol].is_bypass = False
 
             # If control info is not OK
             except Exception as e:
@@ -572,7 +593,80 @@ class zynthian_engine_jalv_base(zynthian_engine):
         zctrls.update(self.lv2_zctrl_dict)
         return zctrls
 
+    # ---------------------------------------------------------------------------
+    # Trigger ports
+    # ---------------------------------------------------------------------------
+
+    # Most firings waiting to be sent. More are dropped (a fast spin of a nudge knob must not lag behind)
+    TRIGGER_QUEUE_MAX = 32
+
+    def get_trigger_hold(self):
+        """Seconds to hold a fired trigger value, and then its rest value, before the next send.
+
+        jalv applies every control change received during a period at the start of the next one, so a value and
+        its reset sent in the same period would cancel out: the plugin would never see the trigger. Hold each
+        for two jack periods (plus a margin), so the plugin runs at least once with each of them.
+        """
+        try:
+            period = self.state_manager.jack_period
+        except:
+            period = None
+        if not period:
+            period = 1024 / 44100
+        return 2 * period + 0.005
+
+    def send_trigger_value(self, zctrl):
+        """Queue a trigger firing: the value is sent, held, then the port is reset to its rest value (LV2
+        pprops:trigger => the host resets the port to its default after the run that saw it)"""
+        rest = zctrl.get_trigger_rest()
+        if zctrl.value == rest:
+            # Not a firing (e.g. restoring state) => just set the rest value
+            self.send_controller_value_now(zctrl, rest)
+            return
+        if getattr(self, "trigger_cond", None) is None:
+            # (created here: the engine classes do not share one __init__)
+            self.trigger_queue = deque()
+            self.trigger_cond = Condition()
+            self.trigger_thread = None
+        with self.trigger_cond:
+            if len(self.trigger_queue) >= self.TRIGGER_QUEUE_MAX:
+                logging.debug(f"Trigger queue full, dropping '{zctrl.symbol}' => {zctrl.value}")
+                return
+            self.trigger_queue.append((zctrl, zctrl.value, rest))
+            if self.trigger_thread is None:
+                self.trigger_thread = Thread(target=self.trigger_thread_task, args=())
+                self.trigger_thread.name = f"jalv_trigger_{self.nickname}"
+                self.trigger_thread.daemon = True
+                self.trigger_thread.start()
+            self.trigger_cond.notify()
+
+    def trigger_thread_task(self):
+        while True:
+            with self.trigger_cond:
+                while not self.trigger_queue:
+                    # Exit when idle for a while (started again by the next firing)
+                    if not self.trigger_cond.wait(timeout=5.0) and not self.trigger_queue:
+                        self.trigger_thread = None
+                        return
+                zctrl, value, rest = self.trigger_queue.popleft()
+            try:
+                hold = self.get_trigger_hold()
+                self.send_controller_value_now(zctrl, value)
+                sleep(hold)
+                self.send_controller_value_now(zctrl, rest)
+                sleep(hold)
+            except Exception as e:
+                logging.error(f"Can't send trigger '{zctrl.symbol}' => {e}")
+
     def send_controller_value(self, zctrl):
+        if zctrl.is_trigger and not zctrl.midi_cc and not zctrl.is_path:
+            self.send_trigger_value(zctrl)
+        else:
+            self.send_controller_value_now(zctrl)
+
+    def send_controller_value_now(self, zctrl, value=None):
+        if value is None:
+            value = zctrl.value
         if zctrl.midi_cc:
             try:
                 lib_zyncore.zmop_send_ccontrol_change(zctrl.processor.chain.zmop_index,
@@ -591,7 +685,7 @@ class zynthian_engine_jalv_base(zynthian_engine):
                 #logging.debug(f"set {zctrl.graph_path} {val}")
                 self.proc_cmd(f"set {zctrl.graph_path} {val}")
             else:
-                self.proc_cmd("set %d %.6f" % (zctrl.graph_path, zctrl.value))
+                self.proc_cmd("set %d %.6f" % (zctrl.graph_path, value))
         else:
             if zctrl.is_path:
                 if zctrl.value:
@@ -602,7 +696,7 @@ class zynthian_engine_jalv_base(zynthian_engine):
                 #logging.debug(f"{zctrl.symbol}={val}")
                 self.proc_cmd(f"{zctrl.symbol}={val}")
             else:
-                self.proc_cmd("%s=%.6f" % (zctrl.symbol, zctrl.value))
+                self.proc_cmd("%s=%.6f" % (zctrl.symbol, value))
 
 
 # ------------------------------------------------------------------------------
@@ -618,9 +712,10 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
     # Custom plugin info
     # ------------------------------------------------------------------------------
 
-    if "Raspberry Pi 4" in os.environ.get('RBPI_VERSION'):
+    rbpi_version = os.environ.get('RBPI_VERSION', '')
+    if "Raspberry Pi 4" in rbpi_version:
         rpi = "RPi4"
-    elif "Raspberry Pi 3" in os.environ.get('RBPI_VERSION'):
+    elif "Raspberry Pi 3" in rbpi_version:
         rpi = "RPi3"
     else:
         rpi = "RPi2"
@@ -640,21 +735,6 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
         'https://git.code.sf.net/p/qmidiarp/lfo': {"RPi5": "X11UI", "RPi4": "X11UI", "RPi3": "X11UI", "RPi2": "X11UI"},
         'https://git.code.sf.net/p/qmidiarp/seq': {"RPi5": "X11UI", "RPi4": "X11UI", "RPi3": "X11UI", "RPi2": "X11UI"},
         'http://distrho.sf.net/plugins/3BandEQ': {"RPi5": False, "RPi4": False, "RPi3": False, "RPi2": False}
-    }
-
-    plugins_custom_gui = {
-        'http://gareus.org/oss/lv2/meters#spectr30mono': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_spectr30.py",
-        'http://gareus.org/oss/lv2/meters#spectr30stereo': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_spectr30.py",
-        'http://gareus.org/oss/lv2/tuna#one': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_tunaone.py",
-        'http://gareus.org/oss/lv2/tuna#mod': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_tunaone.py",
-        'http://aidadsp.cc/plugins/aidadsp-bundle/rt-neural-loader': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_aidax.py",
-        'http://github.com/mikeoliphant/neural-amp-modeler-lv2': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_nam.py",
-        'http://guitarix.sourceforge.net/plugins/gx_graphiceq_#_graphiceq_': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_GxGraphicEQ.py",
-        'http://guitarix.sourceforge.net/plugins/gx_barkgraphiceq_#_barkgraphiceq_': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_GxGraphicEQ.py",
-        'https://dusk-audio.github.io/plugins/chord-analyzer-headless': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_chord_analyzer.py",
-        'https://dusk-audio.github.io/plugins/chord-analyzer-midi': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_chord_analyzer.py",
-        'https://dusk-audio.github.io/plugins/chord-analyzer': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_chord_analyzer.py",
-        'http://samplv1.sourceforge.net/lv2': zynthian_engine.ui_dir + "/zyngui/zynthian_widget_audio_file.py"
     }
 
     # For certain plugins its beneficial to set parameters not set
@@ -704,7 +784,6 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
             'breath': [2, 64],
             'volume': [7, 98],
             'panning': [10, 64],
-            'expression': [11, 127],
             'modulation wheel': [1, 0],
             'expression': [11, 64],
             'filter cutoff': [74, 64],
@@ -784,6 +863,8 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
             self.ignore_not_on_gui = True
         else:
             self.ignore_not_on_gui = False
+
+        self.custom_gui_generation = None
 
         self.native_gui = False
         self.minimize_native_gui = False
@@ -869,18 +950,16 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
             #logging.debug(f"CTRLS => {self._ctrls}")
             #logging.debug(f"CTRL_SCREENS => {self._ctrl_screens}")
 
+            # Reload LV2 data if bundles were added or updated
+            zynthian_lv2.check_lv2_changes()
+
             # Generate LV2-Plugin Controllers
             self.lv2_monitors_dict = {}
             self.lv2_zctrl_dict = self.get_lv2_controllers_dict()
             self.generate_ctrl_screens(self.lv2_zctrl_dict)
 
             # Look for a custom GUI
-            self.custom_gui_fpath = self.get_user_custom_gui()
-            if not self.custom_gui_fpath:
-                try:
-                    self.custom_gui_fpath = self.plugins_custom_gui[self.plugin_url]
-                except:
-                    self.custom_gui_fpath = None
+            self.custom_gui_fpath = self.get_custom_gui_fpath()
 
             # Instance jalv host with the plugin URI
             output = self.start()
@@ -898,17 +977,38 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
         self.reset()
 
     def load_preset_info(self):
+        # The plugin may have rewritten its presets when jalv instantiated it => regenerate the cache if so
+        try:
+            zynthian_lv2.refresh_plugin_presets_cache(self.plugin_url, self.plugin_name)
+        except Exception as e:
+            logging.error(f"Can't refresh presets cache for '{self.plugin_name}' => {e}")
         self.preset_info = zynthian_lv2.get_plugin_presets_cache(self.plugin_name)
 
-    def get_user_custom_gui(self):
-        pname = self.plugin_name.lower().replace(" ", "_")
-        fpath = self.ui_dir + "/zyngui/widgets_user/zynthian_widget_" + pname + ".py"
-        logging.debug(f"Looking for user custom widget '{fpath}' ...")
-        if os.path.isfile(fpath):
-            logging.debug(f"... found!")
-            return fpath
-        else:
+    def get_custom_gui_fpath(self):
+        """Find the zynthian widget for this plugin: a zyngui:widget UI declared
+        in the LV2 data (plugin bundle or extension bundle, built-in or user)."""
+        self.custom_gui_generation = zynthian_lv2.lv2_generation
+        self.custom_gui_help_fpath = None
+        try:
+            widget = zynthian_lv2.get_plugin_zyngui_widget(self.plugin_url)
+        except Exception as e:
+            # A widget problem must never prevent the plugin from loading
+            logging.error(f"Can't get zynthian widget for '{self.plugin_name}' => {e}")
             return None
+        if widget:
+            logging.info(f"Using {'user' if widget['user'] else 'built-in'} zynthian widget <{widget['uri']}> from '{widget['fpath']}'")
+            self.custom_gui_help_fpath = widget['help']
+            return widget['fpath']
+        return None
+
+    def refresh_custom_gui(self):
+        """Look for the widget again if LV2 data changed (widget bundle added, removed or updated)"""
+        zynthian_lv2.check_lv2_changes()
+        if self.custom_gui_generation != zynthian_lv2.lv2_generation:
+            fpath = self.get_custom_gui_fpath()
+            if fpath != self.custom_gui_fpath:
+                logging.info(f"Widget for '{self.plugin_name}' changed: {self.custom_gui_fpath} => {fpath}")
+                self.custom_gui_fpath = fpath
 
     # ---------------------------------------------------------------------------
     # Subprocess Management & IPC
@@ -1092,7 +1192,7 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
         self.proc_cmd(cmd)
         # Wait for save preset feedback
         i = 0
-        while i < 20 and self.save_preset_uri == None:
+        while i < 20 and self.save_preset_uri is None:
             sleep(0.1)
             i += 1
         return self.save_preset_uri
@@ -1286,8 +1386,7 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
         # Try to copy LV2 bundles ...
         if os.path.isdir(dpath):
             # Find manifest.ttl
-            manifest_files = check_output(f"find \"{dpath}\" -type f -iname manifest.ttl",
-                                          shell=True).decode("utf-8").split("\n")
+            manifest_files = check_output(["find", dpath, "-type", "f", "-iname", "manifest.ttl"]).decode("utf-8").split("\n")
             # Copy LV2 bundle directories to destiny ...
             count = 0
             for f in manifest_files:
@@ -1303,9 +1402,9 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
 
         # Else, try to convert from native format ...
         if native_ext and (os.path.isdir(dpath) or ext[1:].lower() == native_ext):
-            preset2lv2_cmd = f"cd /tmp; preset2lv2 {cls.zynapi_get_preset2lv2_format()} \"{dpath}\""
+            preset2lv2_cmd = ["preset2lv2", cls.zynapi_get_preset2lv2_format(), dpath]
             try:
-                res = check_output(preset2lv2_cmd, stderr=STDOUT, shell=True).decode("utf-8")
+                res = check_output(preset2lv2_cmd, stderr=STDOUT, cwd="/tmp").decode("utf-8")
                 for bname in re.compile("Bundle '(.*)' generated").findall(res):
                     bpath = "/tmp/" + bname
                     logging.debug("Copying LV2-Bundle '{}' ...".format(bpath))
@@ -1322,7 +1421,7 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
                 parts = os.path.split(dpath)
                 shutil.rmtree(native_presets_dir + "/" + parts[1], ignore_errors=True)
                 shutil.move(dpath, native_presets_dir)
-                check_output(f"regenerate_lv2_presets.sh \"{cls.zynapi_instance.plugin_url}\" NO_LV2_CACHE_REGENERATION", shell=True)
+                check_output(["regenerate_lv2_presets.sh", cls.zynapi_instance.plugin_url, "NO_LV2_CACHE_REGENERATION"])
                 cls.refresh_zynapi_instance()
             except:
                 raise Exception("Unknown preset format: {}".format(native_ext))

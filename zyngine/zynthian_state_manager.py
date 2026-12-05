@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # ****************************************************************************
 # ZYNTHIAN PROJECT: Zynthian State Manager (zynthian_state_manager)
 #
@@ -23,6 +22,8 @@
 #
 # ****************************************************************************
 
+import os
+import re
 import ctypes
 import logging
 import traceback
@@ -73,6 +74,10 @@ MAIN_MIXBUS_ID = -1
 ALSA_ID = -2
 AUDIO_PLAYER_ID = -3
 TEMPO_ID = -4
+AUDIO2MIDI_ID = -5
+ROUTER_CHAIN_OUT_RE = re.compile(r"^ZynMidiRouter:ch\d+_out$")  # MIDI router output feeding a chain (zmop)
+AUDIO2MIDI_UID = zynautoconnect.AUDIO2MIDI_UID  # MIDI port UID of the audio to MIDI converter's output 1
+AUDIO2MIDI_UIDS = zynautoconnect.AUDIO2MIDI_UIDS  # MIDI port UID of each output
 
 class zynthian_state_manager:
 
@@ -83,6 +88,8 @@ class zynthian_state_manager:
         """
 
         logging.info("Creating state manager")
+
+        self.root_access = bool(os.getuid() == 0)
 
         self.busy = set()  # Set of clients indicating they are busy doing something (may be used by UI to show progress)
         self.busy_message = None
@@ -142,17 +149,22 @@ class zynthian_state_manager:
 
         self.zynmixer_chan = zynmixer.ZynMixer() # zynmixer used for channel strips
         self.zynmixer_bus = zynmixer.ZynMixer(True) # zynmixer used for buses, e.g main, fx return, etc.
+        for mixer in (self.zynmixer_chan, self.zynmixer_bus):
+            mixer.set_meter_config(zynthian_gui_config.dpm_range_db, zynthian_gui_config.dpm_decay_db_per_s,
+                                   zynthian_gui_config.dpm_hold_s, zynthian_gui_config.fader_zero_db)
         self.chain_manager = zynthian_chain_manager(self)
         self.reset_zs3()
 
         self.zynseq = zynseq.zynseq(self)
         self.alsa_mixer_processor = self.chain_manager.add_processor(None, "MX", None, ALSA_ID)
         self.tempo_processor = self.chain_manager.add_processor(None, "TP", None, TEMPO_ID) #TODO: Use zynseq engine directly
+        self.audio2midi_processor = self.chain_manager.add_processor(None, "AM", None, AUDIO2MIDI_ID)
 
         self.audio_recorder = zynthian_audio_recorder(self)
         self.ctrldev_manager = None
         self.audio_player = None
-        self.aubio_in = [1, 2]  # List of aubio inputs
+        self.audio2midi_in = [[], []]  # Audio inputs (physical input indices, mixed) of each converter input
+        self.audio2midi_routes = {}  # Chains (zmops) routed from each converter output (by uid) while it has no port
 
         # List of lists [rate, cb, schedule] for registered regularly repeating callbacks
         self.slow_update_callbacks = []
@@ -691,15 +703,14 @@ class zynthian_state_manager:
         self.slow_update_callbacks.append([rate, cb, 0])
 
     def remove_slow_update_callback(self, cb):
-        """Add a callback to be called every "rate" seconds
+        """Remove a callback added with add_slow_update_callback
 
-        rate - time in seconds between callbacks
         cb - Callback function
         """
 
-        for cb in self.slow_update_callbacks:
-            if cb[1] == cb:
-                cb.remove(cb)
+        for entry in self.slow_update_callbacks:
+            if entry[1] == cb:
+                self.slow_update_callbacks.remove(entry)
                 break
 
     # ------------------------------------------------------------------
@@ -809,7 +820,7 @@ class zynthian_state_manager:
                             self.all_notes_off()
                         else:
                             if self.midi_learn_zctrl:
-                                self.chain_manager.add_midi_learn(chan, ccnum, self.midi_learn_zctrl, izmip)
+                                self.chain_manager.add_midi_binding(self.midi_learn_zctrl, ccnum, chan, izmip, self.midi_learn_state)
                     # Master Note CUIA with ZynSwitch emulation
                     elif evtype == 0x8 or evtype == 0x9:
                         note = str(ev[1] & 0x7F)
@@ -841,8 +852,6 @@ class zynthian_state_manager:
                     if ccnum < 120:
                         if not self.midi_learn_zctrl:
                             self.chain_manager.midi_control_change(izmip, chan, ccnum, ccval)
-                            self.alsa_mixer_processor.midi_control_change(chan, ccnum, ccval)
-                            self.audio_player.midi_control_change(chan, ccnum, ccval)
                         zynsigman.send_queued(zynsigman.S_MIDI, zynsigman.SS_MIDI_CC,
                                               izmip=izmip, chan=chan, num=ccnum, val=ccval)
                     # Special CCs >= Channel Mode
@@ -909,7 +918,9 @@ class zynthian_state_manager:
     def power_save_check(self):
         if zynthian_gui_config.power_save_secs <= 0:
             return
-        if self.last_event_flag or self.zynmixer_bus.dpm[0].a_hold > zynthian_gui_config.audio_power_threshold or self.zynmixer_bus.dpm[0].b_hold > zynthian_gui_config.audio_power_threshold:
+        # DPM hold is inverted square law (0.0 = 0dBFS, 1.0 = silence).
+        hold_limit = 1.0 - 10.0 ** (min(0.0, zynthian_gui_config.audio_power_threshold) / 40.0)
+        if self.last_event_flag or self.zynmixer_bus.dpm[0].a_hold < hold_limit or self.zynmixer_bus.dpm[0].b_hold < hold_limit:
             self.last_event_ts = monotonic()
             self.last_event_flag = False
             if self.power_save_mode:
@@ -927,13 +938,13 @@ class zynthian_state_manager:
             self.last_event_flag = False
             self.last_event_ts = monotonic() - zynthian_gui_config.power_save_secs
             try:
-                check_output("powersave_control.sh on", shell=True)
+                check_output(["powersave_control.sh", "on"])
             except Exception as e:
                 logging.error(e)
         else:
             logging.info("Power Save Mode: OFF")
             try:
-                check_output("powersave_control.sh off", shell=True)
+                check_output(["powersave_control.sh", "off"])
             except Exception as e:
                 logging.error(e)
             self.ctrldev_manager.sleep_off()
@@ -1196,6 +1207,8 @@ class zynthian_state_manager:
                 zs3 = self.sanitize_zs3_from_json(state["zs3"])
                 if not merge:
                     self.zs3 = zs3
+                if self.last_zs3_id not in self.zs3:
+                    self.last_zs3_id = None
                 self.load_zs3(zs3["zs3-0"], autoconnect=False)
                 try:
                     mute |= state['zs3']['zs3-0']['processors'][MAIN_MIXBUS_ID]['controllers']['mute']["value"]
@@ -1392,6 +1405,7 @@ class zynthian_state_manager:
         """
 
         active_phrase = 0
+        is_live_state = not isinstance(zs3_id, str)
         if isinstance(zs3_id, str):
             # Try loading exact match
             try:
@@ -1415,7 +1429,7 @@ class zynthian_state_manager:
 
         restored_chains = []
         restored_cc_mapping = []
-        restore_midi_learn = zs3_id == "zs3-0" or zs3_state.get("restore_midi_learn", False)
+        restore_midi_learn = is_live_state or zs3_id == "zs3-0" or zs3_state.get("restore_midi_learn", False)
         mute_pause = False
         if "chains" in zs3_state:
             self.set_busy_details("restoring chains state")
@@ -1456,7 +1470,7 @@ class zynthian_state_manager:
                         lib_zyncore.zmop_set_transpose_semitone(chain.zmop_index, 0)
 
                 if "midi_in" in chain_state:
-                    chain.midi_in = chain_state["midi_in"]
+                    chain.midi_in = self.fix_chain_router_midi_in(chain, chain_state["midi_in"])
                 if "midi_out" in chain_state:
                     chain.midi_out = chain_state["midi_out"]
                 if "audio_in" in chain_state:
@@ -1475,23 +1489,7 @@ class zynthian_state_manager:
 
                 if restore_midi_learn:
                     # Current (correct) chain MIDI-learn state
-                    self.chain_manager.clean_midi_learn(chain_id)
-                    if "midi_learn" in chain_state:
-                        for low_key, cfg in chain_state["midi_learn"].items():
-                            low_key = int(low_key)
-                            midi_chan = (low_key >> 8) & 0xff
-                            midi_cc = low_key & 0x7f
-                            for proc_id, symbol in cfg:
-                                if proc_id in self.chain_manager.processors:
-                                    restored_cc_mapping.append((proc_id, symbol, midi_chan, midi_cc))
-                    # Legacy (wrong) chain MIDI-learn state
-                    elif "midi_cc" in chain_state:
-                        for midi_cc, cfg in chain_state["midi_cc"].items():
-                            midi_chan = 0xff
-                            midi_cc = int(midi_cc) & 0x7f
-                            for proc_id, symbol in cfg:
-                                if proc_id in self.chain_manager.processors:
-                                    restored_cc_mapping.append((proc_id, symbol, midi_chan, midi_cc))
+                    self.chain_manager.clean_midi_binding(chain_id)
 
         if mute_pause:
             # Wait for soft mutes to apply before changing settings
@@ -1513,14 +1511,6 @@ class zynthian_state_manager:
                         processor.set_state(proc_state)
                 except Exception as e:
                     logging.error(f"Failed to restore processor {proc_id} state => {e}")
-
-        for cc_map in restored_cc_mapping:
-            processor = self.chain_manager.processors[cc_map[0]]
-            try:
-                zctrl = processor.controllers_dict[cc_map[1]]
-                self.chain_manager.add_midi_learn(cc_map[2], cc_map[3], zctrl)
-            except:
-                logging.warning(f"Failed to restore MIDI learning {cc_map[2]}#{cc_map[3]} => {cc_map[0]}:{cc_map[1]}")
 
         if "active_chain" in zs3_state:
             self.chain_manager.set_active_chain_by_id(zs3_state["active_chain"])
@@ -1570,9 +1560,7 @@ class zynthian_state_manager:
                 except:
                     pass
 
-        if zs3_id == 'zs3-0':
-            self.last_zs3_id = None
-        else:
+        if not is_live_state:
             self.last_zs3_id = zs3_id
         self.zynseq.select_phrase(active_phrase, True)
         zynsigman.send(zynsigman.S_STATE_MAN, zynsigman.SS_LOAD_ZS3, zs3_id=zs3_id)
@@ -1647,6 +1635,7 @@ class zynthian_state_manager:
         self.zs3[zs3_id] = {
             "title": title,
             "active_chain": self.chain_manager.active_chain.chain_id,
+            "active_phrase": self.zynseq.phrase,
             "global": {}
         }
         if restore_midi_learn:
@@ -1656,9 +1645,7 @@ class zynthian_state_manager:
 
         chain_states = {}
         for chain_id, chain in self.chain_manager.chains.items():
-            chain_state = {
-                "midi_learn": {}
-            }
+            chain_state = {}
             if chain_id in omit_chains:
                 chain_state["restore"] = False
             if chain.is_midi():
@@ -1689,13 +1676,6 @@ class zynthian_state_manager:
                             out = [i, port_name]
                             break
                 chain_state["audio_out"].append(out)
-            # Add chain MIDI mapping
-            for key, zctrls in self.chain_manager.chain_midi_cc_binding.items():
-                if chain_id == (key >> 16) & 0xff:
-                    key_low = key & 0xff7f
-                    chain_state["midi_learn"][key_low] = []
-                    for zctrl in zctrls:
-                        chain_state["midi_learn"][key_low].append([zctrl.processor.id, zctrl.symbol])
             if chain_state:
                 chain_states[chain_id] = chain_state
         if chain_states:
@@ -1759,12 +1739,8 @@ class zynthian_state_manager:
         except:
             pass
 
-        if zs3_id == 'zs3-0':
-            self.last_zs3_id = None
-        else:
+        if zs3_id != 'zs3-0':
             self.last_zs3_id = zs3_id
-            # Jofemodo: this has not sense from my POV
-            #self.zs3['zs3-0'] = self.zs3[zs3_id].copy()
         zynsigman.send(zynsigman.S_STATE_MAN, zynsigman.SS_SAVE_ZS3, zs3_id=zs3_id)
 
     def delete_zs3(self, zs3_id):
@@ -2086,27 +2062,63 @@ class zynthian_state_manager:
             # Ctrldev driver state
             if uid in ctrldev_state_drivers:
                 mcstate[uid]["ctrldev_state"] = ctrldev_state_drivers[uid]
-            # Aubio state
-            if uid == "AUBIO:in":
-                mcstate[uid]["audio_in"] = self.aubio_in
-            # Add global / absolute MIDI mapping
-            for key, zctrls in self.chain_manager.absolute_midi_cc_binding.items():
-                if izmip == (key >> 16) & 0xff:
-                    key_low = key & 0xff7f
-                    mcstate[uid]["midi_learn"][key_low] = []
+            # Audio inputs of the audio to MIDI converter input feeding this output (input 1 => output 1, ...)
+            if uid in AUDIO2MIDI_UIDS:
+                mcstate[uid]["audio_in"] = list(self.audio2midi_in[AUDIO2MIDI_UIDS.index(uid)])
+            # Add MIDI mapping
+            for key, zctrls in self.chain_manager.midi_cc_binding.items():
+                cc, chan, zmip, chain_id = self.chain_manager.unpack_midi_bind_key(key)
+                ss_key = f"{chain_id:02x}{chan:02x}{cc:02x}"
+                if izmip == zmip:
+                    mcstate[uid]["midi_learn"][ss_key] = []
                     for zctrl in zctrls:
-                        mcstate[uid]["midi_learn"][key_low].append([zctrl.processor.id, zctrl.symbol])
+                        mcstate[uid]["midi_learn"][ss_key].append([zctrl.processor.id, zctrl.symbol])
+
+        # Routing of the audio to MIDI converter outputs while the converter isn't running (e.g. JACK restart)
+        for uid, routes in self.audio2midi_routes.items():
+            if uid not in mcstate:
+                mcstate[uid] = {"routed_chains": list(routes), "midi_learn": {},
+                                "audio_in": list(self.audio2midi_in[AUDIO2MIDI_UIDS.index(uid)])}
 
         mcstate["zynmidi"] = {"midi_learn": {}}
         # Add global / absolute MIDI mapping
-        for key, zctrls in self.chain_manager.absolute_midi_cc_binding.items():
+        """ TODO: Internal MIDI learn is not (correctly) inplemented
+        for key, zctrls in self.chain_manager.midi_cc_binding.items():
             if 0xff0000 == key & 0xff0000:
                 key_low = key & 0xff7f
                 mcstate["zynmidi"]["midi_learn"][key_low] = []
                 for zctrl in zctrls:
                     mcstate["zynmidi"]["midi_learn"][key_low].append([zctrl.processor.id, zctrl.symbol])
+        """
 
         return mcstate
+
+    @staticmethod
+    def fix_chain_router_midi_in(chain, midi_in):
+        """Get the MIDI inputs of a chain from its saved state, fed by its own MIDI router output
+
+        A chain's processors are fed by the router output of its zmop ("ZynMidiRouter:chN_out"). The zmop is
+        assigned when the chain is created and may differ from the one in a saved state (e.g. it wasn't free), so
+        a saved router output could be another chain's: the chain would play the other chain's MIDI and not its own.
+
+        chain : Chain object
+        midi_in : MIDI inputs from the saved state
+        Returns : MIDI inputs with any router output replaced by the chain's own (removed if it has no zmop)
+        """
+
+        result = []
+        for src in midi_in:
+            if isinstance(src, str) and ROUTER_CHAIN_OUT_RE.match(src):
+                if chain.zmop_index is None or chain.zmop_index < 0:
+                    logging.warning(f"Chain {chain.chain_id} has no MIDI router output: ignoring MIDI input {src}")
+                    continue
+                own = f"ZynMidiRouter:ch{chain.zmop_index}_out"
+                if src != own:
+                    logging.warning(f"Chain {chain.chain_id} MIDI input {src} isn't its router output: using {own}")
+                src = own
+            if src not in result:
+                result.append(src)
+        return result
 
     def set_midi_capture_state(self, mcstate=None, restore_midi_learn=True):
         """ Set midi input (capture) state: flags, chain routing, etc.
@@ -2121,6 +2133,13 @@ class zynthian_state_manager:
                 if uid != "zynmidi":
                     izmip = zynautoconnect.get_midi_in_devid_by_uid(uid, zynthian_gui_config.midi_usb_by_port)
                     if izmip is None:
+                        if uid in AUDIO2MIDI_UIDS:
+                            # Converter not running: routing is applied when it starts
+                            try:
+                                self.audio2midi_routes[uid] = list(state["routed_chains"])
+                            except:
+                                pass
+                            self.set_audio2midi_in_state(uid, state)
                         continue
                     try:
                         lib_zyncore.zmip_set_flag_active_chain(izmip, bool(state["zmip_input_mode"]))
@@ -2136,10 +2155,8 @@ class zynthian_state_manager:
                     except:
                         pass
                     """
-                    try:
-                        self.aubio_in = state["audio_in"]
-                    except:
-                        pass
+                    if uid in AUDIO2MIDI_UIDS:
+                        self.set_audio2midi_in_state(uid, state)
                     zynautoconnect.update_midi_in_dev_mode(izmip)
                     try:
                         # TODO: Use ctrldev_driver=None to disable driver
@@ -2163,7 +2180,7 @@ class zynthian_state_manager:
                 else:
                     izmip = 0xff
 
-                # Absolute MIDI-learn state
+                # MIDI-learn state
                 if restore_midi_learn:
                     try:
                         midi_learn_state = state["midi_learn"]
@@ -2173,8 +2190,8 @@ class zynthian_state_manager:
                         except:
                             midi_learn_state = None
                     if midi_learn_state:
-                        for key_low, cfg in midi_learn_state.items():
-                            key_low = int(key_low)
+                        for key, cfg in midi_learn_state.items():
+                            key = int(key, 16)
                             for proc_id, symbol in cfg:
                                 try:
                                     processor = self.chain_manager.processors[proc_id]
@@ -2185,13 +2202,17 @@ class zynthian_state_manager:
                                 except:
                                     logging.warning(f"Can't MIDI learn '{symbol}'. Controller not found in processor {proc_id}.")
                                     continue
-                                chan = (key_low >> 8) & 0xff
-                                cc = key_low & 0x7f
-                                self.chain_manager.add_midi_learn(chan, cc, zctrl, izmip)
+                                chan = (key >> 8) & 0xff
+                                cc = key & 0x7f
+                                chain_id = (key >> 16) & 0xff
+                                if chain_id == 0xff:
+                                    chain_id = None
+                                self.chain_manager.add_midi_binding(zctrl, cc, chan, izmip, chain_id)
             self.ctrldev_manager.set_state_drivers(ctrldev_state_drivers)
 
         else:
             zynautoconnect.reset_midi_in_dev_all()
+        self.update_audio2midi_outputs()
 
     # ------------------------------------------------------------------
     # MIDI learning
@@ -2286,7 +2307,7 @@ class zynthian_state_manager:
         self.default_qmidinet()
         self.default_touchosc()
         self.default_bluetooth()
-        self.default_aubionotes()
+        self.start_audio2midi()
 
     # -------------------------------------------------------------------
     # MIDI profile
@@ -2475,14 +2496,16 @@ class zynthian_state_manager:
     # ---------------------------------------------------------------------------
 
     def start_vncserver(self, save_config=True):
+        if not self.root_access:
+            return
         # Start VNC for Zynthian-UI
         self.start_busy("start_vncserver", "starting VNC")
 
-        if not zynconf.is_service_active("vncserver0"):
+        if not zynconf.is_service_active("vncserver0") and not zynconf.is_service_active("virtual_zynthian"):
             try:
                 logging.info("STARTING VNC-UI SERVICE")
                 self.set_busy_details("starting VNC-UI service")
-                check_output("systemctl start novnc0", shell=True)
+                check_output(["systemctl", "start", "novnc0"])
                 zynthian_gui_config.vncserver_enabled = 1
             except Exception as e:
                 logging.error(e)
@@ -2501,7 +2524,7 @@ class zynthian_state_manager:
             try:
                 logging.info("STARTING VNC-ENGINES SERVICE")
                 self.set_busy_details("starting VNC-ENGINES service")
-                check_output("systemctl start novnc1", shell=True)
+                check_output(["systemctl", "start", "novnc1"])
                 zynthian_gui_config.vncserver_enabled = 1
             except Exception as e:
                 logging.error(e)
@@ -2520,6 +2543,8 @@ class zynthian_state_manager:
         self.end_busy("start_vncserver")
 
     def stop_vncserver(self, save_config=True):
+        if not self.root_access:
+            return
         self.start_busy("stop_vncserver", "stopping VNC")
 
         # Stop VNC for Zynthian-UI
@@ -2527,7 +2552,7 @@ class zynthian_state_manager:
             try:
                 logging.info("STOPPING VNC-UI SERVICE")
                 self.set_busy_details("stopping VNC-UI service")
-                check_output("systemctl stop vncserver0", shell=True)
+                check_output(["systemctl", "stop", "vncserver0"])
                 zynthian_gui_config.vncserver_enabled = 0
             except Exception as e:
                 logging.error(e)
@@ -2546,7 +2571,7 @@ class zynthian_state_manager:
             try:
                 logging.info("STOPPING VNC-ENGINES SERVICE")
                 self.set_busy_details("stopping VNC-ENGINES service")
-                check_output("systemctl stop vncserver1", shell=True)
+                check_output(["systemctl", "stop", "vncserver1"])
                 zynthian_gui_config.vncserver_enabled = 0
             except Exception as e:
                 logging.error(e)
@@ -2587,10 +2612,12 @@ class zynthian_state_manager:
         if zynconf.is_service_active(service):
             zynthian_gui_config.midi_netump_enabled = 1
             return
+        if not self.root_access:
+            return
         self.start_busy("start_netump", "starting NetUMP MIDI 2.0")
         logging.info("STARTING Network MIDI 2.0")
         try:
-            check_output(f"systemctl start {service}", shell=True)
+            check_output(["systemctl", "start", service])
             zynthian_gui_config.midi_netump_enabled = 1
             # Update MIDI profile
             if save_config:
@@ -2612,10 +2639,12 @@ class zynthian_state_manager:
         if not zynconf.is_service_active(service):
             zynthian_gui_config.midi_netump_enabled = 0
             return
+        if not self.root_access:
+            return
         self.start_busy("stop_netump", "stopping Network MIDI 2.0")
         logging.info("STOPPING Network MIDI 2.0")
         try:
-            check_output(f"systemctl stop {service}", shell=True)
+            check_output(["systemctl", "stop", service])
             zynthian_gui_config.midi_netump_enabled = 0
             # Update MIDI profile
             if save_config:
@@ -2643,10 +2672,12 @@ class zynthian_state_manager:
         if zynconf.is_service_active(service):
             zynthian_gui_config.midi_rtpmidi_enabled = 1
             return
+        if not self.root_access:
+            return
         self.start_busy("start_rtpmidi", "starting RTP-MIDI")
         logging.info("STARTING RTP-MIDI")
         try:
-            check_output(f"systemctl start {service}", shell=True)
+            check_output(["systemctl", "start", service])
             zynthian_gui_config.midi_rtpmidi_enabled = 1
             # Update MIDI profile
             if save_config:
@@ -2668,10 +2699,12 @@ class zynthian_state_manager:
         if not zynconf.is_service_active(service):
             zynthian_gui_config.midi_rtpmidi_enabled = 0
             return
+        if not self.root_access:
+            return
         self.start_busy("stop_rtpmidi", "stopping RTP-MIDI")
         logging.info("STOPPING RTP-MIDI")
         try:
-            check_output(f"systemctl stop {service}", shell=True)
+            check_output(["systemctl", "stop", service])
             zynthian_gui_config.midi_rtpmidi_enabled = 0
             # Update MIDI profile
             if save_config:
@@ -2692,10 +2725,12 @@ class zynthian_state_manager:
         if zynconf.is_service_active(service):
             zynthian_gui_config.midi_network_enabled = 1
             return
+        if not self.root_access:
+            return
         self.start_busy("start_qmidinet", "starting QMidiNet")
         logging.info("STARTING QMidiNet")
         try:
-            check_output(f"systemctl start {service}", shell=True)
+            check_output(["systemctl", "start", service])
             zynthian_gui_config.midi_network_enabled = 1
             # Update MIDI profile
             if save_config:
@@ -2717,10 +2752,12 @@ class zynthian_state_manager:
         if not zynconf.is_service_active(service):
             zynthian_gui_config.midi_network_enabled = 0
             return
+        if not self.root_access:
+            return
         self.start_busy("stop_qmidinet", "stopping QMidiNet")
         logging.info("STOPPING QMidiNet")
         try:
-            check_output(f"systemctl stop {service}", shell=True)
+            check_output(["systemctl", "stop", service])
             zynthian_gui_config.midi_network_enabled = 0
             # Update MIDI profile
             if save_config:
@@ -2747,10 +2784,12 @@ class zynthian_state_manager:
         if zynconf.is_service_active(service):
             zynthian_gui_config.midi_touchosc_enabled = 1
             return
+        if not self.root_access:
+            return
         self.start_busy("start_touchosc2midi", "starting Touch-OSC")
         logging.info("STARTING touchosc2midi")
         try:
-            check_output(f"systemctl start {service}", shell=True)
+            check_output(["systemctl", "start", service])
             zynthian_gui_config.midi_touchosc_enabled = 1
             # Update MIDI profile
             if save_config:
@@ -2772,10 +2811,12 @@ class zynthian_state_manager:
         if not zynconf.is_service_active(service):
             zynthian_gui_config.midi_touchosc_enabled = 0
             return
+        if not self.root_access:
+            return
         self.start_busy("stop_touchosc2midi", "stopping Touch-OSC")
         logging.info("STOPPING touchosc2midi")
         try:
-            check_output(f"systemctl stop {service}", shell=True)
+            check_output(["systemctl", "stop", service])
             zynthian_gui_config.midi_touchosc_enabled = 0
             # Update MIDI profile
             if save_config:
@@ -2800,11 +2841,11 @@ class zynthian_state_manager:
     # Unblock all soft-blocked bluetooth controllers
     def unblock_bluetooth_controllers(self):
         self.start_busy("Unblock Bluetooth Controllers")
-        for row in check_output("rfkill -n", shell=True, encoding="utf-8").split("\n"):
+        for row in check_output(["rfkill", "-n"], encoding="utf-8").split("\n"):
             parts = row.split()  # ID, type, device, soft blocked, hard blocked
             if len(parts) == 5 and parts[1].strip() == "bluetooth" and parts[3].strip() == "blocked":
                 logging.debug(f"Unblocking {parts[0].strip()}")
-                check_output(f"rfkill unblock {parts[0].strip()}", shell=True)
+                check_output(["rfkill", "unblock", parts[0].strip()])
         self.end_busy("Unblock Bluetooth Controllers")
 
     def select_bluetooth_controller(self, controller):
@@ -2813,7 +2854,7 @@ class zynthian_state_manager:
             return
         self.unblock_bluetooth_controllers()
         proc = Popen('bluetoothctl', stdin=PIPE, stdout=PIPE, stderr=PIPE, encoding='utf-8')
-        for addr in check_output("bluetoothctl list", shell=True, timeout=1, encoding="utf-8").split():
+        for addr in check_output(["bluetoothctl", "list"], timeout=1, encoding="utf-8").split():
             if addr.count(":") == 5:
                 proc.stdin.write(f"select {addr}\n")
                 if controller == addr:
@@ -2834,10 +2875,12 @@ class zynthian_state_manager:
             zynthian_gui_config.bluetooth_enabled = 1
             self.select_bluetooth_controller(zynthian_gui_config.ble_controller)
             return
+        if not self.root_access:
+            return
         self.start_busy("start_bluetooth", "starting Bluetooth")
         logging.info("STARTING Bluetooth")
         try:
-            check_output(f"systemctl start {service}", shell=True, timeout=2)
+            check_output(["systemctl", "start", service], timeout=2)
             sleep(wait)
             zynthian_gui_config.bluetooth_enabled = 1
             self.select_bluetooth_controller(zynthian_gui_config.ble_controller)
@@ -2860,10 +2903,12 @@ class zynthian_state_manager:
         if not zynconf.is_service_active(service):
             zynthian_gui_config.bluetooth_enabled = 0
             return
+        if not self.root_access:
+            return
         self.start_busy("stop_bluetooth", "stopping Bluetooth")
         logging.info("STOPPING bluetooth")
         try:
-            check_output(f"systemctl stop {service}", shell=True, timeout=1)
+            check_output(["systemctl", "stop", service], timeout=1)
             sleep(wait)
             zynthian_gui_config.bluetooth_enabled = 0
             # Update MIDI profile
@@ -2885,72 +2930,121 @@ class zynthian_state_manager:
         else:
             self.stop_bluetooth(False)
 
-    def start_aubionotes(self, save_config=True, wait=0):
-        service = "aubionotes"
-        if zynconf.is_service_active(service):
-            zynthian_gui_config.midi_aubionotes_enabled = 1
-            return
-        self.start_busy("start_aubionotes", "starting AubioNotes")
-        logging.info("STARTING aubionotes")
+    def is_audio2midi_running(self):
+        """Check if the audio to MIDI converter (global processor) is running"""
         try:
-            check_output(f"systemctl start {service}", shell=True)
-            zynthian_gui_config.midi_aubionotes_enabled = 1
-            # Update MIDI profile
-            if save_config:
-                zynconf.update_midi_profile({
-                    "ZYNTHIAN_MIDI_AUBIONOTES_ENABLED": str(zynthian_gui_config.midi_aubionotes_enabled)
-                })
-            # Call autoconnect after a little time
-            sleep(wait)
-            zynautoconnect.request_midi_connect(True)
+            return self.audio2midi_processor.engine.is_running()
+        except:
+            return False
+
+    def start_audio2midi(self):
+        """Start the audio to MIDI converter (JACK client). It always runs (its ports can be routed) but only
+        analyses the outputs routed to a chain that have a connected audio input, so it costs nothing until used."""
+
+        if self.is_audio2midi_running():
+            return
+        logging.info("STARTING audio to MIDI converter")
+        try:
+            if not self.audio2midi_processor.engine.start_converter():
+                raise Exception("Can't start JACK client")
+        except Exception as e:
+            logging.error(f"Can't start audio to MIDI converter => {e}")
+            return
+        zynautoconnect.request_midi_connect(True)
+        zynautoconnect.request_audio_connect(True)
+
+    def update_audio2midi_outputs(self):
+        """Activate the audio to MIDI converter outputs routed to a chain, deactivate the others (cost no CPU)"""
+
+        try:
+            engine = self.audio2midi_processor.engine
+            zmops = [chain.zmop_index for chain in self.chain_manager.chains.values() if chain.zmop_index is not None]
+            for output, zmip in enumerate(zynautoconnect.get_audio2midi_zmips()):
+                active = zmip is not None and any(lib_zyncore.zmop_get_route_from(zmop, zmip) for zmop in zmops)
+                engine.set_output_active(output, active)
+        except Exception as e:
+            logging.error(f"Can't update audio to MIDI outputs => {e}")
+
+    def set_audio2midi_input(self, channel, audio_in):
+        """Set the audio input of a converter channel
+
+        channel : Channel (0..1): converter input and output
+        audio_in : Physical audio input (1..), 0 for none
+        """
+
+        audio_in = [audio_in] if audio_in else []
+        if audio_in != self.audio2midi_in[channel]:
+            self.audio2midi_in[channel] = audio_in
             zynautoconnect.request_audio_connect()
-        except Exception as e:
-            logging.error(e)
-            self.set_busy_error("ERROR STARTING AubioNotes", e)
-            sleep(2.0)
+        self.refresh_audio2midi_ctrls()
 
-        self.end_busy("start_aubionotes")
-
-    def stop_aubionotes(self, save_config=True, wait=0):
-        service = "aubionotes"
-        if not zynconf.is_service_active(service):
-            zynthian_gui_config.midi_aubionotes_enabled = 0
-            return
-
-        self.start_busy("stop_aubionotes", "stopping AubioNotes")
-        logging.info("STOPPING aubionotes")
+    def refresh_audio2midi_ctrls(self):
         try:
-            check_output(f"systemctl stop {service}", shell=True)
-            zynthian_gui_config.midi_aubionotes_enabled = 0
-            # Update MIDI profile
-            if save_config:
-                zynconf.update_midi_profile({
-                    "ZYNTHIAN_MIDI_AUBIONOTES_ENABLED": str(zynthian_gui_config.midi_aubionotes_enabled)
-                })
-            sleep(wait)
+            self.audio2midi_processor.engine.refresh_audio_in_ctrls()
         except Exception as e:
-            logging.error(e)
-            self.set_busy_error("ERROR STOPPING AubioNotes", e)
-            sleep(2.0)
+            logging.warning(f"Can't refresh audio to MIDI controllers => {e}")
 
-        self.end_busy("stop_aubionotes")
+    def audio2midi_default_input(self, output):
+        """Connect the first audio input to the converter channel of an output if the channel has no audio input.
+        Used when the user routes a converter output to a chain, so it works without more setup. Both channels on the
+        same audio input share one detector (with the same detection settings).
 
-    # Start/Stop AubioNotes depending on configuration
-    def default_aubionotes(self):
-        if zynthian_gui_config.midi_aubionotes_enabled:
-            self.start_aubionotes(False)
-        else:
-            self.stop_aubionotes(False)
+        output : Output / channel (0..1)
+        Returns : True if the input was connected
+        """
+
+        if self.audio2midi_in[output]:
+            return False
+        self.set_audio2midi_input(output, 1)
+        return True
+
+    def set_audio2midi_in_state(self, uid, state):
+        """Restore the audio inputs of the converter input feeding an output from its MIDI capture state
+
+        uid : UID of the output's port
+        state : MIDI capture state of the port. No "audio_in": not connected.
+        """
+
+        audio_in = state.get("audio_in", [])
+        index = AUDIO2MIDI_UIDS.index(uid)
+        if audio_in != self.audio2midi_in[index]:
+            self.audio2midi_in[index] = list(audio_in)
+            zynautoconnect.request_audio_connect()
+            self.refresh_audio2midi_ctrls()
+
+    def forget_audio2midi_port(self, zmip, uid):
+        """A converter output's port has gone (converter stopped, e.g. JACK restart): remember its routing and route
+        its zmip to all chains, the default for the device that takes it next
+
+        zmip : MIDI input device index of the port
+        uid : Port UID
+        """
+
+        self.audio2midi_routes[uid] = [zmop for zmop in range(16) if lib_zyncore.zmop_get_route_from(zmop, zmip)]
+        for zmop in range(16):
+            lib_zyncore.zmop_set_route_from(zmop, zmip, 1)
+
+    def restore_audio2midi_port(self, zmip, uid, restored=False):
+        """A converter output's port has appeared: restore its routing, or route it to no chain (by default the
+        outputs aren't analysed: they cost CPU only once routed)
+
+        zmip : MIDI input device index of the port
+        uid : Port UID
+        restored : True if its state (and routing) has been restored from the ZS3
+        """
+
+        routes = self.audio2midi_routes.pop(uid, None)
+        if routes is None and restored:
+            return
+        for zmop in range(16):
+            lib_zyncore.zmop_set_route_from(zmop, zmip, routes is not None and zmop in routes)
 
     # ---------------------------------------------------------------------------
     # Zynthian Config Info
     # ---------------------------------------------------------------------------
 
     def get_zynthian_config(self, varname):
-        try:
-            return eval("zynthian_gui_config.{}".format(varname))
-        except:
-            return None
+        return getattr(zynthian_gui_config, varname, None)
 
     def allow_rbpi_headphones(self):
         try:

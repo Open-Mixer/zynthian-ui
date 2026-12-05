@@ -1,11 +1,9 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
 # Zynthian GUI File Selector Class
 #
-# Copyright (C) 2015-2025 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -177,6 +175,7 @@ class zynthian_gui_file_selector(zynthian_gui_selector_info):
             self.zyngui.screens['help'].set_html(html)
 
     def config(self, cb_func, fexts=None, dirnames=None, path=None, preload=False):
+        #TODO: Refactor to remove shadow of Tk config() method.
         self.list_data = []
         self.root_dirs = []
         self.cb_func = cb_func

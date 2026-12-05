@@ -1,4 +1,27 @@
-# -*- coding: utf-8 -*-
+# ******************************************************************************
+# ZYNTHIAN PROJECT: Zynthian Engine
+#
+# Zynthian engine package
+#
+# Copyright (C) 2016-2026 Fernando Moyano <jofemodo@zynthian.org>
+#                         Brian Walton <riban@zynthian.org>
+#
+# ******************************************************************************
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation; either version 2 of
+# the License, or any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# For a full copy of the GNU General Public License see the LICENSE.txt file.
+#
+# ******************************************************************************
+
 __all__ = [
     "zynthian_controller",
     "zynthian_lv2",
@@ -17,6 +40,7 @@ __all__ = [
     "zynthian_engine_sfizz",
     "zynthian_engine_alsa_mixer",
     "zynthian_engine_tempo",
+    "zynthian_engine_audio2midi",
     "zynthian_engine_audioplayer",
     "zynthian_engine_sooperlooper",
     "zynthian_engine_inet_radio",
@@ -43,6 +67,7 @@ from zyngine.zynthian_engine_jalv import *
 from zyngine.zynthian_engine_sfizz import *
 from zyngine.zynthian_engine_alsa_mixer import *
 from zyngine.zynthian_engine_tempo import *
+from zyngine.zynthian_engine_audio2midi import *
 from zyngine.zynthian_engine_audioplayer import *
 from zyngine.zynthian_engine_sooperlooper import *
 from zyngine.zynthian_engine_inet_radio import *

@@ -4,7 +4,7 @@
  *
  * Library providing step sequencer as a Jack connected device
  *
- * Copyright (C) 2020-2025 Brian Walton <brian@riban.co.uk>
+ * Copyright (C) 2020-2026 Brian Walton <riban@zynthian.org>
  *
  * ******************************************************************
  *
@@ -108,6 +108,13 @@ void freeState();
     @param  patn_state Pattern state as json string
 */
 void setPattern(uint32_t id, const char* patn_state);
+
+/** @brief  Get state of a pattern
+    @param  id Pattern index
+    @retval const char* Pattern state as json string (same format as setPattern, see pattern.schema.json)
+    @note   Unlike getState, empty patterns are reported too. Call freeState after use
+*/
+const char* getPatternState(uint32_t id);
 
 /** @brief  Set sequences and patterns
     @param  state State as json string
@@ -283,6 +290,16 @@ void enableMidiRecord(bool enable);
     @retval bool True if MIDI record enabled
 */
 bool isMidiRecord();
+
+/** @brief  Add a MIDI learned CC to automation CC mapping for current record session
+    @param  learned_key the learned CC 32-bit packed key [chain_id, zmip, chan, cc]
+    @param  automate_cc the automation CC
+*/
+void addLearnMapping(uint32_t learned_key, uint8_t automate_cc);
+
+/** @brief  Clear MIDI automation CC mapping for current record session
+*/
+void clearLearnMapping();
 
 /** @brief  Add note to selected pattern
     @param  step Index of step at which to add note

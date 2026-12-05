@@ -1,3 +1,27 @@
+# ******************************************************************************
+# ZYNTHIAN PROJECT: Zynthian Control Device Driver
+#
+# Zynthian Control Device Driver for "Akai APC Key 25" (mk1), with support for
+# SooperLooper functions
+#
+# Copyright (C) 2025-2026 Niels Giesen
+#
+# ******************************************************************************
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation; either version 2 of
+# the License, or any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# For a full copy of the GNU General Public License see the LICENSE.txt file.
+#
+# ******************************************************************************
+
 from time import monotonic
 
 from zyncoder.zyncore import lib_zyncore
@@ -62,8 +86,8 @@ SETTINGCOLORS = [
         COLORS.COLOR_GREEN,
     ],
     [
-        COLORS.COLOR_YELLOW, # 
-        COLORS.COLOR_RED,    # jack? 
+        COLORS.COLOR_YELLOW, #
+        COLORS.COLOR_RED,    # jack?
         COLORS.COLOR_YELLOW, # 8th
         COLORS.COLOR_GREEN,  # mups
     ],

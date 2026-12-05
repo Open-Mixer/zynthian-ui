@@ -1,11 +1,9 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
 # Zynthian GUI Bank Selector Class
 #
-# Copyright (C) 2015-2016 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -42,6 +40,12 @@ class zynthian_gui_bank(zynthian_gui_selector_info):
                          default_icon="presets_bank.png",
                          default_info="Bold to show options.",
                          zsel_hidden=False)
+
+    def get_help_fpath(self, screen):
+        if self.param_editor_zctrl:
+            return ["parameter_editor.html"]
+        # Banks are described in the preset view's page
+        return [f"{screen}.html", "preset.html", "selector.html"]
 
     def fill_list(self):
         if not self.processor:

@@ -1,11 +1,9 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ********************************************************************
 # ZYNTHIAN PROJECT: Zynseq Python Wrapper
 #
 # A Python wrapper for zynseq library
 #
-# Copyright (C) 2021-2026 Brian Walton <brian@riban.co.uk>
+# Copyright (C) 2021-2026 Brian Walton <riban@zynthian.org>
 #
 # ********************************************************************
 #
@@ -253,6 +251,7 @@ class zynseq(zynthian_engine):
             self.libseq.getPatternAt.restype = ctypes.c_uint32
             self.libseq.convertPattern.argtypes = [ctypes.c_char_p]
             self.libseq.convertPattern.restype = ctypes.c_char_p
+            self.libseq.addLearnMapping.argtypes = [ctypes.c_uint32, ctypes.c_uint8]
 
             # Sequence functions
             self.libseq.setSequenceTempo.argtypes = [ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_float]
@@ -271,13 +270,14 @@ class zynseq(zynthian_engine):
 
             self.libseq.convertToJson.restype = ctypes.c_char_p
             self.libseq.getState.restype = ctypes.c_char_p
+            self.libseq.getPatternState.restype = ctypes.c_char_p
 
             self.PPQN = self.libseq.getPPQN()
             self.libseq.init(bytes("zynseq", "utf-8"))
 
         except Exception as e:
             self.libseq = None
-            print("Can't initialise zynseq library: %s" % str(e))
+            logging.error("Can't initialise zynseq library: %s" % str(e))
 
         self.zctrl_tempo = zynthian_controller(self, 'bpm', {
             'name': 'BPM',
@@ -350,9 +350,10 @@ class zynseq(zynthian_engine):
         self.libseq.setChannel(chan, sequence, track, channel)
         self.refresh_state()
 
-    def enable_channel(self, channel, enable, refresh=False):
+    def enable_channel(self, channel, enable, refresh_state=True, refresh_send_signal=False):
         self.libseq.enableChannel(channel, enable)
-        self.refresh_state(refresh)
+        if refresh_state:
+            self.refresh_state(refresh_send_signal)
 
     # -------------------------------------------------------------------
     # Miscelaneous
@@ -440,7 +441,7 @@ class zynseq(zynthian_engine):
             return False
         self.phrase = phrase
         zynsigman.send(zynsigman.S_STEPSEQ, zynsigman.SS_SEQ_SELECT_PHRASE, phrase=phrase)
-        
+
     def get_phrase_loop_info(self, phrase=None):
         """ Get info for loop that this phrase is within
         Args:
@@ -448,7 +449,7 @@ class zynseq(zynthian_engine):
         Returns: Tuple of phrase loop info (loop_end_phrase, loop_length, repeat_count) or None if not in loop
         """
 
-        if phrase == None:
+        if phrase is None:
             phrase = self.phrase
         i = phrase
         while True:
@@ -474,7 +475,7 @@ class zynseq(zynthian_engine):
         Returns: List of tuples of phrase loop info (loop_end_phrase, loop_length, repeat_count) or None if not in loop
         """
 
-        if phrase == None:
+        if phrase is None:
             phrase = self.phrase
         i = phrase
         res = []
@@ -515,7 +516,7 @@ class zynseq(zynthian_engine):
                 return
         if patn:
             self.libseq.setPattern(patnum, bytes(patn_str, "utf-8"))
-            self.state["patns"][str(patnum)] = patn
+            self.state.setdefault("patns", {})[str(patnum)] = patn
 
     # Save a zynseq pattern file
     # patnum: Pattern number
@@ -532,6 +533,26 @@ class zynseq(zynthian_engine):
                 return True
         except:
             pass
+
+    def set_pattern_data(self, patnum, data):
+        """Replace the content of a pattern with a dict (format: pattern.schema.json). Undo/redo history is reset."""
+        self.set_pattern_json(patnum, dumps(data))
+
+    def set_pattern_json(self, patnum, patn_json):
+        """Replace the content of a pattern with a JSON string (format: pattern.schema.json). Undo/redo history is reset."""
+        self.libseq.setPattern(patnum, bytes(patn_json, "utf-8"))
+        self.state.setdefault("patns", {})[str(patnum)] = loads(patn_json)
+
+    def get_pattern_data(self, patnum):
+        """Pattern content as a dict. See get_pattern_json()."""
+        return loads(self.get_pattern_json(patnum))
+
+    def get_pattern_json(self, patnum):
+        """Pattern content as a JSON string (format: pattern.schema.json), read from the library (self.state
+        misses the pattern editor's edits and empty patterns)."""
+        patn_json = self.libseq.getPatternState(patnum).decode("utf-8")
+        self.libseq.freeState()
+        return patn_json
 
     # Check if pattern is empty
     # Returns: True is pattern is empty
@@ -594,6 +615,145 @@ class zynseq(zynthian_engine):
         for i in range(n):
             res[event_key_buffer[i]] = True
         return res
+
+    def get_channel_patterns(self, chan):
+        """ Get indices of all patterns used by the sequence of a MIDI channel
+
+        chan: MIDI channel
+
+        Returns: List of unique pattern indices
+        """
+
+        patterns = []
+        try:
+            for scene in self.state["scenes"]:
+                for phrase in scene["phrases"]:
+                    try:
+                        seq = phrase["sequences"][chan]
+                    except IndexError:
+                        continue
+                    if not seq:
+                        continue
+                    for track in seq.get("tracks", []):
+                        for index in track.get("patns", {}).values():
+                            if index not in patterns:
+                                patterns.append(index)
+        except Exception as e:
+            logging.warning(f"Failed to get patterns for channel {chan}: {e}")
+        return patterns
+
+    def _selected_pattern_has_cc(self, cc):
+        """ Check if the pattern currently selected in libseq contains events of a CC
+
+        cc: CC number
+        """
+
+        for step in range(self.libseq.getSteps()):
+            if self.libseq.getControlDuration(step, cc):
+                return True
+        return False
+
+    def get_cc_patterns(self, cc, chan):
+        """ Get a list of patterns on a channel that contain events of the defined CC
+
+        cc: CC number
+        chan: MIDI channel
+
+        Returns: List of pattern indices that contain the CC
+        """
+
+        patterns = []
+        selected = self.libseq.getPatternIndex()
+        for index in self.get_channel_patterns(chan):
+            self.libseq.selectPattern(index)
+            if self._selected_pattern_has_cc(cc):
+                patterns.append(index)
+        self.libseq.selectPattern(selected)
+        return patterns
+
+    def is_cc_used(self, cc, chan):
+        """ Check if any pattern on a channel contains events of the defined CC
+
+        cc: CC number
+        chan: MIDI channel
+
+        Returns: True if CC is used
+        """
+
+        used = False
+        selected = self.libseq.getPatternIndex()
+        for index in self.get_channel_patterns(chan):
+            self.libseq.selectPattern(index)
+            if self._selected_pattern_has_cc(cc):
+                used = True
+                break
+        self.libseq.selectPattern(selected)
+        return used
+
+    def move_cc(self, old_cc, new_cc, chan):
+        """ Change the CC number of all events of a CC in all patterns on a channel
+
+        old_cc: CC number of events to change
+        new_cc: CC number to change the events to
+        chan: MIDI channel
+
+        Returns: List of indices of patterns that were changed
+        """
+
+        changed = []
+        selected = self.libseq.getPatternIndex()
+        for index in self.get_channel_patterns(chan):
+            self.libseq.selectPattern(index)
+            events = []
+            for step in range(self.libseq.getSteps()):
+                duration = self.libseq.getControlDuration(step, old_cc)
+                if duration:
+                    events.append((step,
+                                   self.libseq.getControlValue(step, old_cc) & 0xff,
+                                   self.libseq.getControlValueEnd(step, old_cc) & 0xff,
+                                   duration,
+                                   self.libseq.getControlOffset(step, old_cc)))
+            if not events:
+                continue
+            interpolate = bool(self.libseq.getInterpolateCC(old_cc) & 0xff)
+            self.libseq.clearControl(old_cc)
+            for step, value, value_end, duration, offset in events:
+                self.libseq.addControl(step, new_cc, value, value_end, duration, offset)
+            self.libseq.setInterpolateCC(new_cc, interpolate)
+            changed.append(index)
+        self.libseq.selectPattern(selected)
+        return changed
+
+    def get_automated_patterns(self, cc, chan):
+        """ Get a list of patterns that have automation of the defined CC
+
+        cc: CC number of automated CC
+        chan: MIDI channel of automated CC
+
+        Returns: List of pattern indices that contain the automation
+        """
+
+        return self.get_cc_patterns(cc, chan)
+
+    def remove_automated_patterns(self, cc, chan):
+        """ Remove control automation from pattern
+
+        cc: CC number of automated CC
+        chan: MIDI channel of automated CC
+        """
+
+        patterns = []
+        steps = self.libseq.getSteps()
+        for phrase in range(self.phrases):
+            index = self.get_pattern(self.scene, phrase, chan, 0, 0)
+            if index is None:
+                continue
+            self.libseq.selectPattern(index)
+            for step in range(steps):
+                if self.libseq.getControlDuration(step, cc):
+                    patterns.append(index)
+                    break
+        return patterns
 
     # -------------------------------------------------------------------
     # MIDI transport & clock settings

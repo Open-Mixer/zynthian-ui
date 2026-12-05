@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian LV2-plugin management
 #
@@ -37,7 +36,6 @@ import urllib.parse
 import shutil
 import platform
 from subprocess import run, Popen, STDOUT, PIPE
-from rdflib import Graph, Namespace, RDF
 
 from enum import Enum
 from random import randrange
@@ -194,19 +192,66 @@ except:
 ENGINE_DEFAULT_CONFIG_FILE = "{}/config/engine_config.json".format(os.environ.get('ZYNTHIAN_SYS_DIR'))
 ENGINE_CONFIG_FILE = "{}/engine_config.json".format(os.environ.get('ZYNTHIAN_CONFIG_DIR'))
 JALV_LV2_CONFIG_FILE = "{}/jalv/plugins.json".format(os.environ.get('ZYNTHIAN_CONFIG_DIR'))
+# Cache of plugin info extracted from LV2 data, so plugins whose data files didn't change are not parsed by lilv
+LV2_PLUGIN_INFO_CACHE_FILE = "{}/jalv/plugin_info_cache.json".format(os.environ.get('ZYNTHIAN_CONFIG_DIR'))
+# Touch this file after updating files inside an existing LV2 bundle (e.g. a widget's manifest),
+# so the UI reloads the LV2 data. Adding or removing bundles is detected without it.
+LV2_STAMP_FILE = "{}/lv2.stamp".format(os.environ.get('ZYNTHIAN_CONFIG_DIR'))
 LV2_DIR = "/zynthian/zynthian-plugins/lv2"
 
 engines = None
 engines_by_type = None
 engines_mtime = None
 
+world = None
+lv2_signature = None   # Modification times of LV2_PATH folders & stamp file when LV2 data was loaded
+lv2_generation = 0     # Incremented each time LV2 data is (re)loaded
+zyngui_widget_cache = {}  # Widget lookups indexed by plugin URI, cleared when LV2 data is reloaded
+
+# ------------------------------------------------------------------------------
+# Zynthian widget UI (zyngui:widget). See lv2/zyngui.lv2/zyngui.ttl
+# ------------------------------------------------------------------------------
+
+ZYNGUI_NS = "http://zynthian.org/ns/lv2/zyngui#"
+ZYNGUI_WIDGET_UI = ZYNGUI_NS + "widget"
+ZYNGUI_WIDGET_API_VERSION = 1
+# Built-in widgets live inside zynthian-ui (bundles in lv2/, shared widgets in zyngui/).
+# Widgets from anywhere else (user widgets) take precedence.
+ZYNGUI_BUILTIN_WIDGETS_DIR = os.path.realpath(os.environ.get('ZYNTHIAN_UI_DIR', "/zynthian/zynthian-ui"))
+
 # ------------------------------------------------------------------------------
 # Lilv LV2 library initialization
 # ------------------------------------------------------------------------------
 
 
+def get_lv2_signature():
+    """Get a cheap signature of the LV2 data: modification times of the LV2_PATH folders
+    (changed by adding or removing bundles) and of the LV2 stamp file."""
+    lv2_path = os.environ.get('LV2_PATH', "/usr/lib/lv2:/usr/local/lib/lv2")
+    sig = []
+    for fpath in lv2_path.split(":") + [LV2_STAMP_FILE]:
+        try:
+            sig.append(os.stat(fpath).st_mtime_ns)
+        except OSError:
+            sig.append(None)
+    return tuple(sig)
+
+
+def check_lv2_changes():
+    """Reload LV2 data if bundles were added, removed or updated since last load.
+    Cheap (a few stat calls), so it can be called when the UI needs LV2 info.
+    Returns True if LV2 data was reloaded."""
+    if world is not None and get_lv2_signature() == lv2_signature:
+        return False
+    logging.info("LV2 data changed => reloading")
+    init_lilv()
+    return True
+
+
 def init_lilv():
-    global world
+    global world, lv2_signature, lv2_generation
+    # Get signature before loading, so changes done while loading are detected next time
+    lv2_signature = get_lv2_signature()
     world = lilv.World()
     # Disable language filtering
     # world.set_option(lilv.OPTION_FILTER_LANG, world.new_bool(False))
@@ -221,6 +266,9 @@ def init_lilv():
     world.ns.atom = lilv.Namespace(world, "http://lv2plug.in/ns/ext/atom#")
     world.ns.doap = lilv.Namespace(world, "http://usefulinc.com/ns/doap#")
     world.ns.mod = lilv.Namespace(world, "http://moddevices.com/ns/mod#")
+    world.ns.zyngui = lilv.Namespace(world, ZYNGUI_NS)
+    lv2_generation += 1
+    zyngui_widget_cache.clear()
 
 
 # ------------------------------------------------------------------------------
@@ -236,6 +284,7 @@ def get_engines():
     if not mtime or not engines_mtime or engines_mtime != mtime:
         return load_engines()
     else:
+        check_lv2_changes()
         return engines
 
 
@@ -360,12 +409,75 @@ def get_engine_description(key):
         "Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."]
     return description[randrange(4)]
 
+def is_plugin_supported(plugin_uri):
+    """Check if a plugin works in the detected RBPi version (without loading plugin data)"""
+    return rbpi_version_number >= 5 or plugin_uri not in rpi5_plugins
+
+
+def get_plugin_data_signature(plugin):
+    """Get a cheap signature of the plugin's RDF data files (path, mtime & size).
+    Doesn't load the plugin data: data URIs are known after world.load_all()."""
+    sig = []
+    # Collection's Iter is not iterable in list comprehensions => use a plain for loop
+    for uri in plugin.get_data_uris():
+        fpath = urllib.parse.unquote(str(uri)[7:])
+        try:
+            st = os.stat(fpath)
+            sig.append([fpath, st.st_mtime_ns, st.st_size])
+        except OSError:
+            sig.append([fpath, None, None])
+    return sig
+
+
+def load_plugin_info_cache():
+    try:
+        with open(LV2_PLUGIN_INFO_CACHE_FILE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logging.warning(f"Can't load LV2 plugin info cache => {e}")
+    return {}
+
+
+def save_plugin_info_cache(cache):
+    try:
+        with open(LV2_PLUGIN_INFO_CACHE_FILE, 'w') as f:
+            json.dump(cache, f, indent=0)
+    except Exception as e:
+        logging.error(f"Can't save LV2 plugin info cache => {e}")
+
+
+def get_plugin_info(plugin, cache):
+    """Get the plugin info needed by the engines DB, using the cache when the plugin data files didn't change.
+    Querying lilv for a plugin loads & parses all its data files (it can take several seconds and
+    hundreds of MB for plugins with big TTL files), so it's avoided whenever possible.
+    plugin : lilv plugin
+    cache : plugin info cache dict, indexed by URI (not modified)
+    Returns a dict {'SIG', 'NAME', 'TYPE', 'CAT', 'UI', 'DESCR'}
+    """
+    sig = get_plugin_data_signature(plugin)
+    info = cache.get(str(plugin.get_uri()))
+    if info and info.get('SIG') == sig:
+        return info
+    return {
+        'SIG': sig,
+        'NAME': str(plugin.get_name()),
+        'TYPE': get_plugin_type(plugin).value,
+        'CAT': get_plugin_cat(plugin),
+        'UI': get_plugin_ui(plugin),
+        'DESCR': get_plugin_description(plugin)
+    }
+
+
 def get_info_from_ttl(bundle_path):
-    """ Get a dictionary of info about each plugin from ttl files in a bundle 
+    """ Get a dictionary of info about each plugin from ttl files in a bundle
     Args:
         path: Path to .lv2 directory
     Returns: Dictionary of info, indexed by plugin uri
     """
+    # Imported here because it's slow to import and only needed when installing plugins
+    from rdflib import Graph, Namespace, RDF
 
     info = {}
     g = Graph()
@@ -554,16 +666,19 @@ def generate_engines_config_file(refresh=True, reset_rankings=None):
         i += 1
 
     # Add LV2 plugins
+    plugin_info_cache = load_plugin_info_cache()
+    new_plugin_info_cache = {}
     for plugin in world.get_all_plugins():
         try:
-            engine_name = str(plugin.get_name())
             engine_uri = str(plugin.get_uri())
+            # Skip plugins that doesn't work in the detected RBPi version (before loading their data!)
+            if not is_plugin_supported(engine_uri):
+                continue
+            plugin_info = get_plugin_info(plugin, plugin_info_cache)
+            new_plugin_info_cache[engine_uri] = plugin_info
+            engine_name = plugin_info['NAME']
         except Exception as e:
             logging.warning(f"Can't get basic info for plugin => {e}")
-            continue
-
-        # Skip plugins that doesn't work in the detected RBPi version
-        if rbpi_version_number < 5 and engine_uri in rpi5_plugins:
             continue
 
         key = f"JV/{engine_name}"
@@ -576,7 +691,7 @@ def generate_engines_config_file(refresh=True, reset_rankings=None):
                 try:
                     engine_cat = lv2class2engcat[engine_cat]
                 except:
-                    engine_cat = get_plugin_cat(plugin)
+                    engine_cat = plugin_info['CAT']
             engine_index = engines[key]['INDEX']
             engine_descr = engines[key]['DESCR']
             engine_quality = engines[key]['QUALITY']
@@ -589,8 +704,8 @@ def generate_engines_config_file(refresh=True, reset_rankings=None):
             hash.update(key.encode())
             engine_id = hash.hexdigest()[:10]
             engine_title = engine_name
-            engine_type = get_plugin_type(plugin).value
-            engine_cat = get_plugin_cat(plugin)
+            engine_type = plugin_info['TYPE']
+            engine_cat = plugin_info['CAT']
             engine_index = 9999
             engine_descr = ""
             engine_quality = 0
@@ -599,7 +714,7 @@ def generate_engines_config_file(refresh=True, reset_rankings=None):
 
         if not engine_descr:
             # Get plugin description
-            engine_descr = get_plugin_description(plugin)
+            engine_descr = plugin_info['DESCR']
             # If not, use "Lorem Ipsum" default
             if not engine_descr:
                 engine_descr = get_engine_description(key)
@@ -619,7 +734,7 @@ def generate_engines_config_file(refresh=True, reset_rankings=None):
             'ENABLED': is_engine_enabled(key, False),
             'INDEX': engine_index,
             'URL': engine_uri,
-            'UI': get_plugin_ui(plugin),
+            'UI': plugin_info['UI'],
             'DESCR': engine_descr,
             "QUALITY": engine_quality,
             "COMPLEX": engine_complex,
@@ -627,6 +742,10 @@ def generate_engines_config_file(refresh=True, reset_rankings=None):
         }
         logging.debug("LV2 Plugin '{}' => {}".format(
             engine_name, genengines[key]))
+
+    # Save plugin info cache (only the currently installed plugins), if changed
+    if new_plugin_info_cache != plugin_info_cache:
+        save_plugin_info_cache(new_plugin_info_cache)
 
     try:
         # Sort using title, so user can customize order by changing title from webconf
@@ -692,6 +811,88 @@ def get_plugin_ui(plugin):
     return None
 
 
+def get_plugin_zyngui_widget(plugin_url):
+    """Get the zynthian widget declared for a plugin as a zyngui:widget LV2 UI.
+
+    The UI can be declared in the plugin's bundle or in any other bundle
+    (extension bundle) on LV2_PATH. If several are declared, the one with the
+    highest supported zyngui:apiVersion wins and, with the same version, user
+    widgets (not in ZYNGUI_BUILTIN_WIDGETS_DIR) win over built-in widgets.
+
+    Results are cached until LV2 data is reloaded (see check_lv2_changes).
+
+    plugin_url : plugin URI
+    Returns a dict {'uri', 'fpath', 'bundle', 'api_version', 'help', 'user'} or None
+    """
+    try:
+        return zyngui_widget_cache[plugin_url]
+    except KeyError:
+        pass
+    res = _find_plugin_zyngui_widget(plugin_url)
+    zyngui_widget_cache[plugin_url] = res
+    return res
+
+
+def get_plugin_uis(plugin):
+    """Get the UIs of a plugin, or an empty list if it has none.
+
+    The python bindings' plugin.get_uis() raises AssertionError when the plugin has no UIs
+    (lilv returns NULL), leaving a broken object behind, so check the C result first.
+    """
+    try:
+        c_uis = lilv.c.plugin_get_uis(plugin.plugin)
+    except AttributeError:
+        # Bindings internals changed => use the public API
+        try:
+            return plugin.get_uis()
+        except AssertionError:
+            return []
+    if not c_uis:
+        return []
+    return lilv.UIs(plugin.world, c_uis)
+
+
+def _find_plugin_zyngui_widget(plugin_url):
+    try:
+        plugin = world.get_all_plugins()[world.new_uri(plugin_url)]
+    except Exception:
+        return None
+
+    res = None
+    uis = get_plugin_uis(plugin)
+    for ui in uis:
+        if not ui.is_a(world.ns.zyngui.widget):
+            continue
+        ui_uri = str(ui.get_uri())
+        try:
+            api_version = int(world.get(ui.get_uri(), world.ns.zyngui.apiVersion, None))
+        except Exception:
+            api_version = 1
+        if api_version > ZYNGUI_WIDGET_API_VERSION:
+            logging.warning(f"Zynthian widget <{ui_uri}> requires API version {api_version} (supported {ZYNGUI_WIDGET_API_VERSION}) => ignored")
+            continue
+        fpath = ui.get_binary_uri().get_path()
+        if not os.path.isfile(fpath):
+            logging.warning(f"Zynthian widget <{ui_uri}> module not found: {fpath}")
+            continue
+        help_node = world.get(ui.get_uri(), world.ns.zyngui.help, None)
+        bundle = ui.get_bundle_uri().get_path()
+        info = {
+            'uri': ui_uri,
+            'fpath': fpath,
+            'bundle': bundle,
+            'api_version': api_version,
+            'help': help_node.get_path() if help_node is not None and help_node.is_uri() else None,
+            'user': not os.path.realpath(fpath).startswith(ZYNGUI_BUILTIN_WIDGETS_DIR + os.sep)
+        }
+        if res:
+            logging.info(f"Plugin <{plugin_url}> has several zynthian widgets: <{res['uri']}>, <{ui_uri}>")
+            if (api_version, info['user']) <= (res['api_version'], res['user']):
+                continue
+        res = info
+    return res
+
+
 def get_plugin_type(plugin):
     # Try to determine the plugin type from the LV2 class ...
     try:
@@ -754,20 +955,13 @@ def get_plugin_description(plugin):
 # LV2 Bank/Preset management
 # ------------------------------------------------------------------------------
 
-# workaround to fix segfault:
-def generate_presets_cache_workaround():
-    start = int(round(time.time()))
-    for plugin in world.get_all_plugins():
-        plugin.get_name()
-    logging.info('Workaround took {}s'.format(int(round(time.time())) - start))
-
-
 def generate_all_presets_cache(refresh=True):
     if refresh:
         init_lilv()
 
     for plugin in world.get_all_plugins():
-        _generate_plugin_presets_cache(plugin)
+        if is_plugin_supported(str(plugin.get_uri())):
+            _generate_plugin_presets_cache(plugin)
 
 
 def generate_plugin_presets_cache(plugin_url, refresh=True):
@@ -818,8 +1012,20 @@ def _generate_plugin_presets_cache(plugin):
 
     # Get presets
     presets = plugin.get_related(world.ns.presets.Preset)
+    # Load each preset's data files (rdfs:seeAlso). Many presets usually share the same file
+    # (e.g. a bank file) and each load/unload call is slow, even when there is nothing to do,
+    # so only load a preset if it has files not loaded yet, and unload only those presets.
+    loaded_files = set()
+    loaded_presets = []
     for preset in presets:
-        world.load_resource(preset)
+        preset_files = set()
+        # Collection's Iter is not iterable in comprehensions => use a plain for loop
+        for fnode in world.find_nodes(preset, world.ns.rdfs.seeAlso, None):
+            preset_files.add(str(fnode))
+        if not preset_files <= loaded_files:
+            world.load_resource(preset)
+            loaded_files |= preset_files
+            loaded_presets.append(preset)
 
         label = world.get(preset, world.ns.rdfs.label, None)
         if label is None:
@@ -855,7 +1061,7 @@ def _generate_plugin_presets_cache(plugin):
 
         logging.debug("Preset {} <{}> => <{}>".format(label, bank, preset))
 
-    for preset in presets:
+    for preset in loaded_presets:
         world.unload_resource(preset)
 
     # Sort and Remove empty banks
@@ -891,6 +1097,31 @@ def get_plugin_presets_cache(plugin_name):
 
 def get_plugin_presets(plugin_name):
     return get_plugin_presets_cache(plugin_name)
+
+
+def refresh_plugin_presets_cache(plugin_url, plugin_name):
+    """Regenerate a plugin's presets cache if any of its RDF data files (e.g. presets.ttl) is newer than the cache.
+    A plugin may rewrite its own presets when it is instantiated (e.g. banks following the content it finds), and that
+    changes no LV2_PATH folder, so check_lv2_changes() doesn't see it. Cheap when nothing changed (a few stat calls).
+    Returns True if the cache was regenerated."""
+    if world is None:
+        init_lilv()
+    try:
+        plugin = world.get_all_plugins()[plugin_url]
+    except Exception:
+        return False
+    try:
+        cache_mtime = os.stat(_get_plugin_preset_cache_fpath(plugin_name)).st_mtime_ns
+    except OSError:
+        cache_mtime = None
+    if cache_mtime is not None:
+        newer = [fpath for fpath, mtime, size in get_plugin_data_signature(plugin) if mtime is not None and mtime > cache_mtime]
+        if not newer:
+            return False
+        logging.info(f"LV2 data of '{plugin_name}' changed ({', '.join(newer)}) => regenerating its presets cache")
+    # Reload LV2 data, as lilv keeps the data it has already parsed
+    init_lilv()
+    return generate_plugin_presets_cache(plugin_url, False) is not None
 
 
 def save_plugin_presets_cache(plugin_name, presets_info):
@@ -941,7 +1172,7 @@ def get_plugin_ports(plugin_url):
     wplugins = world.get_all_plugins()
     plugin = wplugins[plugin_url]
 
-    ports_info = {}
+    ports_info = []
     # Control ports
     for i in range(plugin.get_num_ports()):
         control = plugin.get_port_by_index(i)
@@ -1055,8 +1286,7 @@ def get_plugin_ports(plugin_url):
             except:
                 vdef = vmin
 
-            ports_info[i] = {
-                'index': i,
+            ports_info.append({
                 'symbol': symbol,
                 'name': name,
                 'group_index': group_index,
@@ -1085,7 +1315,7 @@ def get_plugin_ports(plugin_url):
                 'not_on_gui': not_on_gui,
                 'display_priority': display_priority,
                 'scale_points': sp
-            }
+            })
             #logging.debug("CONTROL PORT {} => {}".format(i, ports_info[i]))
 
     # Property parameters
@@ -1151,6 +1381,13 @@ def get_plugin_ports(plugin_url):
                         filter = flt_param
                         designation = None
 
+            # Detect Drawbar designation
+            drawbar = None
+            if designation:
+                if designation == "http://lv2plug.in/ns/ext/parameters#drawbar":
+                    drawbar = True
+                    designation = None
+
             is_bypass = False
             bypass_value = 0
             if designation:
@@ -1207,9 +1444,7 @@ def get_plugin_ports(plugin_url):
             group_display_priority = 0
             # logging.debug("Control <{}> has no group.".format(symbol))
 
-        i += 1
-        ports_info[i] = {
-            'index': i,
+        ports_info.append({
             'symbol': symbol,
             'name': name,
             'group_index': group_index,
@@ -1232,12 +1467,13 @@ def get_plugin_ports(plugin_url):
             'path_preload': path_preload,
             'envelope': envelope,
             'filter': filter,
+            'drawbar': drawbar,
             'is_bypass': is_bypass,
             'bypass_value': bypass_value,
             'not_on_gui': not_on_gui,
             'display_priority': display_priority,
             'scale_points': sp
-        }
+        })
         #logging.debug("CONTROL PROPERTY {} => {}".format(i, ports_info[i]))
 
     return ports_info
@@ -1328,7 +1564,6 @@ if __name__ == '__main__':
                     generate_plugin_presets_cache(info['URL'], False)
 
         elif sys.argv[1] == "presets":
-            generate_presets_cache_workaround()
             if len(sys.argv) > 2:
                 for plugin_url in sys.argv[2:]:
                     generate_plugin_presets_cache(plugin_url, False)
@@ -1337,7 +1572,7 @@ if __name__ == '__main__':
 
         elif sys.argv[1] == "ports":
             if len(sys.argv) > 2:
-                print(get_plugin_ports(sys.argv[2]))
+                logging.info(get_plugin_ports(sys.argv[2]))
             else:
                 pass
 
@@ -1369,7 +1604,7 @@ if __name__ == '__main__':
     # get_plugin_ports("http://drumkv1.sourceforge.net/lv2")
 
     # generate_plugin_presets_cache("http://code.google.com/p/amsynth/amsynth")
-    # print(get_plugin_presets("Dexed"))
+    # logging.info(get_plugin_presets("Dexed"))
 
     logging.info('Command took {}s'.format(int(round(time.time())) - gstart))
 

@@ -1,8 +1,42 @@
+/*
+ * ******************************************************************
+ * ZYNTHIAN PROJECT: Step Sequencer Library
+ *
+ * Pattern class providing a sequence of events
+ *
+ * Copyright (C) 2020-2026 Brian Walton <riban@zynthian.org>
+ *                         Fernando Moyano <jofemodo@zynthian.org>
+ *
+ * ******************************************************************
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * For a full copy of the GNU General Public License see the LICENSE.txt file.
+ *
+ * ******************************************************************
+ */
+
 #pragma once
 #include "constants.h"
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <vector>
+
+// Probabilities are kept in [0, 1]. Old snapshots stored some chances scaled twice (e.g. 10000 for 100%): clamped.
+inline float clampChance(float chance) { return chance < 0.0f ? 0.0f : (chance > 1.0f ? 1.0f : chance); }
+
+// True if an event with this probability must be skipped. Compared in float: converting an out-of-range float to an
+// integer is undefined (arm64 saturates, x86-64 wraps, e.g. to 0 => every note skipped)
+inline bool skipByChance(float chance) { return chance < 1.0f && rand() >= chance * float(RAND_MAX); }
 
 #define MAX_STUTTER_SPEED 32
 #define STUTTER_VELFX_NONE 0
@@ -180,9 +214,9 @@ class StepEvent {
         setStutterVelfx(velfx);
         setStutterRamp(ramp);
     }
-    void setPlayChance(float chance) { m_fPlayChance = chance; }
+    void setPlayChance(float chance) { m_fPlayChance = clampChance(chance); }
     void setPlayFreq(uint8_t freq) { m_nPlayFreq = freq; }
-    void setStutterChance(float chance) { m_fStutterChance = chance; }
+    void setStutterChance(float chance) { m_fStutterChance = clampChance(chance); }
     void setStutterFreq(uint8_t freq) { m_nStutterFreq = freq; }
 };
 #pragma pack()
@@ -385,7 +419,7 @@ class Pattern {
     */
     uint8_t getStutterSpeed(uint32_t step, uint8_t note);
 
-    /** @brief  Get note stutter velcity speed FX value
+    /** @brief  Get note stutter velocity speed FX value
         @param  position Quantity of steps from start of pattern at which note starts
         @param  note MIDI note number
         @retval uint8_t velocity speed FX (0=None, 1=fadeIn, 2=fadeOut)

@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
@@ -167,7 +165,7 @@ class zynthian_gui_chain_manager(zynthian_gui_base):
             proc = node["proc"]
         if proc == "chain_options":
             if node["chain_id"] == 0:
-                self.zyngui.screens["chain_options"].set_chain(0)
+                self.zyngui.screens["chain_options"].set_chain(self.chain_manager.get_chain(0))
                 self.zyngui.show_screen(proc)
             else:
                 self.start_moving_chain()
@@ -622,7 +620,8 @@ class zynthian_gui_chain_manager(zynthian_gui_base):
             return
 
         #Scroll the canvas to ensure the selected node is visible.
-        self.canvas.update_idletasks() # Ensure all redrawing has completed
+        # No update_idletasks(): bbox() is valid as soon as items are created/configured, and a Tk
+        # idle flush from a non-main thread runs main-thread idle callbacks while this thread holds screen_lock
         # Get node's coords
         x0, y0, x1, y1 = self.canvas.bbox(node_id)
         # Get view coords

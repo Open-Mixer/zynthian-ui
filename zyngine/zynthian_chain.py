@@ -1,10 +1,9 @@
-# -*- coding: utf-8 -*-
 # *****************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Chain (zynthian_chain)
 #
 # zynthian chain
 #
-# Copyright (C) 2015-2025 Fernando Moyano <jofemodo@zynthian.org>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
 #                         Brian Walton <riban@zynthian.org>
 #
 # *****************************************************************************
@@ -84,8 +83,6 @@ class zynthian_chain:
     def reset(self):
         """ Resets chain, removing all processors
 
-        types : list of processor types for pass-through
-        stop_engines : True to stop unused engines
         Does not change midi/audio thru
         """
 
@@ -202,7 +199,7 @@ class zynthian_chain:
     def init_MPE(self):
         if self.is_synth():
             synth_proc = self.synth_slots[0][0]
-            if synth_proc.eng_code in ("JV/Surge XT", "JV/OB-Xf", "TAL U-No-LX-V2"):
+            if synth_proc.eng_code in ("JV/Surge XT", "JV/OB-Xf", "JV/TAL U-No-LX-V2", "PT"):
                 if self.midi_chan == 0xFFFF:
                     self.init_MPE_zone(0x0, 15)
                 else:
@@ -227,13 +224,14 @@ class zynthian_chain:
     def get_title(self):
         """Get chain title
 
-        Returns : User defined chain title or processor title if not set
+        Returns : User defined chain title or processor name if not set
         """
 
-        if self.title:
-            return self.title
+        parts = self.get_description_parts(basepath=False, preset=False)
+        if parts:
+            return parts[0]
         else:
-            return self.get_description_parts()[0]
+            return ""
 
     def get_description_parts(self, basepath=False, preset=False):
         """Get chain description parts, using synth or first processor
@@ -242,16 +240,6 @@ class zynthian_chain:
             - preset: include the selected preset
         """
         parts = []
-
-        if self.title:
-            parts.append(self.title)
-        elif self.chain_id == 0:
-            parts.append("Main")
-        elif not self.synth_slots and self.audio_thru:
-            if self.zynmixer_proc and self.zynmixer_proc.eng_code == "MR":
-                parts.append(f"Effect Return {self.zynmixer_proc.mixer_chan}")
-            else:
-                parts.append("Audio Input " + ','.join([str(i) for i in self.audio_in]))
 
         if self.synth_slots:
             proc = self.synth_slots[0][0]
@@ -262,17 +250,37 @@ class zynthian_chain:
         else:
             proc = None
 
-        if proc:
-            if basepath:
-                parts.append(proc.get_basepath())
+        if self.title:
+            parts.append(self.title)
+        else:
+            if self.chain_id == 0:
+                parts.append("Main")
+            elif not self.synth_slots and self.audio_thru:
+                if self.zynmixer_proc and self.zynmixer_proc.eng_code == "MR":
+                    parts.append(f"Effect Return {self.zynmixer_proc.mixer_chan}")
+                else:
+                    parts.append("Audio Input " + ','.join([str(i) for i in self.audio_in]))
+            elif proc:
+                if basepath:
+                    parts.append(proc.get_basepath())
+                else:
+                    name = proc.get_name()
+                    if name:
+                        parts.append(name)
+
+        if proc and preset:
+            if len(proc.bank_list) > 1:
+                bn = proc.get_bank_name()
+                if not bn:
+                    bn = ""
             else:
-                name = proc.get_name()
-                if name:
-                    parts.append(name)
-            if preset:
-                preset_name = proc.get_preset_name()
-                if preset_name:
-                    parts.append(preset_name)
+                bn = ""
+            parts.append(bn)
+
+            pn = proc.get_preset_name()
+            if not pn:
+                pn = ""
+            parts.append(pn)
 
         if not parts:
             if self.synth_slots:
@@ -827,7 +835,7 @@ class zynthian_chain:
                     slot2 = s
                     par2 = u
 
-        if par1 == None or par2 == None or slot1 == None or slot2 == None:
+        if par1 is None or par2 is None or slot1 is None or slot2 is None:
             logging.error("processor not found")
             return False
         slots[slot1][par1] = processor2

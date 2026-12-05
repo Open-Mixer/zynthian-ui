@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian GUI
 #
@@ -29,6 +27,7 @@ from datetime import datetime
 
 # Zynthian specific modules
 from zyngine import zynthian_controller
+from zyngine.zynthian_signal_manager import zynsigman
 from zyngui import zynthian_gui_config
 from zyngui.zynthian_gui_base import zynthian_gui_base
 from zyngui.zynthian_gui_controller import zynthian_gui_controller
@@ -81,7 +80,10 @@ class zynthian_gui_selector(zynthian_gui_base):
             fg=self.lb_fg,
             selectbackground=zynthian_gui_config.color_ctrl_bg_on,
             selectforeground=zynthian_gui_config.color_ctrl_tx,
-            selectmode=tkinter.SINGLE)
+            selectmode=tkinter.SINGLE,
+            exportselection=False)  # Else selecting in another listbox clears this one's selection
+        self.listbox_height = 1
+        self.listbox.bind("<Configure>", self.cb_listbox_configure)
 
         # Configure layout
         self.tiny_ctrls = tiny_ctrls
@@ -283,6 +285,7 @@ class zynthian_gui_selector(zynthian_gui_base):
         self.fill_listbox()
         self.select()
         self.last_index_change_ts = datetime.min
+        zynsigman.send(zynsigman.S_GUI, zynsigman.SS_GUI_VIEW_LIST, view=self)
 
     def update_list(self):
         if self.shown:
@@ -294,10 +297,8 @@ class zynthian_gui_selector(zynthian_gui_base):
     def get_cursel(self):
         cursel = self.listbox.curselection()
         if len(cursel) > 0:
-            index = int(cursel[0])
-        else:
-            index = 0
-        return index
+            return int(cursel[0])
+        return self.index
 
     def select_listbox(self, index, see=True):
         if index <= 0:
@@ -312,7 +313,10 @@ class zynthian_gui_selector(zynthian_gui_base):
         no_div = new_index == index
         self._select_listbox(new_index, see=see)
         if self.shown and self.zyngui.tts:
-            tts_text = self.list_data[new_index][2] + tts
+            try:
+                tts_text = self.list_data[new_index][2] + tts
+            except:
+                return
             if self.last_tts == tts_text:
                 return
             self.last_tts = tts_text
@@ -327,18 +331,30 @@ class zynthian_gui_selector(zynthian_gui_base):
         self.listbox.selection_set(index)
         # Set window
         if see:
-            # Restore vertical position
-            self.listbox.yview_moveto(self.scroll_y)
-            # Show next/previous item when scrolling but ensure selected item is in view
-            self.listbox.see(index + 1)
-            self.listbox.see(index - 1)
-            self.listbox.see(index)
-            self.scroll_y = self.listbox.yview()[0]  # Save vertical position
-            if self.listbox.bbox(index):
-                self.list_entry_height = self.listbox.bbox(index)[3]
+            self.see_listbox(index)
         # Set index value
         self.index = index
         self.last_index_change_ts = datetime.now()
+        zynsigman.send(zynsigman.S_GUI, zynsigman.SS_GUI_VIEW_SELECT, view=self)
+
+    def see_listbox(self, index):
+        """Scroll the listbox so that the item at index and its neighbours are visible"""
+        # Restore vertical position
+        self.listbox.yview_moveto(self.scroll_y)
+        # Show next/previous item when scrolling but ensure selected item is in view
+        self.listbox.see(index + 1)
+        self.listbox.see(index - 1)
+        self.listbox.see(index)
+        self.scroll_y = self.listbox.yview()[0]  # Save vertical position
+        if self.listbox.bbox(index):
+            self.list_entry_height = self.listbox.bbox(index)[3]
+
+    def cb_listbox_configure(self, event):
+        # Keep the selected item and its neighbours in view when the listbox is resized.
+        # The first sizes of a new view may be transient (layout not settled yet).
+        if event.height != self.listbox_height:
+            self.listbox_height = event.height
+            self.see_listbox(self.index)
 
     def select_listbox_by_name(self, name):
         names = self.listbox.get(0, self.listbox.size())
@@ -542,10 +558,21 @@ class zynthian_gui_selector(zynthian_gui_base):
                 self.zyngui.zynswitch_defered('L', 2)
             """
 
-    def get_help_fpath(self):
+    state_key = "zyngui_selector"
+
+    def get_state(self, what="all"):
+        if what == "select":
+            return {"selected": self.index}
+        return {"items": [str(row[2]) for row in self.list_data], "selected": self.index}
+
+    def get_help_fpath(self, screen):
+        """ Candidate help pages for this view, from the most specific to the most generic
+
+        screen : name of the view shown (several views can share a screen object)
+        """
         if self.param_editor_zctrl:
-            return "parameter_editor.html"
-        return "selector.html"
+            return ["parameter_editor.html"]
+        return [f"{screen}.html", "selector.html"]
 
     # --------------------------------------------------------------------------
     # ZynVoice TTS

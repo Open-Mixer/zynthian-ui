@@ -1,13 +1,11 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 # ******************************************************************************
 # ZYNTHIAN PROJECT: Zynthian Control Device Driver
 #
 # Zynthian Control Device Driver for generic MIDI devices
 # A simple chorder implemented with mididings.
 #
-# Copyright (C) 2015-2025 Fernando Moyano <jofemodo@zynthian.org>
-#                         Brian Walton <brian@riban.co.uk>
+# Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
+#                         Brian Walton <riban@zynthian.org>
 #
 # ******************************************************************************
 #
@@ -46,6 +44,7 @@ class zynthian_ctrldev_generic_chorder(zynthian_ctrldev_base):
     def midiproc_task(self, jackname):
         zynthian_ctrldev_base.midiproc_task_reset_signal_handlers()
 
+        # Imported here so that mididings is only loaded in this forked process, not in the main UI process
         import mididings
 
         mididings.config(
