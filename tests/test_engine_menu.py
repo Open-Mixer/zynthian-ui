@@ -47,12 +47,8 @@ class selector:
 def load_screen():
     gui_config = stand_in("zyngui.zynthian_gui_config", color_tx_off="#grey", color_warn="#warn", color_panel_bg="#bg",
                           color_panel_tx="#tx", layout={"ctrl_order": []})
-    # tkinter.font: the screen fits its category list's font (fit_categories); a stand-in font measures every text 0 px
-    tk = stand_in("tkinter", END="end")
-    tk.font = stand_in("tkinter.font", Font=mock.MagicMock(return_value=mock.MagicMock(measure=lambda text: 0)))
     modules = {
-        "tkinter": tk,
-        "tkinter.font": tk.font,
+        "tkinter": stand_in("tkinter", END="end"),
         "zyngui": stand_in("zyngui", __path__=[], zynthian_gui_config=gui_config),
         "zyngui.zynthian_gui_config": gui_config,
         "zyngui.zynthian_gui_base": stand_in("zyngui.zynthian_gui_base", zynthian_gui_base=object),
