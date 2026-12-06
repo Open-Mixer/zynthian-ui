@@ -16,11 +16,9 @@ zyngine/zynthian_chain_manager.py reply.plugin-hostd.worker-spawn 1 issue=Open-M
 # a verb or a line compared with a decoded word
 zyngine/zynthian_engine_plugin_hostd.py hide_external_ui 1 issue=Open-Mixer/plugin-hostd-protocol#24
 zyngine/zynthian_engine_plugin_hostd.py show_external_ui 2 issue=Open-Mixer/plugin-hostd-protocol#24
-zyngine/zynthian_omx_panel_data.py output_set 1 issue=Open-Mixer/plugin-hostd-protocol#24
 
 # a grouping reason compared with a decoded word
 zyngine/zynthian_engine_plugin_hostd.py grouping-off 1 issue=Open-Mixer/plugin-hostd#67
-zyngine/zynthian_plugin_hostd_grouping.py plan-refused 1 issue=Open-Mixer/plugin-hostd#67
 
 # a word the owners' domains newly declare (the sorting pass): the worker's binary, a word of plugin-hostd's domain
 # qualification

@@ -206,10 +206,11 @@ def curve_stems(reply):
     return stems if len(stems) == n else None
 
 
-def output_set(line):
-    """A feedback line 'output_set <instance> <symbol> <value>' as (instance, symbol, value); None for any other."""
+def output_set(line, verb):
+    """A feedback line '<verb> <instance> <symbol> <value>' as (instance, symbol, value); None for any other. verb is the
+    feedback line's word as plugin-hostd's client declares it (its verb.output_set), never a word typed here."""
     words = line.split()
-    if len(words) != 4 or words[0] != "output_set":
+    if len(words) != 4 or words[0] != verb:
         return None
     try:
         return int(words[1]), words[2], float(words[3])

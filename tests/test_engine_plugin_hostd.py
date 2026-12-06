@@ -367,6 +367,20 @@ class test_protocol(plugin_hostd_case):
     def codes(self, table, directory, needs=()):
         return ph.zynthian_plugin_hostd_protocol.reply_codes(needs=needs, table=table, directory=directory)
 
+    def test_whether_a_refusal_is_transient_is_the_tables_declaration(self):
+        # plugin-hostd-protocol#23: the table marks a code transient; nothing here lists one
+        table, directory = self.declared({"reply.test.later": -771, "reply.test.never": -772})
+        with open(table) as f:
+            data = json.load(f)
+        data["reply_codes"][0]["transient"] = True
+        with open(table, "w") as f:
+            json.dump(data, f)
+        p = self.codes(table, directory)
+        self.assertTrue(p.transient(-771))
+        self.assertTrue(p.transient("reply.test.later"), "by its name as by its number")
+        self.assertFalse(p.transient(-772))
+        self.assertFalse(p.transient(-779), "a code the table does not declare is not transient")
+
     def test_a_code_is_named_by_the_file_not_by_the_engine(self):
         p = self.codes(*self.declared(
             {"reply.test.odd": -777},

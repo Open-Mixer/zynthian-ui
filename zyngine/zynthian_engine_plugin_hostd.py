@@ -293,7 +293,7 @@ class plugin_hostd_feedback:
             buf += chunk
             *lines, buf = buf.split(b"\0")
             for line in lines:
-                out = panel_data.output_set(line.decode(errors="replace"))
+                out = panel_data.output_set(line.decode(errors="replace"), protocol.client.verb.output_set)
                 if out:
                     self.values[out[:2]] = out[2]
 
@@ -1230,16 +1230,14 @@ def unit_symbols():
             units = json.load(f)["components"]["schemas"]["PARAM_UNITS"]["oneOf"]
         return {u["const"]: u["x-symbol"] for u in units}
     except (TypeError, OSError, ValueError, KeyError) as e:
-        log_once("unit symbols", "the contract's unit symbols are not readable (%s, %s): a unit is shown as its word", path, e)
+        log_once("unit symbols", "the contract's unit symbols are not readable (%s, %s): no unit is shown", path, e)
         return {}
 
 
 def unit_symbol(word):
-    """The symbol a unit word (param_info's, a descriptor travel's) is shown as: the contract's, verbatim; nothing for no
-    unit; a word the contract does not list as it is."""
-    if word in (None, "", "-", "unknown"):
-        return ""
-    return unit_symbols().get(word, word)
+    """The symbol a unit word (param_info's, a descriptor travel's) is shown as: the contract's, verbatim; nothing for the
+    unit-less word, for no unit and for a word the contract does not list (PARAM_UNITS is the one list of units)."""
+    return unit_symbols().get(word) or ""
 
 
 def control_title(label, unit):
