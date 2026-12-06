@@ -1047,7 +1047,7 @@ class test_grouping_texts(unittest.TestCase):
         declared = grouping.declared_words()
         self.assertIsNotNone(declared, "plugin-hostd's grouping.json is installed")
         self.assertFalse(hasattr(grouping, "TEXTS"), "no text is typed here")
-        for word in declared - {grouping.PLAN_REFUSED}:
+        for word in declared - {grouping.GroupingReason.PLAN_REFUSED}:
             self.assertEqual(grouping.text(word), grouping.declared()[word])
             self.assertFalse(grouping.text(word).startswith("Not grouped: " + word), word)
 
