@@ -42,8 +42,10 @@ class titles_are_not_camel_split(unittest.TestCase):
     def drawn_title(self, zctrl, title):
         module = load_gui_controller()
         drawn = []
+        # word_wrap: the fork's set_text asks it for the wrap width (00635f5d); the stand-in keeps the title's width
         ctrl = types.SimpleNamespace(hidden=False, zctrl=zctrl, label_title=1, title_width=100, title_height=20,
-                                     itemconfigure=lambda obj, text, font: drawn.append(text))
+                                     word_wrap=lambda title, font, width: width,
+                                     itemconfigure=lambda obj, text, font, **kw: drawn.append(text))
         ctrl.set_text = lambda *a, **k: module.zynthian_gui_controller.set_text(ctrl, *a, **k)
         with mock.patch.object(module, "get_cached_font_size", return_value=12), mock.patch.object(module, "tkFont"):
             module.zynthian_gui_controller.set_title(ctrl, title)
