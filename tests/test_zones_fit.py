@@ -181,6 +181,13 @@ class Selector:
             self.listbox.insert(tkinter.END, row[2])
 
 
+class Base:
+    """zynthian_gui_base's part the engine screen's update_layout leans on: nothing (the grid is the screen's own)."""
+
+    def update_layout(self):
+        pass
+
+
 def load_engine(kit):
     import tkinter
     from tests.test_ui_look_widgets import STOCK, config_under
@@ -194,7 +201,7 @@ def load_engine(kit):
     modules = {
         "zyngui": stand_in("zyngui", __path__=[os.path.join(ROOT, "zyngui")], zynthian_gui_config=gui_config),
         "zyngui.zynthian_gui_config": gui_config,
-        "zyngui.zynthian_gui_base": stand_in("zyngui.zynthian_gui_base", zynthian_gui_base=object),
+        "zyngui.zynthian_gui_base": stand_in("zyngui.zynthian_gui_base", zynthian_gui_base=Base),
         "zyngui.zynthian_gui_selector": stand_in("zyngui.zynthian_gui_selector", zynthian_gui_selector=Selector),
         "zyngui.zynthian_gui_controller": stand_in("zyngui.zynthian_gui_controller", zynthian_gui_controller=object),
         "zyngine.zynthian_lv2": stand_in("zyngine.zynthian_lv2", engines_by_type={}, engine_type_title={}),
@@ -250,10 +257,14 @@ class EngineScreen:
         s.estimator = estimate.estimator(lambda rate, quantum, refs: EST)
         s.build_estimate_label()
         s.build_info_card()
+        s.update_layout()  # the screen's own grid: its three columns at 0.21, 0.5 and 0.29 of the width, as on the Pi
         self.card_w = int(self.W * s.layout["ctrl_width"])
         self.cost_h = s.estimate_label.winfo_reqheight()
         self.card_h = self.body - self.cost_h
         s.info_canvas.configure(width=self.card_w, height=self.card_h)
+        root.update()  # mapped: the card is the size the grid gives it, which is what the Pi draws in
+        assert (s.info_canvas.winfo_width(), s.info_canvas.winfo_height()) == (self.card_w, self.card_h), \
+            f"the grid gave the card {s.info_canvas.winfo_width()}x{s.info_canvas.winfo_height()}, not {self.card_w}x{self.card_h}"
         self.s, self.estimate = s, estimate
 
     def show(self, name):
