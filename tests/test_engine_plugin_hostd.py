@@ -65,6 +65,7 @@ sys.modules["zyngine"].zynthian_lv2 = _lv2
 # presets; a test sets it, and a plugin it does not name has none
 LV2_PRESETS = {}
 _lv2.get_plugin_presets_cache = lambda name: LV2_PRESETS.get(name, {})
+_lv2.refresh_plugin_presets_cache = lambda url, name: False  # the plugin rewrote nothing
 
 # the module, not the class: zyngine/__init__'s star import binds zyngine.zynthian_engine_plugin_hostd to its class
 ph = importlib.import_module("zyngine.zynthian_engine_plugin_hostd")
@@ -166,7 +167,8 @@ class plugin_hostd_case(unittest.TestCase):
         # and preset cache are this file's stand-ins for each test
         lv2 = sys.modules["zyngine.zynthian_lv2"]
         for name, value in (("get_plugin_ports", lambda uri: LV2_PORTS.get(uri, [])),
-                            ("get_plugin_presets_cache", lambda name: LV2_PRESETS.get(name, {}))):
+                            ("get_plugin_presets_cache", lambda name: LV2_PRESETS.get(name, {})),
+                            ("refresh_plugin_presets_cache", lambda url, name: False)):
             patcher = mock.patch.object(lv2, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -702,6 +704,73 @@ class test_processor(plugin_hostd_case):
             self.assertTrue(proc.engine.set_preset(proc, mine[0]))
             self.assertEqual(proc.controllers_dict["gain"].value, -2.0)
             self.assertNotIn("preset_list 1000", fake.lines, "an LV2 plugin's presets are not asked of the worker")
+
+    def test_an_lv2_plugin_that_rewrote_its_presets_shows_the_new_ones(self):
+        """zynthian_lv2 makes the presets cache again when the plugin rewrote its presets (refresh_plugin_presets_cache,
+        as jalv asks it): the list is read after that, so it shows what the plugin wrote."""
+        self.serve()
+        proc = self.add(self.chain(), "PH/Amp")
+        asked = []
+
+        def refresh(url, name):
+            asked.append((url, name))
+            LV2_PRESETS["Amp"] = {"Bundle": {"bank_url": None, "presets": [{"label": "Written", "url": "urn:test:amp#written"}]}}
+            return True
+        self.addCleanup(LV2_PRESETS.clear)
+        with mock.patch.object(sys.modules["zyngine.zynthian_lv2"], "refresh_plugin_presets_cache", refresh):
+            factory = proc.engine.get_preset_list(proc.engine.get_bank_list(proc)[0], proc)
+        self.assertEqual(asked[0], ("urn:test:amp", "Amp"))
+        self.assertEqual([(p[0], p[2]) for p in factory], [("urn:test:amp#written", "Written")])
+
+    def amp_with_trigger(self, low, high, default):
+        """The Amp with a port "fire" of this range, declared pprops:trigger by its TTL (zynthian_lv2's is_trigger)."""
+        params = dict(fake_plugins["urn:test:amp"]["params"], fire=("-", "linear", low, high, default))
+        patcher = mock.patch.dict(fake_plugins["urn:test:amp"], params=params)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ports = list(LV2_PORTS["urn:test:amp"])
+        ports.append({"symbol": "fire", "name": "Fire", "value": default, "range": {"min": low, "max": high, "default": default},
+                      "is_integer": False, "is_toggled": False, "is_trigger": True})
+        patcher = mock.patch.dict(LV2_PORTS, {"urn:test:amp": ports})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        fake = self.serve()
+        return fake, self.add(self.chain(), "PH/Amp")
+
+    @staticmethod
+    def fired(fake):
+        """The values the engine set the trigger port to, in order."""
+        return [float(line.split()[-1]) for line in fake.lines if line.startswith("param_set 1000 fire ")]
+
+    def test_an_lv2_trigger_fires_its_value_then_rests_at_its_default(self):
+        fake, proc = self.amp_with_trigger(0.0, 1.0, 0.0)
+        fire = proc.controllers_dict["fire"]
+        self.assertTrue(fire.is_trigger and not fire.is_toggle)
+        self.assertEqual((fire.get_trigger_rest(), fire.labels), (0.0, ["trig"]), "a one-shot rests at its default")
+        self.assertIsNone(fire.position_law, "a trigger follows no position law")
+        fire.set_value(1.0)
+        self.assertEqual(fire.value, 0.0, "the controller rests again at once")
+        wait_for(lambda: self.fired(fake) == [1.0, 0.0], "the firing and its reset")
+        self.assertEqual(fake.params[1000]["fire"], 0.0, "the port is back at its rest value")
+
+    def test_an_lv2_trigger_either_side_of_its_rest_is_a_nudge(self):
+        fake, proc = self.amp_with_trigger(-1.0, 1.0, 0.0)
+        fire = proc.controllers_dict["fire"]
+        self.assertTrue(fire.is_nudge_trigger())
+        fire.nudge(-1)
+        wait_for(lambda: self.fired(fake) == [-1.0, 0.0], "a step down fires the minimum, then rests")
+
+    def test_a_quoted_unit_of_param_info_is_one_word(self):
+        """param_info's unit is a word of the protocol's grammar: quoted when it holds a space, and read as one word, so
+        the scale and the range after it are read where they are."""
+        params = dict(fake_plugins["urn:test:amp"]["params"], gain=('"dB FS"', "linear", -30.0, 6.0, -3.0))
+        patcher = mock.patch.dict(fake_plugins["urn:test:amp"], params=params)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.serve()
+        gain = self.add(self.chain(), "PH/Amp").controllers_dict["gain"]
+        self.assertEqual((gain.value_min, gain.value_max, gain.value_default), (-30.0, 6.0, -3.0))
+        self.assertFalse(gain.is_logarithmic)
 
     def test_a_path_with_spaces_goes_to_the_daemon_as_one_word(self):
         """add takes a clap: uri's path percent-encoded or quoted (phd_add_uri): two spaces are not one."""

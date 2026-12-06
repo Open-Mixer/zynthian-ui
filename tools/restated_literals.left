@@ -6,20 +6,3 @@
 # Not here (docs/restated-declarations.md): the name argument of a call into the owner's library and a host's id (rule
 # 1, ruling D22), and a word an owner only mirrors from an external standard (rule 2: a domain item of x-kind terms with
 # its x-spec, such as the CLAP feature words the catalogue maps to its categories).
-
-# the four refusals the chain manager treats as transient: a table of codes, which the owner is to publish as a class
-zyngine/zynthian_chain_manager.py reply.plugin-hostd.gave-up 1 issue=Open-Mixer/plugin-hostd-protocol#23
-zyngine/zynthian_chain_manager.py reply.plugin-hostd.pin-refused 1 issue=Open-Mixer/plugin-hostd-protocol#23
-zyngine/zynthian_chain_manager.py reply.plugin-hostd.verb-dropped 1 issue=Open-Mixer/plugin-hostd-protocol#23
-zyngine/zynthian_chain_manager.py reply.plugin-hostd.worker-spawn 1 issue=Open-Mixer/plugin-hostd-protocol#23
-
-# a verb or a line compared with a decoded word
-zyngine/zynthian_engine_plugin_hostd.py hide_external_ui 1 issue=Open-Mixer/plugin-hostd-protocol#24
-zyngine/zynthian_engine_plugin_hostd.py show_external_ui 2 issue=Open-Mixer/plugin-hostd-protocol#24
-
-# a grouping reason compared with a decoded word
-zyngine/zynthian_engine_plugin_hostd.py grouping-off 1 issue=Open-Mixer/plugin-hostd#67
-
-# a word the owners' domains newly declare (the sorting pass): the worker's binary, a word of plugin-hostd's domain
-# qualification
-zyngine/zynthian_engine_plugin_hostd.py omx-clap-host 1 issue=Open-Mixer/zynthian-ui#105

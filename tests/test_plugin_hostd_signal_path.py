@@ -663,7 +663,7 @@ class test_a_run_ends_where_the_width_changes(signal_path_case):
 
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.dict(ph.mono_in_stereo_cache, {"omx-clap-host": False})  # a worker that does not declare mono_in_stereo
+        patcher = mock.patch.dict(ph.mono_in_stereo_cache, {ph.clap_worker(): False})  # a worker that does not declare mono_in_stereo
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -688,7 +688,7 @@ class test_a_mono_effect_runs_inside_a_stereo_run(test_a_run_ends_where_the_widt
 
     def setUp(self):
         super().setUp()
-        ph.mono_in_stereo_cache["omx-clap-host"] = True
+        ph.mono_in_stereo_cache[ph.clap_worker()] = True
 
     def test_a_mono_effect_between_stereo_ones_groups_nothing(self):
         fake = self.serve_widths()
@@ -731,6 +731,24 @@ class test_the_worker_declares_mono_in_stereo(unittest.TestCase):
     def test_no_binary_is_no(self):
         with mock.patch.dict(ph.mono_in_stereo_cache, clear=True), \
              mock.patch.object(ph.subprocess, "run", side_effect=OSError("no such file")):
+            self.assertFalse(ph.mono_in_stereo())
+
+    def test_the_worker_asked_is_the_one_the_daemons_configuration_names(self):
+        # the daemon's installed protocol file names its CLAP worker (config clap_host): no program name is typed here
+        self.assertTrue(ph.clap_worker(), "the daemon's protocol file declares clap_host's default")
+        asked = []
+
+        def run(argv, **kw):
+            asked.append(argv[0])
+            return mock.Mock(stdout="", stderr="", returncode=0)
+        with mock.patch.dict(ph.mono_in_stereo_cache, clear=True), mock.patch.object(ph.subprocess, "run", side_effect=run), \
+             mock.patch.object(ph.zynthian_plugin_hostd_protocol, "config_default", lambda key: {"clap_host": "a-worker"}[key]):
+            ph.mono_in_stereo()
+        self.assertEqual(set(asked), {"a-worker"})
+
+    def test_no_worker_named_is_no(self):
+        with mock.patch.dict(ph.mono_in_stereo_cache, clear=True), \
+             mock.patch.object(ph.zynthian_plugin_hostd_protocol, "config_default", lambda key: None):
             self.assertFalse(ph.mono_in_stereo())
 
 
