@@ -655,12 +655,7 @@ class TheRemovals(unittest.TestCase):
         self.assertIn("python3-pil", text)
         self.assertIn("no PIL", text, "a skipped Tk test ran nothing: CI refuses it")
         self.assertNotIn("drawn-controller", text, "the guard's words are the Tk look's")
-        # the suite runs with no display: only the zones fit step (tests/test_zones_fit.py, #219) runs under Xvfb
-        suite = next(line for line in text.splitlines() if "python3 -m pytest" in line and " tests/ " in line)
-        self.assertNotIn("xvfb", suite.lower(), "the Tk tests need no display")
-        for line in text.splitlines():
-            if "xvfb-run" in line:
-                self.assertIn("tests/test_zones_fit.py", line, "only the fit test runs under a display")
+        self.assertNotIn("xvfb", text.lower(), "the Tk tests need no display")
 
 
 class WhatCIMustHave(unittest.TestCase):
