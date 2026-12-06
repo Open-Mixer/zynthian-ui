@@ -46,8 +46,13 @@ def zyncoder_dir():
 # So every inherited ZYNTHIAN_* variable is dropped (only the suite's own ZYNTHIAN_TEST_* switches
 # are kept), the directories are pinned to a throw-away sandbox, and tests/write_guard.py refuses
 # any write to the real locations (the inherited directories included).
+# The fork's tests read three inputs that come from OUTSIDE the repository (plugin-db's golden answers, omx-panel's
+# gesture table and omx-dsp's meter view door), named by these variables; CI exports them. They name read-only
+# fixtures, never a Zynthian location, so they are kept.
+FORK_TEST_INPUTS = ("ZYNTHIAN_PLUGIN_DB_GOLDEN", "ZYNTHIAN_OMX_GESTURES", "ZYNTHIAN_OMX_METER_VIEW")
 INHERITED_ZYNTHIAN_ENV = {k: os.environ.pop(k) for k in list(os.environ)
-                          if k.startswith("ZYNTHIAN_") and not k.startswith("ZYNTHIAN_TEST_")}
+                          if k.startswith("ZYNTHIAN_") and not k.startswith("ZYNTHIAN_TEST_")
+                          and k not in FORK_TEST_INPUTS}
 SANDBOX = Path(tempfile.mkdtemp(prefix="zynthian-tests-"))
 atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
 
@@ -110,7 +115,9 @@ def stub_missing_modules():
     for name in STUB_IF_MISSING:
         try:
             importlib.import_module(name)
-        except ImportError:
+        except (ImportError, OSError):
+            # OSError: the binding is installed but cannot load its library. Debian's python3-lilv loads
+            # "liblilv-0.so", the name only liblilv-dev provides, so beside liblilv-0-0 alone its import raises.
             sys.modules[name] = mock.MagicMock(name=f"stub:{name}")
             stubbed.append(name)
     return stubbed

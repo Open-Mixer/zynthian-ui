@@ -94,6 +94,35 @@ class zynthian_gui_processor_options(zynthian_gui_selector_info):
         #self.list_data.append((self.control_view, None, "Control View"))
         # Processor info
         self.list_data.append((self.show_details, None, "Info", ["Show information about this processor.", "info.png"]))
+        grouping = getattr(self.processor.engine, "grouping_text", lambda: None)()
+        if grouping:
+            self.list_data.append((self.show_grouping, None, "Grouping", [grouping, "info.png"]))
+
+        engine = self.processor.engine
+        if getattr(engine, "has_window", lambda: False)():
+            title = "Hide plugin window" if engine.window_shown() else "Show plugin window"
+            self.list_data.append((self.toggle_window, None, title,
+                                   ["Show or hide the plugin's own window on the display.", "info.png"]))
+
+        compare = getattr(engine, "compare_options", lambda: [])()
+        if compare:
+            self.list_data.append((None, None, "> Compare"))
+            for step, title, info in compare:
+                self.list_data.append((self.compare_step, step, title, [info, "info.png"]))
+
+        spectrum = getattr(engine, "rta_options", lambda: [])()
+        if spectrum:
+            self.list_data.append((None, None, "> Spectrum"))
+            for word, title, info in spectrum:
+                self.list_data.append((self.choose_rta, word, title, [info, "info.png"]))
+            for word, title, info in getattr(engine, "rta_draw_options", lambda: [])():
+                self.list_data.append((self.choose_rta_draw, word, title, [info, "info.png"]))
+
+        placement = getattr(engine, "placement_options", lambda: [])()
+        if placement:
+            self.list_data.append((None, None, "> Advanced: Placement"))
+            for mode, title, info in placement:
+                self.list_data.append((self.choose_placement, mode, title, [info, "info.png"]))
 
         self.list_data.append((None, None, "> Add to chain"))
         len_check = len(self.list_data)
@@ -142,6 +171,38 @@ class zynthian_gui_processor_options(zynthian_gui_selector_info):
 
     def show_details(self):
         self.zyngui.screens["engine"].show_details(self.processor.eng_code)
+
+    def show_grouping(self):
+        self.zyngui.show_info(self.processor.engine.grouping_text())
+
+    def compare_step(self, step):
+        failure = self.processor.engine.compare_step(step)
+        if failure:
+            self.zyngui.show_info(f"Compare: {failure}")
+        self.update_list()
+
+    def choose_rta(self, word):
+        self.processor.engine.choose_rta(word)
+        self.update_list()
+
+    def choose_placement(self, mode):
+        """Move the plugin where the person chose, after the warning that a move restarts it; the reason line, or the
+        refusal by name, said after it."""
+        self.zyngui.show_confirm(self.processor.engine.place_warning(), self.place_confirmed, mode)
+
+    def place_confirmed(self, mode):
+        failure = self.processor.engine.place(mode)
+        self.zyngui.show_info(failure or self.processor.engine.placement_text() or "Placement taken.")
+
+    def choose_rta_draw(self, word):
+        self.processor.engine.choose_rta_draw(word)
+        self.update_list()
+
+    def toggle_window(self):
+        failure = self.processor.engine.toggle_window()
+        if failure:
+            self.zyngui.show_info(f"Plugin window: {failure}")
+        self.update_list()
 
     def add_processor(self, proc_type=None):
         if proc_type is None:
