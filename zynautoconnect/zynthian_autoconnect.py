@@ -29,6 +29,7 @@ import jack
 import psutil
 import pexpect
 import logging
+import subprocess
 import alsaaudio
 import traceback
 from time import sleep
@@ -38,6 +39,9 @@ from threading import Thread
 import zynconf
 from zyncoder.zyncore import lib_zyncore
 from zyngui import zynthian_gui_config
+from zynautoconnect.mod_ui_routes import drop_mod_ui_routes
+from zynautoconnect.hosted_nodes import hosted_instance, client_of_instance
+from zynautoconnect.unrouted_chains import say_unrouted
 from zyngine.zynthian_mainloop_lock import MainLoopLock
 
 # -------------------------------------------------------------------------------
@@ -135,6 +139,7 @@ exit_flag = False				# True to exit thread
 paused_flag = False				# True id autoconnect task is paused
 state_manager = None			# State Manager object
 chain_manager = None			# Chain Manager object
+unrouted_said = set()			# IDs of the chains named as unroutable (no mixer strip), said once each
 xruns = 0						# Quantity of xruns since startup or last reset
 # True to perform MIDI connect on next port check cycle
 deferred_midi_connect = False
@@ -186,18 +191,72 @@ midi_clock_output_ports = []
 # List of MIDI zmips not feeding zynseq
 zynseq_input_exclude_ports = []
 
-# Get the main jack audio device
-jack_audio_device = ""
-for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+
+ASOUND_DIR = "/proc/asound"
+
+
+def get_pipewire_audio_device():
+    """Get the ALSA card PipeWire drives (pipewire-jack has no jackd process)
+
+    returns : Card id of the default ALSA sink, else of the first ALSA sink, or "" if none
+    """
+
     try:
-        if 'jackd' in proc.info['name']:
-            cmdline = proc.info['cmdline']
-            for param in cmdline:
-                if param.startswith("hw:"):
-                    jack_audio_device = param[3:]
-                    break
+        objects = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5).stdout)
     except:
-        pass
+        return ""
+    default_sink = None
+    sinks = []
+    for obj in objects:
+        try:
+            if obj.get("type") == "PipeWire:Interface:Metadata" and obj["props"].get("metadata.name") == "default":
+                for item in obj.get("metadata") or []:
+                    if item.get("key") == "default.audio.sink":
+                        default_sink = item["value"]["name"]
+            elif obj.get("type") == "PipeWire:Interface:Node":
+                props = obj["info"]["props"]
+                card = props.get("api.alsa.pcm.card", props.get("alsa.card"))
+                if props.get("media.class") == "Audio/Sink" and card is not None:
+                    sinks.append((props.get("node.name"), card))
+        except:
+            pass
+    sinks.sort(key=lambda sink: sink[0] != default_sink)
+    for name, card in sinks:
+        try:
+            with open(f"{ASOUND_DIR}/card{int(card)}/id") as f:
+                return f.read().strip()
+        except:
+            pass
+    return ""
+
+
+def get_jack_audio_device():
+    """Get the ALSA card the JACK server drives
+
+    returns : Card id (e.g. "Dummy"), from the "hw:" argument of jackd's command line or, with no jackd
+    (PipeWire), from PipeWire's ALSA sink; "" if not found
+    """
+
+    device = ""
+    jackd = False
+    for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+        try:
+            if 'jackd' in proc.info['name']:
+                jackd = True
+                cmdline = proc.info['cmdline']
+                for param in cmdline:
+                    if param.startswith("hw:"):
+                        device = param[3:]
+                        break
+        except:
+            pass
+    if not jackd:
+        device = get_pipewire_audio_device()
+    return device
+
+
+# Get the main jack audio device
+jack_audio_device = get_jack_audio_device()
 
 # ------------------------------------------------------------------------------
 
@@ -246,6 +305,19 @@ def set_port_friendly_name(port, friendly_name=None):
 
 def get_ports(name, is_input=None):
     return jclient.get_ports(name, is_input=is_input)
+
+
+def hosted_key():
+    """plugin-hostd's instance key, from plugin-hostd-protocol's table (node_metadata)."""
+    from zyngine import zynthian_plugin_hostd_protocol
+    return zynthian_plugin_hostd_protocol.reply_codes().instance_key()
+
+
+def hosted_client(instance):
+    """The name of the JACK client that carries plugin-hostd's instance key for `instance`, or None."""
+    if jclient is None:
+        return None
+    return client_of_instance(jclient, instance, hosted_key())
 
 def get_a2m_ports():
     """ Returns list of audio to midi (port name, title)"""
@@ -751,9 +823,9 @@ def _update_hw_midi_ports(force):
     host_usb_connected = is_host_usb_connected()
     fingerprint = hw_port_fingerprint.copy()
     for port in hw_midi_src_ports + hw_midi_dst_ports:
-        if port.name.startswith("a2j:Midi Through"):
+        if port.name.startswith(("a2j:Midi Through", "Midi-Bridge:Midi Through")):
             remove_hw_port(port)
-        elif len(port.aliases) > 0 and port.aliases[0].startswith("USB:f_midi") and not host_usb_connected:
+        elif (port.name.startswith("Midi-Bridge:f_midi") or len(port.aliases) > 0 and port.aliases[0].startswith("USB:f_midi")) and not host_usb_connected:
             remove_hw_port(port)
         elif port not in hw_port_fingerprint or force:
             update_midi_port_aliases(port)
@@ -1065,10 +1137,10 @@ def _midi_autoconnect():
     # if get_port_aliases(port)[0] in zynthian_gui_config.enabled_midi_fb_ports:
     # required_routes[port.name].add("ZynMidiRouter:ctrl_out")
 
-    # Remove mod-ui routes
-    for dst in list(required_routes.keys()):
-        if dst.startswith("effect_"):
-            required_routes.pop(dst)
+    # Remove mod-ui routes; plugin-hostd's clients, told by their instance key, keep theirs
+    key = hosted_key()
+    drop_mod_ui_routes(required_routes, chain_manager.processors.values(),
+                       hosted=lambda client: hosted_instance(jclient, client, key) is not None)
     # Workaround for mod-host auto routing
     try:
         port = jclient.get_port_by_name("mod-host:midi_in")
@@ -1167,7 +1239,8 @@ def _audio_autoconnect():
     for dst in all_audio_dst:
         required_routes[dst.name] = set()
 
-    # Chain audio routing
+    # Chain audio routing: a chain is routed through its mixer strip; one with a sound source and none is named
+    say_unrouted(chain_manager.chains, unrouted_said)
     for chain_id in chain_manager.chains:
         chain = chain_manager.get_chain(chain_id)
         if not chain.is_audio():
@@ -1557,6 +1630,12 @@ def build_midi_port_name(port):
         return AUDIO2MIDI_UIDS[output], f"Audio \u2794 MIDI {output + 1}"
     elif port.name.startswith("BLE_MIDI:"):
         return port.aliases[0], port.aliases[1]
+    elif port.name.startswith("Midi-Bridge:"):
+        # PipeWire's ALSA MIDI ports: "Midi-Bridge:<ALSA port name> (capture|playback)"
+        port_name = re.sub(r" \((capture|playback)\)$", "", port.name[12:])
+        if port_name.startswith("f_midi"):
+            return ("USB:f_midi IN 1" if port.is_output else "USB:f_midi OUT 1"), "USB HOST"
+        return f"ALSA:{port_name} {'IN' if port.is_output else 'OUT'} 1", port_name
 
     idx = 0
 
