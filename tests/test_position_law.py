@@ -140,6 +140,7 @@ class EngineWiring(unittest.TestCase):
         eng.instance, eng.type, eng.labels = 1000, "MIDI Synth", {}
         with mock.patch.object(eng, "pages", return_value=[("Page 1", rows)]), \
                 mock.patch.object(eng, "read_values", return_value={}), \
+                mock.patch.object(eng, "lv2_triggers", return_value=set()), \
                 mock.patch.object(eng, "send_quiet", side_effect=lambda line: info.get(line.split()[-1])):
             return eng.build_controllers()
 
