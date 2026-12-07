@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 #
-# MPE is switched on by the plugin, not by the engine that hosts it: Surge XT under jalv (JV/) or plugin-hostd (PH/)
-# gets the lower-zone RPN 6 (15 members on ALL channels, 0 on a single one); other plugins get nothing.
+# MPE switch: Zynthian's own MPE engines (jalv's Surge XT, OB-Xf, TAL U-No-LX-V2, and Pianoteq) get the lower-zone
+# RPN 6 (15 members on ALL channels, 0 on a single one); a plugin-hostd plugin gets it when its note input
+# declares MPE, never by its name.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -39,16 +40,14 @@ class ChainMPE(unittest.TestCase):
     def rpn(self, members):
         return [(3, 0, 0x65, 0), (3, 0, 0x64, 6), (3, 0, 0x6, members)]
 
-    def test_ph_surge_all_channels(self):
-        self.assertEqual(self.sent("PH/Surge XT", 0xFFFF), self.rpn(15))
-
-    def test_ph_surge_single_channel(self):
-        self.assertEqual(self.sent("PH/Surge XT", 4), self.rpn(0))
-
-    def test_jv_unchanged(self):
+    def test_zynthian_mpe_engines_unchanged(self):
         self.assertEqual(self.sent("JV/OB-Xf", 0xFFFF), self.rpn(15))
         self.assertEqual(self.sent("JV/Surge XT", 2), self.rpn(0))
-        self.assertEqual(self.sent("TAL U-No-LX-V2", 0xFFFF), self.rpn(15))
+        self.assertEqual(self.sent("JV/TAL U-No-LX-V2", 0xFFFF), self.rpn(15))
+        self.assertEqual(self.sent("PT", 0xFFFF), self.rpn(15))
+
+    def test_ph_plugin_is_not_matched_by_name(self):
+        self.assertEqual(self.sent("PH/Surge XT", 0xFFFF), [])
 
     def test_ph_other_plugin_sends_nothing(self):
         self.assertEqual(self.sent("PH/Odin2", 0xFFFF), [])
