@@ -56,7 +56,7 @@ PLUGINS = {
 
 class fake_plugin_hostd:
 
-    def __init__(self, port, journal=None, descriptors=None, mod_host=False, grouping=True,
+    def __init__(self, port, journal=None, descriptors=None, mod_host=False,
                  group_max=8, verdicts=None, stale_tags=False, hello_reply=None, panels=None, keys=None,
                  placement=True):
         self.port = port
@@ -78,7 +78,6 @@ class fake_plugin_hostd:
         self.chains = {}  # chain => tuple of instances
         self.placed = {}  # instance => the placement an add with place= or a place gave it
         self.placement = placement  # plugin-hostd 0.23.4's add place= and place; False answers as 0.22.5 does
-        self.grouping = grouping  # the setting: whether a plan moves anything
         self.group_max = group_max
         self.verdicts = verdicts or {}  # uri => pin verdict word; none is "in-process"
         self.plans = {}  # chain => (segments, {instance: reason}) as the last plan answered it
@@ -241,8 +240,8 @@ class fake_plugin_hostd:
         return f"resp {len(records)}" + "".join(f" {r}" for r in records)
 
     def applied_plans(self):
-        """The plans whose segments run: none while the setting grouping is off."""
-        return self.plans if self.grouping else {}
+        """The plans whose segments run (plugin-hostd 0.22.7: there is no setting that turns grouping off)."""
+        return self.plans
 
     # What the qualification records hold per plugin at 48 kHz in blocks of 256: latency frames, CPU %, RAM bytes
     ESTIMATES = {"urn:test:amp": (0, 1.5, 4000000), "urn:test:nopin": (64, 2.25, 8500000)}
@@ -313,10 +312,6 @@ class fake_plugin_hostd:
         for s in segments:
             if len(s) == 1 and s[0] not in reasons:
                 reasons[s[0]] = "no-neighbour"
-        if not self.grouping:
-            for s in segments:
-                if len(s) > 1:
-                    reasons.update({m: "grouping-off" for m in s})
         self.plans[chain] = (segments, reasons)
         return "resp 0 " + ";".join(",".join(map(str, s)) for s in segments) + " " + \
             ";".join(",".join("-" for _ in s) for s in segments)

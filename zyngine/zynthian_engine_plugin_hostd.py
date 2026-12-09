@@ -423,7 +423,6 @@ class plugin_hostd_daemon:
         self.clients = {}  # run number => {member instance: jack client of the run's worker}
         self.plans = {}  # run number => member instances the daemon planned
         self.reasons = {}  # member instance => the reason word plan_get gave for it
-        self.grouping = None  # False once a plan came back with grouping-off; None while that is not known
         self.chain_figures = {}  # zynthian chain id => (steps, rate, quantum, footer text) of the chain as it is
         self.asked_at = {}  # run number => when it was last refused, or planned with a reason that can change
         self.pending = {}  # zynthian chain id => chain whose runs wait for the end of a busy section, see sync_chain
@@ -495,7 +494,6 @@ class plugin_hostd_daemon:
         self.plans = {}
         self.reasons = {}
         self.asked_at = {}
-        self.grouping = None
         self.places = None
         for instance in sorted(self.engines):
             for line in self.engines[instance].replay_lines():
@@ -1032,13 +1030,9 @@ def stable_numbers(chain_id, runs, before):
 
 
 def declare_run(number, members):
-    """Hand a run's members to the daemon: to its planner, which decides what runs together, or, for a
-    daemon that has grouping off, nothing runs together."""
-    if daemon.grouping is not False:
-        if plan_chain(number, members):
-            return
-    # the daemon has grouping off: nothing runs together
-    daemon.asked_at.pop(number, None)
+    """Hand a run's members to the daemon's planner, which decides what runs together (there is no setting to
+    turn it off: plugin-hostd 0.22.7, "grouping setting is gone")."""
+    plan_chain(number, members)
 
 
 def due(number):
@@ -1088,8 +1082,7 @@ def segment_clients(chain_id, segments):
 
 
 def plan_chain(chain_id, members):
-    """Plan the chain. False when the daemon has grouping off, and nothing then runs together; True when the plan
-    is the daemon's answer, or its refusal, and has been taken."""
+    """Plan the chain. True when the plan is the daemon's answer, or its refusal, and has been taken."""
     if members == daemon.plans.get(chain_id, ()) and not due(chain_id):
         return True
     if not members:
@@ -1115,16 +1108,6 @@ def plan_chain(chain_id, members):
     for r in read:  # an instance's first reason is its reason
         first.setdefault(r["instance"], r)
     reasons = {i: r["reason"] for i, r in first.items()}
-    if any(r["word"] == GroupingReason.GROUPING_OFF for r in first.values()):
-        # The daemon answered the plan and moved nothing: the setting grouping is off, so the chain is
-        # declared whole, as it was before there was a plan
-        daemon.grouping = False
-        logging.info("plugin-hostd has grouping off: chain %s is declared as one chain", chain_id)
-        clear_plan(chain_id)
-        forget_plan(chain_id)
-        return False
-    if any(len(segment) > 1 for segment in segments):
-        daemon.grouping = True
     forget_plan(chain_id)
     daemon.plans[chain_id] = members
     daemon.reasons.update(reasons)
