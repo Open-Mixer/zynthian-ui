@@ -76,7 +76,7 @@ plugin engine: Zynthian's own code, outside PH's job.
 | 6 | MOD-UI pedalboards (`MD`) | PH on 5555 (`mod-host-backend.sh`) | yes | none; `jack_load` mod-host only by choice | guitar rack 7 FX (docs/ph/benchmarks.md, 2026-11-29): PH chain 45.7 MB, 0 xruns; mod-host 63.2 MB; jalv 193.5 MB, 6 xruns | done | PH |
 | 7 | ZynAddSubFX (`ZY`) | native (`zynaddsubfx -I jack -O jack`) | yes: the `zynaddsubfx-lv2` 3.0.6-7 build plays under PH (docs/ph/instruments.md: -15.7 dBFS own) | bank and `.xiz` browsing, and the OSC MIDI-learn the native engine gives, against the LV2 build's state: unchecked | ×8: native per process 85.1 MB at ×1; PH pool 129.0 MB / 2 processes against jalv 221.1 / 8 and mod-host 140.4 / 1 | **L4**, M | PH-lane |
 | 8 | FluidSynth (`FS`) | native | per SoundFont only: FluidPlug is one LV2 bundle per SF2 (`fluidplug_fluidgm`); an arbitrary SF2 needs Calf Fluidsynth, whose file setting is not checked | loading any SF2 by path | FluidPlug ×8: PH pool 271.3 MB / 2 against jalv 1391.6 / 8 and mod-host 292.6 / 1; DSP 2.4 / 2.3 / 2.2 % | **L6**, M | PH-lane |
-| 9 | Sfizz (`SF`) | native (`sfizz_jack`) | yes: the LV2 build plays under PH, its SFZ file a path controller | zynthian-ui#214 (in review) | Salamander: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127 (docs/ph/instruments.md) | **L5**, S once #214 merges | PH-lane |
+| 9 | Sfizz (`SF`) | native (`sfizz_jack`) | yes: the LV2 build plays under PH, its SFZ file a path controller | none: #214 merged, and #234 gives the SF engine's banks, presets and portable snapshot paths | Salamander: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127 (docs/ph/instruments.md) | **L5**: done in #234 | PH-lane |
 | 10 | LinuxSampler (`LS`) | native | LV2 build exists (`linuxsampler-plugins`) | its LV2 server always takes port 8888, so two instances collide; 2.1.1 crashes on two-controller SFZ regions (rebuild with r3593, zynthian-sys#96) | Salamander -37.8 / -22.0 / -9.1 dBFS (docs/ph/instruments.md) | **L7**, M | PH-lane |
 | 11 | setBfree (`BF`) | native (`setBfree`) | yes: `b_synth` LV2, installed again by the recipe (zynthian-sys upstream-series-t20261203 4c3a5d6) | the native engine's controller and preset mapping against b_synth's: unchecked | ×8: PH pool 37.9 MB / 2 against jalv 189.0 / 8 and mod-host 48.1 / 1; native 34.3 MB at ×1 | **L4**, M (with ZY) | PH-lane |
 | 12 | Aeolus (`AE`) | native (zynthian/aeolus, `install_aeolus.sh`) | no LV2 build in zynthian-sys's recipes (`install_aeolus.sh` and `install_aeolus_kokki.sh` build the JACK program); `engines-list.py --resolve` on the Pi has not run, so this is unconfirmed | no plugin build found | none | **L9**, S: check on the Pi | native |
@@ -100,7 +100,7 @@ qualified 1385. For PH's worker, 1059 LV2 plugins are suitable, 185 isolated and
 | OBX-D, MDA ePiano, TAL NoizeMaker, Helm, Raffo, AMSynth, MDA JX-10, Calf Monosynth, Odin2, JC303, Monique, TAL-U-NO-LX | instrument, LV2 | PH | none known; first-use qualification | none |
 | SynthV1 | instrument, LV2 | PH | synthv1, samplv1 and drumkv1 abort in instantiate on mod-host through Qt when no display is set (plugin-hostd guide). On the default omx-clap-host worker they are not measured on the Pi | **L10**, S: measure |
 | Surge XT | instrument, CLAP (+LV2) | PH | none: CLAP and MPE proven (#467) | none |
-| Sfizz | instrument, LV2 | PH (and native `SF`) | #214 (SFZ file controller) | L5 |
+| Sfizz | instrument, LV2 | PH (and native `SF`) | none (#214 merged) | L5: done in #234 |
 | Pianoteq | instrument | native | row 13 | L8 |
 | ZynAddSubFX, FluidSynth, setBfree, LinuxSampler, Aeolus | native engines | native | rows 7, 8, 11, 10, 12 | L4, L6, L7, L9 |
 | Arpeggiator, x42 MIDI-filters | MIDI tool, LV2 | jalv | row 4 | **L1** |
@@ -127,7 +127,7 @@ the gains above are the pool's, and `auto` does not reach them for parallel inst
 | D1 | Rule on the per-plugin fallback, then fix `docs/ph/choosing-plugins.md` to match | owner, then zynthian-ui | XS | stops a page and the code saying opposite things |
 | **L1** | LV2 MIDI tools offered through PH: `MIDI Tool` joins the catalogue's types, and the PH engine's MIDI-tool path is tested with the fake daemon | zynthian-ui | S | one jalv process fewer per MIDI tool; every chain type is then under PH |
 | L2 | LV2 audio generators through PH, the same way | zynthian-ui | S | as L1 |
-| L5 | Sfizz under PH as the `SF` engine's plugin form, after #214 | zynthian-ui | S | one host for the samplers |
+| L5 (done in #234) | Sfizz under PH as the `SF` engine's plugin form, after #214 | zynthian-ui | S | one host for the samplers |
 | L10, L11 | Measure SynthV1, samplv1 and drumkv1 on the default worker, and the NAM, AIDA-X and Ratatouille model round trip | plugin-hostd bench, zynthian-ui test | S each | turns "not measured" into a verdict |
 | L4 | ZynAddSubFX and setBfree under PH by default: a feature-parity check (banks, presets, MIDI learn), then the menu entry. Native stays selectable | zynthian-ui | M | ×8: ZY 221 to 129 MB against jalv; setBfree 189 to 38 MB |
 | L8 | Pianoteq LV2 under PH: the add time on a shared core, and the ×8 silence | zynthian-sys, plugin-hostd | M | ×4: 792 to 450 MB against jalv |
