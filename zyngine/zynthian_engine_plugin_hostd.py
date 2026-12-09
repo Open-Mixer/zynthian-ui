@@ -2574,6 +2574,54 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                 return t, symbol
         return None
 
+    # A file in a snapshot is named by its soundfonts root, so a snapshot moves with the folders (another device, a moved data
+    # dir): "<type:Root>/relative/path" for a file under User or System's soundfonts/<type>; a path under no known root
+    # is kept as it is and said once.
+
+    PORTABLE_RE = re.compile(r"^<([a-z0-9]+):(User|System)>/(.*)$", re.S)
+
+    def portable_path(self, path):
+        if not isinstance(path, str) or not path:
+            return path
+        for t, _, roots in self.file_type_roots():
+            for label, d in roots:
+                if path.startswith(d + os.sep):
+                    return f"<{t}:{label}>/{os.path.relpath(path, d)}"
+        if os.path.isabs(path) and self.path_zctrls:
+            log_once(("portable", path), "%s: %s is under no soundfonts folder, the snapshot keeps its path as it is", self.plugin_name, path)
+        return path
+
+    def resolved_path(self, path):
+        m = self.PORTABLE_RE.match(path) if isinstance(path, str) else None
+        if not m:
+            return path
+        for t, _, roots in self.file_type_roots():
+            for label, d in roots:
+                if t == m[1] and label == m[2]:
+                    return os.path.join(d, m[3])
+        # the root is not on this device: the folder it would be in, the file may be found by its name
+        base = self.my_data_dir if m[2] == "User" else self.data_dir
+        return os.path.join(base, "soundfonts", m[1], m[3])
+
+    def map_state_paths(self, state, fn):
+        state = dict(state)
+        controllers = dict(state.get("controllers") or {})
+        for symbol in self.path_zctrls:
+            if isinstance(controllers.get(symbol), dict) and "value" in controllers[symbol]:
+                controllers[symbol] = {**controllers[symbol], "value": fn(controllers[symbol]["value"])}
+        state["controllers"] = controllers
+        for key in ("preset_info", "bank_info"):
+            row = state.get(key)
+            if isinstance(row, (list, tuple)) and row and isinstance(row[0], str):
+                state[key] = [fn(row[0])] + list(row[1:])
+        return state
+
+    def portable_state(self, state):
+        return self.map_state_paths(state, self.portable_path) if self.path_zctrls else state
+
+    def resolved_state(self, state):
+        return self.map_state_paths(state, self.resolved_path) if self.path_zctrls else state
+
     def get_bank_list(self, processor=None):
         banks = []
         for t, _, roots in self.file_type_roots()[:1]:  # the first type with a folder: one file property is browsed

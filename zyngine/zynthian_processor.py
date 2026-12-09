@@ -861,7 +861,8 @@ class zynthian_processor:
         # Get controller values
         for symbol in self.controllers_dict:
             state['controllers'][symbol] = self.controllers_dict[symbol].get_state()
-        return state
+        portable = getattr(self.engine, "portable_state", None)  # an engine that keeps files names them portably
+        return portable(state) if portable else state
 
     def set_state(self, state):
         """Configure processor from state model dictionary
@@ -870,6 +871,9 @@ class zynthian_processor:
         """
 
         self.set_state_flag = True
+        resolve = getattr(self.engine, "resolved_state", None)
+        if resolve:
+            state = resolve(state)
         try:
             self.engine.set_state_pre(self)
         except:
