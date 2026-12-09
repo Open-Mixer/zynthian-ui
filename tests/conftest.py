@@ -28,6 +28,30 @@ def pytest_addoption(parser, pluginmanager):
         parser.addini("timeout", "per-test timeout in seconds (needs pytest-timeout, ignored without it)")
 
 
+def selects_fork_tests(args, root):
+    """Whether a run selects the fork's tests (tests/test_*.py, which read the OpenMixer channel's packages): the whole
+    tests/ directory, or a test file directly in it. Upstream's suites (the subdirectories, tests/upstream-suites.txt) do
+    not, and run on a host with no channel."""
+    tests = os.path.join(root, "tests")
+    for arg in args or [tests]:
+        path = os.path.abspath(os.path.join(root, arg.split("::")[0]))
+        if path == tests or (os.path.dirname(path) == tests and os.path.basename(path).startswith("test_")):
+            return True
+    return False
+
+
+def pytest_sessionstart(session):
+    """A run of the fork's tests on a host without what they read from the channel stops here, once, naming each
+    missing package: 2026-12-09 it was 41 failed and 278 errors on every lane, none naming the cause (tools/test_env.py)."""
+    if not selects_fork_tests(
+            session.config.args, str(session.config.rootpath)):
+        return
+    from tools import test_env
+    bad = test_env.check()
+    if bad:
+        pytest.exit(test_env.report(bad), returncode=3)
+
+
 # --- Write guard: a write to a real Zynthian location fails the test -----------
 @pytest.fixture(autouse=True)
 def _write_guard():

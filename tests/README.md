@@ -15,6 +15,15 @@ packages and `jackd`).
 files, and never start a process or touch `/zynthian`.** Tests that need any of those carry a marker and skip
 with a reason when it is missing.
 
+### The fork's tests ask first
+
+`tests/test_*.py` read what only the OpenMixer channel gives a host: the Python packages (omx_contract, plugin_hostd_protocol,
+plugin_db), the contract data `contract-packages` declares, omx-panel's gesture table, and plugin-db's golden answers
+(`ZYNTHIAN_PLUGIN_DB_GOLDEN`). When a run selects them, `tools/test_env.py` (called from `tests/conftest.py`) checks all of it
+first and a host that lacks something stops once (exit 3) naming each thing and the command that lays it down, so a bad
+environment is never 319 reds that name no cause. A Python module imported from a hand copy on `PYTHONPATH` instead of the
+installed package is refused the same way. Upstream's own suites (the subdirectories, `tests/upstream-suites.txt`) are not asked.
+
 ### Running on a Zynthian
 
 Safe, and the same command: `./run_tests.sh` (it uses `/zynthian/venv` when the checkout has no `venv`; a plain
