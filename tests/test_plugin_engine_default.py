@@ -112,9 +112,28 @@ class plugin_engine_case(unittest.TestCase):
         self.catalogue("jalv")
         self.assertEqual(self.menu("Audio Effect"), ["JV/ZamComp", "PH/ZamComp"])
 
-    def test_midi_tools_stay_with_jalv(self):
+    def test_midi_tools_are_offered_through_plugin_hostd(self):
+        # omx-clap-host runs a note tool (notes in, notes out, no audio port) and gives it effect_<N>:midi_out
+        # (omx-clap-core#277): an LV2 MIDI tool is listed under plugin-hostd like an instrument or an effect
         self.catalogue()
-        self.assertEqual(self.menu("MIDI Tool"), ["JV/Arp"])
+        self.assertEqual(self.menu("MIDI Tool"), ["PH/Arp"])
+        self.assertEqual(self.engines["PH/Arp"]["TYPE"], "MIDI Tool")
+        self.assertEqual(self.engines["PH/Arp"]["URL"], "urn:test:arp")
+        self.assertIn("JV/Arp", self.engines, "a chain saved with the jalv entry still loads")
+
+    def test_under_jalv_both_midi_tool_rows_stay(self):
+        self.catalogue("jalv")
+        self.assertEqual(self.menu("MIDI Tool"), ["JV/Arp", "PH/Arp"])
+
+    def test_a_clap_note_effect_is_a_midi_tool(self):
+        with mock.patch.dict(os.environ, {}):
+            os.environ.pop("ZYNTHIAN_PLUGIN_ENGINE", None)
+            cat.add_catalogue(self.engines, binary=self.binary, clap=[
+                {"path": "/usr/lib/clap/arp.clap", "id": "org.test.arp", "name": "Arp", "vendor": "Test",
+                 "version": "1", "features": ["note-effect"], "params": []}])
+        key = "PH/clap:/usr/lib/clap/arp.clap#org.test.arp"
+        self.assertEqual(self.engines[key]["TYPE"], "MIDI Tool")
+        self.assertIn(key, self.by_type["MIDI Tool"])
 
     def test_enabling_a_plugin_hostd_entry_carries_to_its_jalv_one(self):
         self.catalogue()

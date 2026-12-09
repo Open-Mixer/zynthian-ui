@@ -51,6 +51,8 @@ PLUGINS = {
                      "patch": ("http://kit.test/lv2#KIT_FILE", "http://kit.test/lv2#TUNING_FILE")},
     "urn:test:big": {"params": {f"p{i}": ("Hz", "linear", 0.0, 100.0, 10.0) for i in range(10)},
                      "info": False, "presets": None},
+    # a MIDI tool: notes in, notes out, no audio port (an arpeggiator)
+    "urn:test:arp": {"params": {"rate": ("-", "stepped", 1.0, 16.0, 4.0)}, "info": True, "presets": None},
 }
 
 
@@ -582,7 +584,7 @@ class fake_plugin_hostd:
                 return "resp 0"
         return "resp -523"
 
-    NOTES = ("clap:/usr/lib/clap/test.clap#org.test.synth",)  # the plugins that take notes
+    NOTES = ("clap:/usr/lib/clap/test.clap#org.test.synth", "urn:test:arp")  # the plugins that take notes
 
     def verb_note_input(self, instance):
         """plugin-hostd 0.15 with omx-clap-host: midi_in for a plugin that takes notes, - for one that does not."""

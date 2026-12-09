@@ -2,7 +2,7 @@
 # ******************************************************************************
 # ZYNTHIAN PROJECT: plugin-hostd catalogue (zynthian_plugin_hostd_catalogue)
 #
-# The plugins the plugin-hostd engine offers: the LV2 instruments and effects
+# The plugins the plugin-hostd engine offers: the LV2 instruments, effects and MIDI tools
 # zynthian_lv2 lists from the installed bundles, and the CLAP ones omx-clap-scan finds.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
@@ -20,10 +20,12 @@ import logging
 import subprocess
 
 CONFIG_DIR = os.environ.get('ZYNTHIAN_CONFIG_DIR', "/zynthian/config")
-ENGINE_TYPES = ("MIDI Synth", "Audio Effect")
+# The engine types the menus offer through plugin-hostd. A MIDI tool (notes in, notes out, no audio port) is run by
+# omx-clap-host as a note tool, its output the jack port effect_<N>:midi_out (omx-clap-core#277, doc/reference.md).
+ENGINE_TYPES = ("MIDI Synth", "Audio Effect", "MIDI Tool")
 PLUGIN_ENGINES = ("plugin-hostd", "jalv")
 # CLAP features: the engine type a plugin takes, then its category
-CLAP_TYPES = (("instrument", "MIDI Synth"), ("audio-effect", "Audio Effect"))
+CLAP_TYPES = (("instrument", "MIDI Synth"), ("audio-effect", "Audio Effect"), ("note-effect", "MIDI Tool"))
 CLAP_CATS = {
     "synthesizer": "Synth", "sampler": "Sampler", "drum": "Percussion", "drum-machine": "Percussion",
     "piano": "Piano", "organ": "Organ", "delay": "Delay", "reverb": "Reverb", "distortion": "Distortion",
@@ -138,7 +140,7 @@ def add_format_lines(added):
 
 
 def add_catalogue(engines, clap=None, binary="plugin-hostd"):
-    """Add a PH entry for each LV2 instrument and effect in engines and each CLAP one omx-clap-scan
+    """Add a PH entry for each LV2 instrument, effect and MIDI tool in engines and each CLAP one omx-clap-scan
     finds, to engines and to zynthian_lv2's lists by type. An LV2 one is enabled when its jalv entry is.
     With plugin-hostd as the plugin engine, the menus list the PH entry and not its jalv one; the jalv
     entry stays in engines, so a chain that still holds it loads as it was saved. Every plugin is listed,
