@@ -26,12 +26,18 @@ lists is the chain's figures with the plugin in it.
 | ZynAddSubFX | LV2 3.0.6-7, from Debian trixie, installed and held (an older KXStudio package wins by its epoch otherwise) | -15.7 dBFS, three notes at velocity 100, own; a held C4 in a Zynthian chain -10.6 dBFS | on the fork's zynthian-sys; a shared chain refuses it until instrument chains ship |
 | setBfree | `b_synth`, installed again by the setBfree recipe | -9.2 dBFS, own | on the fork's zynthian-sys; a shared chain refuses it until instrument chains ship |
 | Dexed | LV2, built from source | a held C4 -25.4 dBFS in a Zynthian chain, beside ZynAddSubFX at -10.6 and Pianoteq at -23.0 dBFS; nothing approved by hand | in review: plugin-hostd#399 (the pin holds the binary that `Dexed.ttl` names, not only what the manifest names), plugin-qualify#261 (an entry whose bytes have no record is measured again), zynthian-sys#94 (the recipe, with a fix for a crash on the first note) |
-| Sfizz | LV2, its SFZ file a controller | Accurate Salamander Grand: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127; with no file it plays its default sine | in review: zynthian-ui#214; a snapshot keeps the file through a save and a restore |
+| Sfizz | LV2, its SFZ file a controller | Accurate Salamander Grand: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127; with no file it plays its default sine | a snapshot keeps the file through a save and a restore (zynthian-ui#214); the SF engine's banks and presets, the same folders (below) |
 | LinuxSampler | native and LV2 | Accurate Salamander Grand: -37.8 / -22.0 / -9.1 dBFS at velocity 20 / 64 / 127, with LinuxSampler's own fix r3593 (2.2.0) on 2.1.1 | the 2.1.1 packages crash loading an SFZ piano whose regions depend on two controllers; a rebuild of `linuxsampler` and `linuxsampler-plugins` with r3593 (the device check: zynthian-sys#96). Its LV2 server always takes port 8888, so two instances collide |
 | Pianoteq | Zynthian's own engine (the demo) | a held C4 -23.0 dBFS in a Zynthian chain | its LV2 under PH is not proven yet: the add timed out at 5 s with the worker on one shared core |
 
 Sfizz's SFZ file is a controller on the Files page: the file the snapshot holds, the Accurate Salamander Grand here,
-shown by name and chosen there (zynthian-ui#214).
+shown by name and chosen there (zynthian-ui#214). It is also chosen as the SF engine's SFZ is: the banks are the
+`soundfonts/sfz` folders of Zynthian (User and System) and the presets their SFZ files, a choice reaching Sfizz as the
+`patch_set` of its `sfzfile` property. No plugin is named for this: any LV2 plugin whose file property declares a type
+Zynthian keeps a `soundfonts/<type>` folder of is browsed so. A snapshot saved with the native SF engine is converted
+by `tools/convert_snapshots_to_ph.py` (the bank and preset stay, the native program's controllers are left), and the
+SFZ is sent to Sfizz when it loads. The snapshot keeps the SFZ's absolute path, as the native engine does; the SFZ's
+own samples are its relative paths. Not measured on a device yet (no bench).
 
 ![Sfizz's Files page on Zynthian V4](img/v4-sfizz-sfz-file.png)
 ![Sfizz's Files page on Zynthian V5](img/v5-sfizz-sfz-file.png)

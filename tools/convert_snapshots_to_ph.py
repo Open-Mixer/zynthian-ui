@@ -28,6 +28,11 @@ import importlib.util
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA_VERSION = 5  # zynthian_legacy_snapshot.SNAPSHOT_SCHEMA_VERSION
+# A native engine of Zynthian that has an LV2 build is converted to that build's PH processor: the engine code and the
+# plugin URI it runs as. Its bank and preset (the SFZ folder and file) are the PH engine's own file banks (it browses
+# soundfonts/<type> as the native engine does), so they are kept as they are; its controllers are the native program's
+# and are not carried (the plugin has its own).
+NATIVE_FORMS = {"SF": "http://sfztools.github.io/sfizz"}
 # the banks zynthian_engine_plugin_hostd lists: Factory, and User for the presets Zynthian saved under jalv
 FACTORY_BANK = ["factory", None, "Factory", None]
 USER_BANK = ["user", None, "User", None]
@@ -60,8 +65,16 @@ def default_engine_config():
     return os.path.join(os.environ.get("ZYNTHIAN_CONFIG_DIR") or "/zynthian/config", "engine_config.json")
 
 
+def native_form(eng_code, engines):
+    """The jalv engine code (in the engine config) of the LV2 build of a native engine, None when it has none."""
+    uri = NATIVE_FORMS.get(eng_code)
+    return next((code for code, info in engines.items() if code.startswith("JV/") and info.get("URL") == uri), None) if uri else None
+
+
 def why_not(eng_code, engines):
     """None when plugin-hostd hosts the processor's plugin, else the reason it stays."""
+    if eng_code in NATIVE_FORMS:
+        return None if native_form(eng_code, engines) else f"{eng_code} has no LV2 build in the engine config ({NATIVE_FORMS[eng_code]})"
     if not eng_code.startswith("JV/"):
         return f"{eng_code} is not a jalv plugin"
     info = engines.get(eng_code)
@@ -70,6 +83,14 @@ def why_not(eng_code, engines):
     if info.get("TYPE") not in catalogue.ENGINE_TYPES:
         return f"{eng_code} is a {info.get('TYPE')}: plugin-hostd hosts instruments and effects"
     return None
+
+
+def ph_native_state(state):
+    """A native engine's processor state for its PH form: the bank and preset stay (the same file rows), the controllers
+    of the native program are left."""
+    state = dict(state)
+    state["controllers"] = {}
+    return state
 
 
 def ph_processor_state(state):
@@ -112,14 +133,16 @@ def convert_state(snapshot, engines, answer_of=None):
                 if reason:
                     rows.append((proc_id, eng_code, None, reason, None))
                     continue
-                slot[proc_id] = moved[proc_id] = "PH/" + eng_code[3:]
-                url = engines[eng_code]["URL"]
+                jalv_code = native_form(eng_code, engines) or eng_code
+                slot[proc_id] = "PH/" + jalv_code[3:]
+                moved[proc_id] = ph_native_state if eng_code in NATIVE_FORMS else ph_processor_state
+                url = engines[jalv_code]["URL"]
                 rows.append((proc_id, eng_code, slot[proc_id], url, not_loaded_text(answer_of(url)) if answer_of else None))
     for zs3 in snapshot.get("zs3", {}).values():
         processors = zs3.get("processors", {})
-        for proc_id in moved:
+        for proc_id, convert in moved.items():
             if proc_id in processors:
-                processors[proc_id] = ph_processor_state(processors[proc_id])
+                processors[proc_id] = convert(processors[proc_id])
     return (snapshot if moved else None), rows
 
 
