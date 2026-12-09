@@ -66,7 +66,7 @@ class test_the_grouping_reasons_from_the_installed_layout(contract_dir_case):
         self.assertEqual(len(words), 16)
         self.assertEqual(grouping.declared(), words)
         for word, sentence in words.items():
-            if word != grouping.PLAN_REFUSED:
+            if word != grouping.GroupingReason.PLAN_REFUSED:
                 self.assertEqual(grouping.text(word), sentence, word)
                 self.assertFalse(grouping.text(word).startswith("Not grouped: "), word)
 

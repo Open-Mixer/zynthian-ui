@@ -208,7 +208,7 @@ class fake_plugin_hostd:
         verb, args = w[0], w[1:]
         try:
             method = getattr(self, "verb_" + verb, None)
-            if method is None or (self.mod_host and verb in ("worker_list", "chain", "chain_get", "chain_clear", "place",
+            if method is None or (self.mod_host and verb in ("worker_list", "instance_info", "chain", "chain_get", "chain_clear", "place",
                                                               "descriptor_get", "panel_get", "description_get", "preset_list",
                                                               "preset_get")):
                 return "resp -902"
@@ -346,9 +346,25 @@ class fake_plugin_hostd:
         self.bypassed = {n for n in self.bypassed if self.instances.get(n) != uri}  # accepted: live, alone
         return "resp 0"
 
-    def verdict(self, uri):
-        """A verdict lands for the plugin (the check finished): its bypassed instances go live."""
+    def verdict(self, uri, refused=False):
+        """A verdict lands for the plugin (the check finished): its bypassed instances go live; a refusal keeps them
+        held, and instance_info says so."""
+        if refused:
+            self.refused_held = getattr(self, "refused_held", set()) | {uri}
+            return
         self.bypassed = {n for n in self.bypassed if self.instances.get(n) != uri}
+
+    def verb_instance_info(self, n):
+        """Where an instance lives, as plugin-hostd answers it (plugin-hostd-protocol#221): an instance held bypassed has
+        no worker, so - and pid 0, and the state instance_states declares, no-verdict while its check runs, refused
+        once the check refused it."""
+        n = int(n)
+        if n not in self.instances:
+            return "resp -3"
+        if n in self.bypassed:
+            state = "refused" if self.instances[n] in getattr(self, "refused_held", set()) else "no-verdict"
+            return f"resp 0 - 0 {state} 0 0"
+        return f"resp 0 w{n} {os.getpid()} up 0 0"
 
     def verb_pin_clear(self, uri):
         """The user's choice taken back (or every one, with all), and the pin with it: as the daemon does, a refused pin

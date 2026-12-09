@@ -43,6 +43,8 @@ from zynautoconnect.mod_ui_routes import drop_mod_ui_routes
 from zynautoconnect.hosted_nodes import hosted_instance, client_of_instance
 from zynautoconnect.unrouted_chains import say_unrouted
 from zyngine.zynthian_mainloop_lock import MainLoopLock
+from zynautoconnect.mod_ui_routes import drop_mod_ui_routes
+from zynautoconnect.hosted_nodes import hosted_instance, client_of_instance
 
 # -------------------------------------------------------------------------------
 # Configure logging
@@ -308,16 +310,21 @@ def get_ports(name, is_input=None):
 
 
 def hosted_key():
-    """plugin-hostd's instance key, from plugin-hostd-protocol's table (node_metadata)."""
-    from zyngine import zynthian_plugin_hostd_protocol
-    return zynthian_plugin_hostd_protocol.reply_codes().instance_key()
+    """plugin-hostd's instance key, from plugin-hostd-protocol's table (node_metadata); None from a protocol that
+    declares none."""
+    try:
+        from zyngine import zynthian_plugin_hostd_protocol
+        return zynthian_plugin_hostd_protocol.reply_codes().instance_key()
+    except Exception:
+        return None
 
 
 def hosted_client(instance):
     """The name of the JACK client that carries plugin-hostd's instance key for `instance`, or None."""
-    if jclient is None:
+    key = hosted_key()
+    if key is None or jclient is None:
         return None
-    return client_of_instance(jclient, instance, hosted_key())
+    return client_of_instance(jclient, instance, key)
 
 def get_a2m_ports():
     """ Returns list of audio to midi (port name, title)"""
@@ -486,10 +493,11 @@ def update_midi_in_dev_mode_all():
 
 
 def reset_midi_in_dev_all():
-    """Set all MIDI input devices to Active Chain mode and route to all chains (except the audio to MIDI converter)"""
+    """Set all MIDI input devices to Active Chain mode, SysEx disabled and route to all chains (except the audio to MIDI converter)"""
 
     for zmip in range(len(devices_in_mode)):
         lib_zyncore.zmip_set_flag_active_chain(zmip, 1)
+        lib_zyncore.zmip_set_flag_sysex(zmip, 0)
         devices_in_mode[zmip] = 1
         route = 0 if is_audio2midi_zmip(zmip) else 1
         for zmop in range(16):
@@ -777,6 +785,14 @@ def update_hw_midi_ports(force=False):
     # Get Mutex Lock
     if not acquire_lock():
         return
+    try:
+        return _update_hw_midi_ports(force)
+    finally:
+        release_lock()
+
+
+def _update_hw_midi_ports(force):
+    """update_hw_midi_ports() body: the caller holds the mutex lock"""
 
     global hw_midi_src_ports, hw_midi_dst_ports
 
@@ -823,9 +839,14 @@ def update_hw_midi_ports(force=False):
             update = True
         else:
             fingerprint.remove(port)
+            # A port re-registered quickly (e.g. its client restarted within one
+            # autoconnect cycle) may reuse the JACK port slot, so it compares equal
+            # to the old port but has lost its aliases: set them again.
+            if len(port.aliases) < 2:
+                update_midi_port_aliases(port)
+                update = True
     update |= len(fingerprint) != 0
 
-    release_lock()
     return update
 
 
@@ -835,6 +856,14 @@ def midi_autoconnect():
     # Get Mutex Lock
     if not acquire_lock():
         return
+    try:
+        _midi_autoconnect()
+    finally:
+        release_lock()
+
+
+def _midi_autoconnect():
+    """midi_autoconnect() body: the caller holds the mutex lock"""
 
     global deferred_midi_connect
     deferred_midi_connect = False
@@ -871,7 +900,7 @@ def midi_autoconnect():
             busy_idevs.append(devnum)
 
             # Enable external MIDI-clock sync for the configured device
-            if ext_clock_device_name and devices_in[devnum].aliases[0] == ext_clock_device_name:
+            if ext_clock_device_name and devices_in[devnum].aliases and devices_in[devnum].aliases[0] == ext_clock_device_name:
                 ext_clock_zmip = devnum
 
             # Try to connect ctrldev driver's RT MIDI processor between input device and zmip
@@ -1034,7 +1063,7 @@ def midi_autoconnect():
         if idev >= max_num_devs:
             break
         if port:
-            if port.aliases[0] in zynseq_input_exclude_ports:
+            if port.aliases and port.aliases[0] in zynseq_input_exclude_ports:
                 lib_zyncore.zmop_set_route_from(state_manager.get_zmop_step_index(), idev, 0)
             else:
                 lib_zyncore.zmop_set_route_from(state_manager.get_zmop_step_index(), idev, 1)
@@ -1056,7 +1085,7 @@ def midi_autoconnect():
     # Connect MIDI clock output to selected MIDI output devices
     if midi_clock_output_ports:
         for idev, port in enumerate(devices_out):
-            if port and port.aliases[0] in midi_clock_output_ports:
+            if port and port.aliases and port.aliases[0] in midi_clock_output_ports:
                 try:
                     required_routes[port.name].add("zynseq:clock")
                 except:
@@ -1118,7 +1147,7 @@ def midi_autoconnect():
     # Remove mod-ui routes; plugin-hostd's clients, told by their instance key, keep theirs
     key = hosted_key()
     drop_mod_ui_routes(required_routes, chain_manager.processors.values(),
-                       hosted=lambda client: hosted_instance(jclient, client, key) is not None)
+                       hosted=(lambda client: hosted_instance(jclient, client, key) is not None) if key else None)
     # Workaround for mod-host auto routing
     try:
         port = jclient.get_port_by_name("mod-host:midi_in")
@@ -1185,14 +1214,19 @@ def midi_autoconnect():
     # Only the converter outputs routed to chains are analysed
     state_manager.update_audio2midi_outputs()
 
-    # Release Mutex Lock
-    release_lock()
-
 
 def audio_autoconnect():
     # Get Mutex Lock
     if not acquire_lock():
         return
+    try:
+        _audio_autoconnect()
+    finally:
+        release_lock()
+
+
+def _audio_autoconnect():
+    """audio_autoconnect() body: the caller holds the mutex lock"""
 
     global deferred_audio_connect
     deferred_audio_connect = False
@@ -1351,9 +1385,6 @@ def audio_autoconnect():
                 zyn_routed_audio[dst].append(src.name)
             except:
                 pass
-
-    # Release Mutex Lock
-    release_lock()
 
 
 def get_hw_audio_dst_ports():
@@ -1568,6 +1599,17 @@ def get_audio_capture_ports():
     return ports + jclient.get_ports("zynain", is_output=True, is_audio=True)
 
 
+def usb_gadget_midi_name(direction):
+    """The uid and friendly name of the USB gadget's (f_midi) MIDI port
+
+    direction - "IN" or "OUT", the uid's direction word
+    returns - (uid, friendly name)
+    """
+
+    assert direction in ("IN", "OUT")
+    return f"USB:f_midi {direction} 1", "USB HOST"
+
+
 def build_midi_port_name(port):
     """Get default uid and friendly name for a port
 
@@ -1610,7 +1652,7 @@ def build_midi_port_name(port):
         # PipeWire's ALSA MIDI ports: "Midi-Bridge:<ALSA port name> (capture|playback)"
         port_name = re.sub(r" \((capture|playback)\)$", "", port.name[12:])
         if port_name.startswith("f_midi"):
-            return ("USB:f_midi IN 1" if port.is_output else "USB:f_midi OUT 1"), "USB HOST"
+            return usb_gadget_midi_name("IN" if port.is_output else "OUT")
         return f"ALSA:{port_name} {'IN' if port.is_output else 'OUT'} 1", port_name
 
     idx = 0
@@ -1631,11 +1673,7 @@ def build_midi_port_name(port):
                     elif line.startswith("Output"):
                         n_outputs += 1
             if port_name == "f_midi":
-                port_name = "USB HOST"
-                if port.is_output:
-                    uid = "USB:f_midi OUT 1"
-                else:
-                    uid = "USB:f_midi IN 1"
+                uid, port_name = usb_gadget_midi_name("OUT" if port.is_output else "IN")
             else:
                 with open(f"/proc/asound/card{card}/usbbus", "r") as f:
                     usbbus = f.readline()
