@@ -36,6 +36,7 @@ from zyngine import zynthian_plugin_hostd_protocol
 from zyngine import zynthian_plugin_hostd_grouping
 from zyngine import zynthian_plugin_hostd_estimate
 from zyngine import zynthian_plugin_qualification
+from zyngine import zynthian_plugin_hostd_placement as placement
 from zyngine import zynthian_plugin_tiers
 from plugin_db import vocabulary as plugin_db_words
 from zyngine import zynthian_omx_panel_data as panel_data
@@ -266,6 +267,8 @@ class plugin_hostd_feedback:
         self.sock = None
         self.values = {}
         self.generation = 0  # one more for each connection: a monitor ends with the connection that set it
+        self.on_event = None  # called (event, fields) for each event that says the placement changed, on the reader's thread
+        self.on_closed = None  # called when the daemon closed the connection on us
 
     def connect(self):
         self.close()
@@ -277,6 +280,11 @@ class plugin_hostd_feedback:
         self.generation += 1
         threading.Thread(target=self.read, args=(self.sock,), daemon=True, name="plugin-hostd feedback").start()
 
+    @property
+    def live(self):
+        """Whether the daemon's feedback port is taken: events will arrive, so nothing needs to be polled."""
+        return self.sock is not None
+
     def close(self):
         if self.sock:
             try:
@@ -286,6 +294,15 @@ class plugin_hostd_feedback:
         self.sock = None
 
     def read(self, sock):
+        try:
+            self.read_lines(sock)
+        finally:
+            if self.sock is sock:  # the daemon went, this connection was not replaced
+                self.sock = None
+                if self.on_closed:
+                    self.on_closed()
+
+    def read_lines(self, sock):
         buf = b""
         sock.settimeout(None)
         while True:
@@ -298,9 +315,14 @@ class plugin_hostd_feedback:
             buf += chunk
             *lines, buf = buf.split(b"\0")
             for line in lines:
-                out = panel_data.output_set(line.decode(errors="replace"), protocol.client.verb.output_set)
+                text = line.decode(errors="replace")
+                out = panel_data.output_set(text, protocol.client.verb.output_set)
                 if out:
                     self.values[out[:2]] = out[2]
+                elif self.on_event:
+                    event = placement.parse_event(text)
+                    if event:
+                        self.on_event(*event)
 
 
 class plugin_hostd_client:
@@ -429,6 +451,10 @@ class plugin_hostd_daemon:
         self.pending = {}  # zynthian chain id => chain whose runs wait for the end of a busy section, see sync_chain
         self.synced = {}  # zynthian chain id => chain whose runs were declared, read back by the watch
         self.watch = None  # the thread that reads the grouped workers back, see watch_workers
+        self.placement = placement.placement_map()  # where the workers run what, read on demand, stale after an event
+        self.moved = threading.Event()  # a feedback event said the placement changed: follow_daemon runs, see watch_workers
+        self.client.feedback.on_event = lambda event, fields: placement_event(event, fields)
+        self.client.feedback.on_closed = self.moved.set  # the watch falls back to its poll
         self.places = None  # whether this daemon has place (speaks_place); None until asked on this connection
 
     def identify(self):
@@ -497,6 +523,7 @@ class plugin_hostd_daemon:
         self.asked_at = {}
         self.grouping = None
         self.places = None
+        self.placement.reset()
         for instance in sorted(self.engines):
             for line in self.engines[instance].replay_lines():
                 try:
@@ -636,15 +663,12 @@ daemon = plugin_hostd_daemon()
 
 
 def worker_record(record):
-    """One record of worker_list, <worker>:<pid>:<row>:<state>:<core>:<pool>:<place>:<instance>,... with a place of
-    own or chain:<number>: (worker, row, state, place, number, members), the fields where plugin-hostd-protocol 0.5.8
-    declares them."""
-    fields = record.split(":")
-    if len(fields) < 8:
-        return None
-    chained = fields[6] == "chain" and len(fields) >= 9
-    return (fields[0], fields[2], fields[3], "chain" if chained else fields[6], fields[7] if chained else None,
-            [int(i) for i in fields[-1].split(",") if i.isdigit()])
+    """One record of worker_list, <worker>:<pid>:<row>:<state>:<core>:<pool>:<place>:<instance>,... : (worker, row,
+    state, place, key, members), the fields where plugin-hostd-protocol 0.5.8 declares them. The place is the word the
+    daemon wrote (own, chain, pack, pool, or one this code does not know yet), its key (chain:<n>, pack:<k>) the number
+    after it."""
+    w = placement.parse_worker(record)
+    return w and (w.name, w.row, w.state, w.place, w.key, w.members)
 
 
 def head_client(members):
@@ -941,12 +965,55 @@ def ensure_watch():
 
 
 def watch_workers():
-    """Read the grouped workers back while there are any (follow_daemon), every WATCH_S."""
+    """Follow the daemon while there are grouped workers (follow_daemon). With the daemon's feedback port taken the
+    feedback events say when a worker died, came back or was quarantined, so nothing is asked in between: the thread
+    waits for one. Without a feedback port (a daemon an older UI started) it reads the workers back every WATCH_S."""
     watched = daemon
     while watched is daemon and watched.runs:
-        time.sleep(WATCH_S)
-        if watched is daemon:
+        if watched.client.feedback.live:
+            watched.moved.wait()
+        else:
+            watched.moved.wait(WATCH_S)
+        watched.moved.clear()
+        if watched is daemon and watched.runs:
             follow_daemon()
+
+
+def placement_event(event, fields):
+    """A feedback event that says the placement changed, on the feedback reader's thread: the map is stale, the watch
+    follows the daemon, and what shows the placement is told. Nothing is asked of the daemon here."""
+    logging.debug("plugin-hostd %s %s", event, " ".join(fields))
+    daemon.placement.invalidate()
+    daemon.moved.set()
+    zynsigman.send_queued(zynsigman.S_PLUGIN_HOSTD, zynsigman.SS_PLUGIN_HOSTD_PLACEMENT, event=event, fields=fields)
+
+
+def placement_ask(verb, *args):
+    """The words after resp <n> of a reply to the placement reader, or None when the daemon refuses it or is not there.
+    A verb the installed client has no form for (plan_get with no chain, before its table has it) is written bare."""
+    try:
+        try:
+            line = command(verb, *args)
+        except ValueError:  # ProtocolError: the client's table has no such form yet (plan_get with no chain)
+            if args:
+                raise
+            line = verb
+        return daemon.call(line)[1].split()
+    except (OSError, ValueError, *FAILURES):
+        return None
+
+
+def read_placement(force=False):
+    """The placement map, read from the daemon when it is stale (an event, or never read) or `force`."""
+    if force or daemon.placement.stale:
+        daemon.placement.read(placement_ask)
+    return daemon.placement
+
+
+def placement_shown():
+    """Whether the placement is offered: a plugin-hostd with `place` is there. Hidden, never an error, otherwise (mod-host,
+    no daemon, a daemon before place)."""
+    return bool(placing() and read_placement().shown())
 
 
 def follow_daemon():
