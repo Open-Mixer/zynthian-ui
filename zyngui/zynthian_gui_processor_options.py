@@ -115,6 +115,8 @@ class zynthian_gui_processor_options(zynthian_gui_selector_info):
             self.list_data.append((None, None, "> Spectrum"))
             for word, title, info in spectrum:
                 self.list_data.append((self.choose_rta, word, title, [info, "info.png"]))
+            for word, title, info in getattr(engine, "rta_draw_options", lambda: [])():
+                self.list_data.append((self.choose_rta_draw, word, title, [info, "info.png"]))
 
         placement = getattr(engine, "placement_options", lambda: [])()
         if placement:
@@ -191,6 +193,10 @@ class zynthian_gui_processor_options(zynthian_gui_selector_info):
     def place_confirmed(self, mode):
         failure = self.processor.engine.place(mode)
         self.zyngui.show_info(failure or self.processor.engine.placement_text() or "Placement taken.")
+
+    def choose_rta_draw(self, word):
+        self.processor.engine.choose_rta_draw(word)
+        self.update_list()
 
     def toggle_window(self):
         failure = self.processor.engine.toggle_window()

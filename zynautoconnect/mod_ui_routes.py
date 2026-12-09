@@ -10,7 +10,7 @@ def drop_mod_ui_routes(required_routes, processors, hosted=None):
     """Take the plugins MOD-UI added out of the required routes: MOD-UI connects them itself.
 
     mod-host names the JACK client of a plugin effect_<n>. A plugin-hostd client carries the instance key
-    plugin-hostd-protocol declares (plugin-hostd#33), whatever its name: its routes stay, or the plugin gets no MIDI;
+    plugin-hostd-protocol declares (0.5.5 and later), whatever its name: its routes stay, or the plugin gets no MIDI;
     so do a chain processor's.
 
     required_routes : sets of source port names indexed by destination port name, changed in place

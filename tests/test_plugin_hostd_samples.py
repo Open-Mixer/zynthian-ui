@@ -11,8 +11,11 @@ import os
 import sys
 import json
 import signal
+import types
 import logging
+import importlib
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_engine_plugin_hostd as base  # noqa: E402  the stand-ins and the protocol fixture
@@ -30,9 +33,12 @@ def path_port(symbol, name, uri, types=None):
 
 
 gain = base.LV2_PORTS["urn:test:amp"][0]
-base.LV2_PORTS["urn:test:sampler"] = {0: gain, 1: path_port("P101_SAMPLE_FILE", "Sample", SAMPLE, ["wav"])}
-base.LV2_PORTS["urn:test:kit"] = {0: gain, 1: path_port("KIT_FILE", "Kit", KIT, ["kit"]),
-                                  2: path_port("TUNING_FILE", "Tuning", TUNING)}
+base.LV2_PORTS["urn:test:sampler"] = [gain, path_port("P101_SAMPLE_FILE", "Sample", SAMPLE, ["wav"])]
+base.LV2_PORTS["urn:test:kit"] = [gain, path_port("KIT_FILE", "Kit", KIT, ["kit"]), path_port("TUNING_FILE", "Tuning", TUNING)]
+
+
+FIXTURE_LV2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "lv2")
+PATH_PROPERTY = "urn:zynthian-test:path-property"
 
 
 class samples_case(plugin_hostd_case):
@@ -169,6 +175,39 @@ class test_the_user_preset_keeps_the_file(samples_case):
         self.assertTrue(other.engine.set_preset(other, [path, None, "Piano", "user"]))
         self.assertEqual(fake.patches[1001], {SAMPLE: SPACED})
         self.assertEqual(other.controllers_dict["P101_SAMPLE_FILE"].value, SPACED, "and the controller shows it")
+
+
+class test_the_real_reader_gives_the_file_property(unittest.TestCase):
+    """#213: zynthian_lv2.get_plugin_ports, reading a plugin's TTL through lilv, gives a list, and the engine's file
+    properties are read from that list: a plugin with a patch:writable atom:Path property (sfizz's sfzfile) gets its
+    file controller. The stand-ins above cannot say this: a dict there once hid a .values() that raised on every real
+    plugin. Needs python3-lilv (a Zynthian, upstream's CI image); it skips, saying so, where lilv is a stub."""
+
+    def setUp(self):
+        if not isinstance(sys.modules.get("lilv"), types.ModuleType):
+            self.skipTest("python3-lilv is not installed here: the real LV2 reader cannot run")
+        self.lv2 = importlib.import_module("zyngine.zynthian_lv2")
+        if not hasattr(self.lv2, "init_lilv"):
+            self.skipTest("zyngine.zynthian_lv2 is a stand-in in this process, not the reader")
+        saved = (self.lv2.world, self.lv2.lv2_signature)
+        self.addCleanup(lambda: (setattr(self.lv2, "world", saved[0]), setattr(self.lv2, "lv2_signature", saved[1])))
+        with mock.patch.dict(os.environ, {"LV2_PATH": FIXTURE_LV2}):
+            self.lv2.init_lilv()
+
+    def test_the_ports_are_a_list_holding_the_path_property(self):
+        ports = self.lv2.get_plugin_ports(PATH_PROPERTY)
+        self.assertIsInstance(ports, list)
+        paths = [(p["symbol"], p["uri"], p["path_file_types"]) for p in ports if p["is_path"]]
+        self.assertEqual(paths, [("sfzfile", PATH_PROPERTY + "#sfzfile", ["sfz"])])
+
+    def test_the_engine_reads_its_file_property_from_it(self):
+        engine = ph.zynthian_engine_plugin_hostd.__new__(ph.zynthian_engine_plugin_hostd)
+        engine.plugin_uri, engine.nickname = PATH_PROPERTY, "PH/Path property"
+        with self.assertNoLogs(level=logging.WARNING):
+            properties = engine.path_properties()
+        self.assertEqual(properties, [("sfzfile", "SFZ file", PATH_PROPERTY + "#sfzfile", ["sfz"])])
+        self.assertEqual([symbol for symbol, _, _ in engine.param_list([])], ["volume"],
+                         "the parameter fallback reads the same list, without the file")
 
 
 if __name__ == "__main__":
