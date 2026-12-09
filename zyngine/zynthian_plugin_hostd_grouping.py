@@ -6,8 +6,9 @@
 # a short text for the plugin's entry. The daemon declares the reason words and their sentences: the
 # domain plugin-hostd/grouping (PLUGIN_HOSTD_GROUPING_REASONS), <contractdir>/plugin-hostd/grouping/
 # grouping.json as plugin-hostd-contract installs it, the contract directory found as the house readers
-# find it (zynthian_contract_dir). A word the daemon declares no sentence for reads as the word itself,
-# and the refusal of a whole plan is told by the name of the code the daemon refused it with.
+# find it (zynthian_contract_dir). A reason is compared with the constants plugin-hostd's client writes from that
+# domain (GroupingReason), never with a word typed here. A word the daemon declares no sentence for reads as the word
+# itself, and the refusal of a whole plan is told by the name of the code the daemon refused it with.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 #
@@ -20,9 +21,9 @@ import json
 import logging
 
 from zyngine import zynthian_contract_dir
+from zyngine.zynthian_plugin_hostd_protocol import GroupingReason
 
 DOMAIN = "plugin-hostd/grouping"
-PLAN_REFUSED = "plan-refused"
 
 _declared = {}  # the domain's document => {word: the daemon's sentence}
 
@@ -55,7 +56,7 @@ def text(reason, error_name=None):
     """The text for a reason as plan_get gives it. 'plan-refused:<code>' is told with error_name(<code>), the
     daemon's name for the code, when the caller has one."""
     word, _, code = reason.partition(":")
-    if word == PLAN_REFUSED:
+    if word == GroupingReason.PLAN_REFUSED:
         try:
             name = error_name(int(code)) if error_name else code
         except ValueError:

@@ -18,6 +18,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -64,8 +65,23 @@ class TheSentencesAreTheDomains(unittest.TestCase):
         self.assertEqual(m.declared(), want)
         self.assertEqual(m.declared_words(), set(want))
         for word, sentence in want.items():
-            if word != m.PLAN_REFUSED:
+            if word != m.GroupingReason.PLAN_REFUSED:
                 self.assertEqual(m.text(word), sentence, word)
+
+    def test_the_clients_constants_are_the_domains_words(self):
+        # a reason is compared with the constants plugin-hostd's client writes from this domain: one source of words
+        from plugin_hostd_protocol import GroupingReason
+        constants = {v for k, v in vars(GroupingReason).items() if k.isupper()}
+        self.assertEqual(constants, set(reasons(installed())))
+
+    def test_a_refused_plan_is_told_by_the_clients_word(self):
+        # the word text() compares with is the client's constant, not one typed in the module
+        m = module()
+        with mock.patch.object(m.GroupingReason, "PLAN_REFUSED", "plan-turned-down"):
+            self.assertEqual(m.text("plan-turned-down:-501", lambda code: "reply.test.odd"),
+                             "Not grouped: the daemon refused the plan (reply.test.odd)")
+            self.assertNotEqual(m.text("plan-refused:-501", lambda code: "reply.test.odd"),
+                                "Not grouped: the daemon refused the plan (reply.test.odd)")
 
     def test_a_word_the_domain_drops_is_no_longer_declared(self):
         doc = copy.deepcopy(installed())

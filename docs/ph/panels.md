@@ -16,7 +16,7 @@ EQ's response, a compressor's transfer curve, a delay's taps), its meters, its b
 
   ![omx-comp's meters on the Pi](img/comp-meters-pi.png)
 
-- **The spectrum** under an EQ curve: choose post, pre, both or delta in the processor's options.
+- **The spectrum** under an EQ curve: choose post, pre, both or delta in the processor's options, and draw it as bars or a line.
 
   ![both](img/rta-both.png)
 

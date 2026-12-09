@@ -63,13 +63,13 @@ class test_mod_ui_routes(unittest.TestCase):
         with open(AUTOCONNECT) as f:
             source = f.read()
         self.assertIn("drop_mod_ui_routes(required_routes, chain_manager.processors.values(),", source)
-        self.assertIn("hosted=lambda client: hosted_instance(jclient, client, key) is not None", source,
+        self.assertIn("hosted=(lambda client: hosted_instance(jclient, client, key) is not None)", source,
                       "the autoconnect tells plugin-hostd's clients by their instance key")
         self.assertNotIn('if dst.startswith("effect_"):\n            required_routes.pop(dst)', source,
                          "the rule that dropped every effect_ destination is gone")
 
     def test_a_plugin_hostd_client_keeps_its_route_by_its_key_not_its_name(self):
-        """plugin-hostd#33: a client carrying the instance key is plugin-hostd's, whatever its name and whether or not
+        """A client carrying the instance key is plugin-hostd's, whatever its name and whether or not
         a chain processor holds it now; an effect_ client without it is mod-host's, MOD-UI's to connect"""
         routes = {
             "effect_3:midi_in": set(),
