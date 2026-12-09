@@ -1040,6 +1040,17 @@ def chain_placement(chain):
     return groups, {i: p.get_name() for i, p in members}
 
 
+def mixer_overlay(chains):
+    """{chain id: overlay} for the chains of the mixer that the Workers band marks (a shared worker, or a plan that is not
+    what runs). {} with no plugin-hostd member among the chains, or no plugin-hostd with place: nothing is asked then."""
+    members = {c.chain_id: [i for i, _ in placement_members(c)] for c in chains}
+    members = {k: v for k, v in members.items() if v}
+    if not members or not placement_shown():
+        return {}
+    runs_of = {cid: {i: number for number, run in daemon.runs.get(cid, {}).items() for i in run} for cid in members}
+    return placement.band_plan(daemon.placement, members, instance_chain, runs_of)
+
+
 def workers_row(chain, chars=None):
     """(the row as chain options shows it, the whole text for its tooltip) or None: `Workers 2: gate+amp+cab · delay`."""
     groups, names = chain_placement(chain)

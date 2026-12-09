@@ -301,3 +301,33 @@ class proc_figures:
         """Drop the readings of workers that are no more."""
         for pid in set(self.last) - set(alive):
             del self.last[pid]
+
+
+# ---- What the mixer shows of it: a band under the strips of chains that share a worker ----
+
+overlay = namedtuple("overlay", "hue hatched")  # hue: the worker's index among the shared ones (None: no band), hatched: plan != running
+
+
+def worker_order(w):
+    """The order shared workers take their hues in: by place word, then the key as a number where it is one, so a
+    worker keeps its hue while others come and go."""
+    key = w.key or ""
+    return (w.place, 0, int(key), "") if key.isdigit() else (w.place, 1, 0, key)
+
+
+def band_plan(m, members_of, chain_of, runs_of):
+    """{chain: overlay} for the chains the mixer marks. `members_of` is {chain: its plugin-hostd instances}, `runs_of`
+    {chain: {instance: hostd chain}}. A chain whose members run in a worker some other chain shares gets a band, one hue
+    for each such worker; a chain with a plan that is not what runs is hatched, banded or not. A chain whose members all
+    run in workers no other chain shares, and whose plan is what runs, is not in the plan: it has nothing to say."""
+    shared = m.sharing(chain_of)
+    hue = {w.name: k for k, w in enumerate(sorted((w for w in m.workers if w.name in shared), key=worker_order))}
+    plan = {}
+    for chain, instances in members_of.items():
+        if not instances:
+            continue
+        mine = next((hue[w.name] for w in m.workers if w.name in hue and set(w.members) & set(instances)), None)
+        hatched = any(member_differs(m, runs_of.get(chain, {}).get(i), i) for i in instances)
+        if mine is not None or hatched:
+            plan[chain] = overlay(mine, hatched)
+    return plan
