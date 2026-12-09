@@ -919,7 +919,7 @@ class test_plan(plugin_hostd_case):
 
     def test_the_segments_are_the_daemons_and_a_lone_member_stays_its_own_client(self):
         # plan 1 1000 1001 1002 1003 1004 answered resp 0 1000,1001;1002;1003,1004
-        fake = self.serve(grouping=True, verdicts=self.ISOLATED)
+        fake = self.serve(verdicts=self.ISOLATED)
         chain, procs = self.five(fake)
         self.assertEqual(fake.lines.count("plan 1 1000 1001 1002 1003 1004"), 1)
         self.assertEqual(fake.plans[1][0], [[1000, 1001], [1002], [1003, 1004]])
@@ -936,14 +936,14 @@ class test_plan(plugin_hostd_case):
         self.assertNotIn("chain:1.1:", workers, "a lone segment has no worker of its own to name")
 
     def test_a_segment_worker_of_the_lv2_row_keeps_a_client_per_member(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         chain = self.chain()
         a, b = self.add(chain, "PH/Amp"), self.add(chain, "PH/Amp")
         self.assertIn(":lv2:up:1:qualified:chain:1.0:1000,1001", fake.verb_worker_list())
         self.assertEqual((a.jackname, b.jackname), ("effect_1000", "effect_1001"))
 
     def test_the_reason_of_every_member_left_alone_is_what_plan_get_says(self):
-        fake = self.serve(grouping=True, verdicts=self.ISOLATED)
+        fake = self.serve(verdicts=self.ISOLATED)
         chain, procs = self.five(fake, ("clap", "amp", "clap", "clap", "amp"))
         self.assertEqual(fake.verb_plan_get(1), "resp 0 1000;1001;1002,1003;1004 1000:no-neighbour,1001:verdict-isolated,"
                                                 "1004:verdict-isolated -;-;-,-;-")
@@ -954,8 +954,17 @@ class test_plan(plugin_hostd_case):
                           grouping.text("verdict-isolated"), None, None,
                           grouping.text("verdict-isolated")])
 
+    def test_a_sibling_reason_is_read_and_the_plan_is_always_applied(self):
+        # plan applies its plan (there is no grouping setting): a plugin that runs beside the chain says sibling
+        fake = self.serve(verdicts=self.ISOLATED)
+        plan_get = fake.verb_plan_get
+        fake.verb_plan_get = lambda chain: plan_get(chain).replace("1001:verdict-isolated", "1001:sibling")
+        chain, procs = self.five(fake, ("clap", "amp", "clap", "clap", "amp"))
+        self.assertEqual(procs[1].engine.grouping_reason(), "sibling")
+        self.assertFalse(hasattr(ph.daemon, "grouping"), "no grouping setting is known here any more")
+
     def test_a_member_leaving_replans_and_the_reasons_follow(self):
-        fake = self.serve(grouping=True, verdicts=self.ISOLATED)
+        fake = self.serve(verdicts=self.ISOLATED)
         chain, procs = self.five(fake)
         self.remove(chain, procs[2])  # the isolated one
         self.assertEqual(fake.plans[1][0], [[1000, 1001, 1003, 1004]])
@@ -970,7 +979,7 @@ class test_plan(plugin_hostd_case):
         self.assertEqual(procs[4].jackname, "effect_1004")
 
     def test_an_unchanged_chain_is_not_planned_again(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         chain, procs = self.five(fake, ("clap",) * 3)
         sent = fake.lines.count("plan 1 1000 1001 1002")
         chain.rebuild_graph()
@@ -978,7 +987,7 @@ class test_plan(plugin_hostd_case):
         self.assertEqual(sent, 1)
 
     def test_a_member_the_worker_does_not_run_keeps_its_own_client(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         worker_list = fake.verb_worker_list
         # 1001 is quarantined: it has a worker of its own and the segment's worker no longer runs it
         fake.verb_worker_list = lambda: worker_list().replace("1000,1001,1002", "1000,1002") \
@@ -987,31 +996,14 @@ class test_plan(plugin_hostd_case):
         self.assertEqual([p.jackname for p in procs], ["effect_1000", "effect_1001", "effect_1000"])
 
     def test_a_member_the_daemon_lists_in_the_segment_and_in_a_worker_of_its_own_keeps_its_own_client(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         worker_list = fake.verb_worker_list
         fake.verb_worker_list = lambda: worker_list().replace("resp 1", "resp 2") + " w1:1:clap:up:1:qualified:own:1001"
         chain, procs = self.five(fake, ("clap",) * 3)
         self.assertEqual([p.jackname for p in procs], ["effect_1000", "effect_1001", "effect_1000"])
 
-    def test_with_grouping_off_nothing_runs_together(self):
-        # the setting is the daemon's answer, and going around it with chain would group what it says not to
-        fake = self.serve(grouping=False, verdicts=self.ISOLATED)
-        chain, procs = self.five(fake, ("clap",) * 3)
-        self.assertNotIn(1, fake.chains)
-        self.assertFalse([l for l in fake.lines if l.startswith("chain ")], "no chain line goes around the setting")
-        self.assertEqual(fake.lines.count("plan 1 1000 1001"), 1)
-        self.assertEqual(fake.lines.count("plan_clear 1"), 1, "the answered plan is not left kept")
-        self.assertEqual(fake.lines.count("plan_get 1"), 1)
-        self.assertEqual([p.jackname for p in procs], ["effect_1000", "effect_1001", "effect_1002"])
-        self.assertEqual(ph.daemon.reasons, {}, "nothing is said of plugins that run alone by the setting")
-        self.assertIs(ph.daemon.grouping, False)
-        sent = len(fake.lines)
-        self.add(chain, "PH/Amp")
-        self.assertEqual([l for l in fake.lines[sent:] if l.startswith(("plan", "chain "))], [],
-                         "once grouping is known to be off nothing is asked again")
-
     def test_a_refused_plan_leaves_every_member_alone_with_the_refusal_as_the_reason(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         fake.verb_plan = lambda *args: "resp -501"
         with self.assertLogs(level=logging.WARNING) as logs:
             chain, procs = self.five(fake, ("clap",) * 3)
@@ -1022,18 +1014,18 @@ class test_plan(plugin_hostd_case):
         self.assertEqual(len([r for r in logs.output if "every member runs alone" in r]), 2, "one per change of members")
 
     def test_a_malformed_reply_is_logged_and_leaves_the_members_as_they_were(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         fake.verb_plan = lambda *args: "resp 0 x;y"
         with self.assertLogs(level=logging.ERROR):
             chain, procs = self.five(fake, ("clap",) * 2)
         self.assertEqual([p.jackname for p in procs], ["effect_1000", "effect_1001"])
 
     def test_a_restored_daemon_is_planned_again(self):
-        fake = self.serve(grouping=True, verdicts=self.ISOLATED)
+        fake = self.serve(verdicts=self.ISOLATED)
         chain, procs = self.five(fake)
         ph.daemon.client.close()
         fake.stop()
-        fake2 = self.serve(grouping=True, verdicts=self.ISOLATED)
+        fake2 = self.serve(verdicts=self.ISOLATED)
         ph.daemon.call("worker_list")
         self.assertEqual(fake2.plans[1][0], [[1000, 1001], [1002], [1003, 1004]])
         self.assertEqual([p.jackname for p in procs],
@@ -1933,7 +1925,7 @@ class test_placement(plugin_hostd_case):
                          "Placed own: no-rack\nREFUSED placement pool: plugin requires own (needs-isolation:2026-11-20).")
 
     def test_a_person_s_chain_is_sent_after_the_plan_made_the_rack(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         chain = self.chain()
         fake.verb_state_save = lambda directory: "resp -902"
         a = self.add(chain, "PH/Amp")

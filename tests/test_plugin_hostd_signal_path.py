@@ -90,7 +90,7 @@ class test_parallel_slot(signal_path_case):
             self.assertEqual(chain.audio_routes[out], ["effect_1004"])
 
     def test_the_planner_is_asked_of_each_run_and_never_of_a_parallel_slot(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         chain = self.chain()
         a, b, c, d, e, f = (self.add(chain, CLAP) for _ in range(6))
         self.parallel(chain, d)
@@ -574,36 +574,13 @@ SYNTH = "PH/clap:/usr/lib/clap/test.clap#org.test.synth"
 NOPIN = "PH/NoPin"
 
 
-class test_grouping_follows_the_setting(signal_path_case):
-    """grouping off in plugin-hostd.conf (its default) groups nothing, and going back to it ungroups."""
-
-    def test_grouping_off_groups_nothing(self):
-        fake = self.serve(grouping=False)
-        chain = self.chain()
-        a, b = self.add(chain, CLAP), self.add(chain, CLAP)
-        self.assertEqual(self.held(fake), set())
-        self.assertFalse([line for line in fake.lines if line.startswith("chain ")], "no chain line goes around the setting")
-        self.assertEqual((a.get_jackname(), b.get_jackname()), ("effect_1000", "effect_1001"))
-
-    def test_going_back_to_grouping_off_ungroups(self):
-        fake = self.serve(grouping=True)
-        chain = self.chain()
-        a, b = self.add(chain, CLAP), self.add(chain, CLAP)
-        self.assertEqual(self.held(fake), {(1000, 1001)})
-        fake.grouping = False  # the setting changed and the daemon restarted with it
-        ph.daemon.restore()
-        chain.rebuild_graph()
-        self.assertEqual(self.held(fake), set())
-        self.assertFalse([line for line in fake.lines if line.startswith("chain ")])
-        self.assertEqual(b.get_jackname(), "effect_1001")
-
 class test_an_edit_leaves_other_runs_alone(signal_path_case):
 
     def runs_of(self, fake):
         return {tuple(s): c for c, (segments, _) in fake.applied_plans().items() for s in segments if len(s) > 1}
 
     def test_the_untouched_run_is_left_alone(self):
-        fake = self.serve(grouping=True)
+        fake = self.serve()
         chain = self.chain()
         a, b = self.add(chain, CLAP), self.add(chain, CLAP)
         self.strip(chain)
@@ -755,7 +732,7 @@ class test_the_worker_declares_mono_in_stereo(unittest.TestCase):
 class test_a_refusal_is_asked_again(signal_path_case):
 
     def test_a_plan_with_no_verdict_is_planned_again(self):
-        fake = self.serve(grouping=True, verdicts={"urn:test:amp": "none"})
+        fake = self.serve(verdicts={"urn:test:amp": "none"})
         chain = self.chain()
         self.add(chain, "PH/Amp"), self.add(chain, CLAP)
         self.assertEqual(self.held(fake), set())
