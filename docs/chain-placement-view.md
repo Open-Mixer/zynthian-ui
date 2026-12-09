@@ -1,6 +1,6 @@
 # Design: where a chain runs — plugin-hostd's placement, shown and chosen per chain
 
-Status: proposed (2026-12-09). Design only; nothing of it is built. Slices and open questions at the end.
+Status: ruled (2026-12-09). Design only; nothing of it is built. Slices and the rulings at the end.
 
 The PH engine hands every chain's serial runs to plugin-hostd, whose planner decides which members share a
 worker process, which run alone, and (from plugin-hostd#484, planner slice (b)) which auto rack chains are
@@ -89,7 +89,7 @@ The mixer is where chains are seen side by side, so sharing is shown there, ligh
   does today. No new gesture is taken from the strip itself.
 - The overlay is a section switch named **Workers** in the mixer's options menu (the ruling: section in/out is
   a switch labelled with the section name only). The person's setting persists in the UI's config, like the
-  other mixer view settings. Default: on (open question Q4).
+  other mixer view settings. Default: on (ruled, Q4).
 - Colours are look tokens in `zynthian_gui_config` (set by zynthian-sys `config/ui-looks`, as the main menu's
   grid and the knob's metal take theirs, `docs/ui-look-tk-widgets.md`), never typed in the mixer: one ordered
   list of band hues, cycled by worker; unset, the stock look's own.
@@ -146,7 +146,7 @@ Under `> PLACEMENT` in the Placement screen (and nowhere else), ONE action with 
   carries the engine's `place_warning()` (a move restarts a plugin: a short gap in its audio). `chain` is the
   rack's own worker `chain:<rack>`, which the planner never packs: the chain runs in a process of its own,
   shared with no other chain. (Why not `own`: that is one process PER PLUGIN and is already the per-processor
-  option; the row says "its own process", singular. Open question Q1.)
+  option; the row says "its own process", singular. Ruled: `chain`, Q1.)
 - `☒ Run in its own process` — selecting it sends `place <instance> auto` to every member: back to the
   planner's decision, packed again when it sees fit.
 - A member whose qualification forbids `chain` (`-546`, needs-isolation) is NOT a failure of the action: the
@@ -171,7 +171,7 @@ restarts and the rack is the record across UI restarts; at load the UI writes it
 
 A plugin added later to a chain that is in its own process: the add's `place=` inherits `chain` when every
 other PH member of the chain requests `chain` (derived from the members at the moment of the add, no stored
-chain flag). Open question Q2.
+chain flag). Ruled so, Q2.
 
 ### 6. webconf: the fuller diagram
 
@@ -191,7 +191,7 @@ A new page **Plugin host** (`/lib-plugin-host`, `lib/plugin_host_handler.py`, te
   websocket handler pattern (`zynthian_websocket_handler.py`): the handler holds one feedback connection and
   pushes `refresh` to open pages on `worker_died`, `worker_respawned`, `instance_restored`,
   `instance_quarantined`. No timer.
-- No `place` from webconf (open question Q6). When the daemon is not there, or answers no `worker_list`
+- No `place` from webconf (ruled, Q6). When the daemon is not there, or answers no `worker_list`
   (mod-host), the page says `plugin-hostd is not running` and nothing else.
 
 ## Data flow
@@ -290,23 +290,21 @@ member is quarantined), `verb_rack_get`, and a feedback writer that emits the fo
 6. **Pictures per kit** — V4 and V5 screenshots in `docs/panels/` style once 2 and 3 land, and a row in
    `docs/ph/README.md` pointing at a user page (`docs/ph/workers-and-pools.md` grows the chain view).
 
-## Open questions for the owner, each with a recommendation
+## Rulings (2026-12-09)
 
-- **Q1 — What the chain-level action asks for: `chain` or `own`?** Recommended `chain`: the chain in ONE
-  process of its own, which the planner never packs; `own` (one process per plugin) stays the per-processor
-  option. If the owner wants the row to mean maximal isolation instead, the same slice sends `own` and the row
-  is named `Run each plugin alone`.
-- **Q2 — A plugin added later to a chain in its own process.** Recommended: it inherits `place=chain` when
-  every other PH member requests `chain`, derived at the add, no stored chain flag. Alternative: it is added
-  auto and the mark turns unchecked, which surprises.
-- **Q3 — CPU figures.** Recommended: RSS always (one read), CPU only while the Placement screen is shown,
-  from `/proc` every 2 s, as the meters refresh while shown. Alternative: RSS only, no timer at all.
-- **Q4 — The Workers overlay default.** Recommended on: a 3 px band costs nothing on V4 and the switch
-  persists a person's off. Alternative: off until the person turns it on.
-- **Q5 — Where the reasons are read.** Recommended: long-press a worker row (the Placement screen), with the
-  per-processor Grouping kept as it is. Alternative: a third screen per member, which repeats processor options.
-- **Q6 — `place` from webconf.** Recommended no: webconf shows the fuller picture, the device takes the
-  choice and the snapshot records it; a browser moving plugins behind a playing device is a surprise.
-  Alternative: the same single action behind a confirm.
+The six questions the proposal carried are decided; slice 4 is unblocked.
 
-None of these blocks slice 1; Q1 and Q2 must be answered before slice 4.
+- **Q1 — The chain-level action asks for `chain`** (owner): the chain in ONE process of its own, which the
+  planner never packs; `own` (one process per plugin) stays the per-processor option.
+- **Q2 — A plugin added later to a chain in its own process INHERITS `place=chain`** (owner): derived at the
+  add from the other PH members' requests, no stored chain flag.
+- **Q3 — RSS always, CPU only while the Placement screen is shown** (owner): RSS is one read of
+  `/proc/<pid>/status`; CPU a `/proc` delta every 2 s while shown, nothing while hidden.
+- **Q4 — The Workers overlay is ON by default** (owner): a person's off persists in the UI's config.
+- **Q5 — Reasons are read on long-press of a worker row** in the Placement screen (coordinator, the
+  recommended option under the owner's "decide with the recommended option" rule); the per-processor Grouping
+  stays as it is.
+- **Q6 — webconf is read-only, no `place` from it** (coordinator, same rule): the device takes the choice, the
+  snapshot records it.
+
+Recorded on zynthian-ui#229 the same day.
