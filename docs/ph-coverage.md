@@ -26,11 +26,13 @@ Sources, read on 2026-12-09:
   `plugin-hostd` (the default since af1fb0be, 2026-10-26), the menus list the PH entry and hide its jalv twin.
   `ZYNTHIAN_PLUGIN_ENGINE=jalv` lists both. The `JV/` entries stay in the engine list, so a saved chain that holds one
   loads as it was saved. `tools/convert_snapshots_to_ph.py` (951f8e3e) moves the snapshots once.
-- **What the catalogue leaves to jalv.** `ENGINE_TYPES` is `("MIDI Synth", "Audio Effect")`, so LV2 `MIDI Tool` and
-  `Audio Generator` plugins have only their `JV/` entry. `test_midi_tools_stay_with_jalv` holds that. The reason
-  af1fb0be gave ("plugin-hostd hosts instruments and effects") is out of date: omx-clap-host has hosted note tools,
-  with a note input, a note output and no audio port, as pass-through since omx-clap-core#277 (2026-10-20). It gives a
-  plugin with a MIDI output the jack port `effect_<N>:midi_out` (`doc/reference.md`, "Note and MIDI output").
+- **What the catalogue leaves to jalv.** Nothing by type: `ENGINE_TYPES` is `("MIDI Synth", "Audio Effect", "MIDI Tool",
+  "Audio Generator")`. A MIDI tool runs as omx-clap-host's note tool (notes in and out, no audio port,
+  `effect_<N>:midi_out`, omx-clap-core#277). An audio generator is an instrument that takes no notes: the same
+  instance in the chain's synth slot. An LV2 one is the type zynthian_lv2 gives it (class Oscillator or Generator, or
+  audio out with no audio or note in); a CLAP one is an `instrument` whose scan declares no note input
+  (`note_ports.inputs` 0; a scan that does not say keeps the feature's type). A plugin that qualification refuses is
+  listed and marked, never handed to jalv.
 - **MOD-UI.** `mod-host-backend.sh` runs plugin-hostd on 5555 by default (`ZYNTHIAN_MODHOST_BACKEND=plugin-hostd`), and
   mod-host as a jack internal client (`jack_load`) only when the user sets that, or when plugin-hostd is not
   installed.
@@ -72,7 +74,7 @@ plugin engine: Zynthian's own code, outside PH's job.
 | 2 | LV2 effect (`PH/<lv2>`, `Audio Effect`) | PH | yes | as row 1 | Guitarix 3 FX ×8: PSS 929.75 MB / 8 processes (jalv) to 123.8 MB / 2 (PH pool), DSP 3.25 to 2.22 % (PH chain) | done | PH |
 | 3 | CLAP instrument or effect (`PH/clap:…`) | PH, the only host | yes | none | Surge XT ×8: PH pool 192.2 MB, DSP 5.2 %; jalv failed and mod-host was silent | done | PH |
 | 4 | LV2 MIDI tool (`JV/<lv2>`, `MIDI Tool`) | jalv | omx-clap-host hosts note tools as pass-through, and an LV2 MIDI output as `midi_out` | the catalogue's `ENGINE_TYPES`; the PH engine's MIDI-tool path is untested | none measured (a jalv process per tool today) | **L1**, S | PH-lane |
-| 5 | LV2 audio generator (`JV/<lv2>`, `Audio Generator`) | jalv | expected: an instrument without notes is the same topology; to be proven | as row 4 | none measured | **L2**, S | PH-lane |
+| 5 | LV2 or CLAP audio generator (`PH/<lv2>`, `Audio Generator`) | PH (menus; the jalv twin hidden) | yes: an instrument without notes, tested with the fake daemon; not run on the Pi | the plugin's own qualification | none measured | done (L2) | PH |
 | 6 | MOD-UI pedalboards (`MD`) | PH on 5555 (`mod-host-backend.sh`) | yes | none; `jack_load` mod-host only by choice | guitar rack 7 FX (docs/ph/benchmarks.md, 2026-11-29): PH chain 45.7 MB, 0 xruns; mod-host 63.2 MB; jalv 193.5 MB, 6 xruns | done | PH |
 | 7 | ZynAddSubFX (`ZY`) | native (`zynaddsubfx -I jack -O jack`) | yes: the `zynaddsubfx-lv2` 3.0.6-7 build plays under PH (docs/ph/instruments.md: -15.7 dBFS own) | bank and `.xiz` browsing, and the OSC MIDI-learn the native engine gives, against the LV2 build's state: unchecked | ×8: native per process 85.1 MB at ×1; PH pool 129.0 MB / 2 processes against jalv 221.1 / 8 and mod-host 140.4 / 1 | **L4**, M | PH-lane |
 | 8 | FluidSynth (`FS`) | native | per SoundFont only: FluidPlug is one LV2 bundle per SF2 (`fluidplug_fluidgm`); an arbitrary SF2 needs Calf Fluidsynth, whose file setting is not checked | loading any SF2 by path | FluidPlug ×8: PH pool 271.3 MB / 2 against jalv 1391.6 / 8 and mod-host 292.6 / 1; DSP 2.4 / 2.3 / 2.2 % | **L6**, M | PH-lane |
@@ -126,7 +128,7 @@ the gains above are the pool's, and `auto` does not reach them for parallel inst
 | L0 | PH is the default host for LV2 and CLAP instruments and effects, and for MOD-UI | zynthian-ui, zynthian-sys | done | rows 1 to 3 and 6 |
 | D1 | Rule on the per-plugin fallback, then fix `docs/ph/choosing-plugins.md` to match | owner, then zynthian-ui | XS | stops a page and the code saying opposite things |
 | **L1** | LV2 MIDI tools offered through PH: `MIDI Tool` joins the catalogue's types, and the PH engine's MIDI-tool path is tested with the fake daemon | zynthian-ui | S | one jalv process fewer per MIDI tool; every chain type is then under PH |
-| L2 | LV2 audio generators through PH, the same way | zynthian-ui | S | as L1 |
+| L2 | LV2 and CLAP audio generators through PH, the same way (done) | zynthian-ui | S | as L1 |
 | L5 | Sfizz under PH as the `SF` engine's plugin form, after #214 | zynthian-ui | S | one host for the samplers |
 | L10, L11 | Measure SynthV1, samplv1 and drumkv1 on the default worker, and the NAM, AIDA-X and Ratatouille model round trip | plugin-hostd bench, zynthian-ui test | S each | turns "not measured" into a verdict |
 | L4 | ZynAddSubFX and setBfree under PH by default: a feature-parity check (banks, presets, MIDI learn), then the menu entry. Native stays selectable | zynthian-ui | M | ×8: ZY 221 to 129 MB against jalv; setBfree 189 to 38 MB |
