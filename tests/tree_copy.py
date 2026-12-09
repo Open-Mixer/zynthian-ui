@@ -12,8 +12,8 @@ import os
 import shutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACKAGES = ("zyngine", "zyngui", "zynautoconnect", "zynconf", "zynlibs", "tests")
-FILES = ("pyproject.toml", "zynthian_state_schema.py")
+PACKAGES = ("zyngine", "zyngui", "zynautoconnect", "zynconf", "zynlibs", "tools", "tests")
+FILES = ("pyproject.toml", "zynthian_state_schema.py", "contract-packages")
 
 
 def copy_core(dest):
