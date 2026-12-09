@@ -1016,6 +1016,70 @@ def placement_shown():
     return bool(placing() and read_placement().shown())
 
 
+def placement_members(chain):
+    """[(instance, processor)] of the chain's plugin-hostd members in signal order."""
+    return [(p.engine.instance, p) for slot in chain.synth_slots + chain.audio_slots for p in slot
+            if isinstance(p.engine, zynthian_engine_plugin_hostd) and p.engine.instance is not None]
+
+
+def instance_chain(instance):
+    """The zynthian chain of an instance this UI owns, None for one it does not."""
+    engine = daemon.engines.get(instance)
+    return next((p.chain_id for p in (engine.processors if engine else ()) if p.chain_id is not None), None)
+
+
+def chain_placement(chain):
+    """([groups], {instance: display name}) of the workers that run the chain's plugin-hostd members, read from the
+    daemon when an event made the last reading stale. Nothing ([], {}) when there is no member, or no plugin-hostd with
+    place: the feature is hidden, never an error."""
+    members = placement_members(chain)
+    if not members or not placement_shown():
+        return [], {}
+    run_of = {i: number for number, run in daemon.runs.get(chain.chain_id, {}).items() for i in run}
+    groups = placement.chain_groups(daemon.placement, [i for i, _ in members], instance_chain, run_of)
+    return groups, {i: p.get_name() for i, p in members}
+
+
+def workers_row(chain, chars=None):
+    """(the row as chain options shows it, the whole text for its tooltip) or None: `Workers 2: gate+amp+cab · delay`."""
+    groups, names = chain_placement(chain)
+    if not groups:
+        return None
+
+    def name(i):
+        return names.get(i, str(i))
+    return placement.workers_row(groups, name, chars), placement.workers_row(groups, name)
+
+
+def worker_reasons(chain, g, names, dropped=()):
+    """What a long-press on a worker row says: for each member of the chain in it the daemon's sentence for its plan
+    reason (plan_get <run>) and what its rack asked against what runs (rack_get <run>), then the placement the last add
+    or place answered; what the row had no room for."""
+    runs = {i: number for number, run in daemon.runs.get(chain.chain_id, {}).items() for i in run}
+    details = {}
+    lines = []
+    for i in g.members:
+        number = runs.get(i)
+        if number is not None and number not in details:
+            details[number] = placement.chain_detail(placement_ask, protocol.client.read_plan_get, number)
+        detail = details.get(number, {"reasons": {}, "rack": None})
+        reason = detail["reasons"].get(i) or daemon.reasons.get(i)
+        lines.append(f"{names.get(i, i)}: " + (zynthian_plugin_hostd_grouping.text(reason, protocol.name) if reason
+                                                else "no reason to be alone"))
+        rack = dict((m[0], m[1:]) for m in (detail["rack"] or ("", []))[1])
+        if i in rack and rack[i][0]:
+            lines.append(f"  asked {rack[i][0]}, runs {rack[i][1] or '-'}")
+        engine = daemon.engines.get(i)
+        said = engine.placement_text() if engine else None
+        if said:
+            lines.append("  " + said.replace("\n", "\n  "))
+    if g.others:
+        lines.append(f"Shared with chains {placement.chain_ids(g.others)}")
+    if dropped:
+        lines.append("Not shown for want of room: " + ", ".join(dropped))
+    return "\n".join(lines)
+
+
 def follow_daemon():
     """A member the daemon quarantined after a crash, or a run it planned again by itself, leaves the clients Zynthian
     routes by out of date: the chain's graph is rebuilt, so that a member that runs in a worker of its own is routed
