@@ -21,7 +21,10 @@
 #   A declared literal is the string value of a key that declares a word of a protocol: `verb` (a command), `line`
 #   (a feedback line), `code` (a reply or refusal code), `word` (a word of a vocabulary), and the members of a
 #   contract table of kind `set` (its `ids`) or `list` (its `values`), in every .json of the owners' directories
-#   (CONTRACT_DIRS under the contract root). Keys alone, prose (`doc`, `text`, `meaning`) and numbers are not.
+#   (CONTRACT_DIRS under the contract root). An owner's domain (the contract directory's <domain>/<leaf>.json, a nested
+#   domain one directory deeper) declares each word as the `const` of a member of an item's oneOf: a verb in an item of
+#   x-kind `verbs`, a code in one of x-kind `codes`, a member in one of x-kind `set` or `list`, a word in any other.
+#   Keys alone, prose (`doc`, `text`, `meaning`, `description`, `x-text`, `title`) and numbers are not.
 #   A string literal of a module restates it when it is equal to a declared literal, or when it is a command line
 #   (it has a space) whose first word is a declared `verb` or `line`. One place is not a restatement (ruling D22,
 #   2026-11-13): the NAME argument of a call into the owner's library, the first argument of `command`, `encode`,
@@ -42,17 +45,22 @@
 #   Two more things are not protocol words (ruling D22, 2026-11-13): the ids of the hosts table (HOST_TABLES, the
 #   `VERB_HOSTS` table of omx-contract's verbs.json: plugin-hostd, omx-clap-host, mod-host, and plugin-db's
 #   `PLUGIN_DB_ISOLATION_HOSTS`, the same ids), which name a package, an engine and a worker, never a word on the
-#   wire; they are left out of the declared literals.
+#   wire; and a word an owner only mirrors from an external published standard (rule 2 of
+#   docs/restated-declarations.md, 2026-11-23): a member of a domain item of x-kind `terms` that names its standard
+#   (`x-spec`), such as omx-clap's CLAP plugin features of clap/plugin-features.h. Both are left out of the declared
+#   literals; a word an owner item also declares is still declared there.
 #
-# tools/restated_literals.left is the allowance: `<module> <literal> <sites> [issue=<owner>/<repo>#<n>]`, a literal
-# that is still restated today. Red when a literal is restated that the file does not allow (a declaration restated
-# again), when the file allows more than is there (lower it in the same change, an issue= entry too), when a module
-# of a group TABLE says is replaced still has an entry WITHOUT an issue=, when an issue= is not a well-formed
-# owner reference, and with --none while anything is found. Red names file:line, the literal and the contract file.
-# An entry with issue= is a PER-SITE allowance: the site stays because its owner has an open issue to declare what
-# it needs (a verb or a code a module compares, a table the owner has to publish), so it does not depend on the
-# module's group being replaced, and it is counted per module and literal, not by line, so unrelated edits leave
-# it alone. The issue names the owner's change that removes it.
+# tools/restated_literals.left is the allowance: `<module> <literal> <sites> [issue=<owner>/<repo>#<n> | reason=<text>]`,
+# a literal that is still restated today; a reason is the rest of the line. Red when a literal is restated that the
+# file does not allow (a declaration restated again), when the file allows more than is there (lower it in the same
+# change, an issue= or reason= entry too), when a module of a group TABLE says is replaced still has an entry with
+# NEITHER an issue= nor a reason=, when an issue= is not a well-formed owner reference, and with --none while
+# anything is found. Red names file:line, the literal and the contract file. An empty reason=, or both on one line,
+# is not the form (exit 2).
+# An entry with issue= or reason= is a PER-SITE allowance: the site stays until its owner declares what it needs (a
+# verb or a code a module compares, a table the owner has to publish), so it does not depend on the module's group
+# being replaced, and it is counted per module and literal, not by line, so unrelated edits leave it alone. The issue
+# names the owner's change that removes it; a reason says what the owner is to provide.
 #
 # The contract root is --contracts DIR, else $RESTATED_CONTRACT_ROOT, else /usr/share. A root that lacks one of
 # the owners' directories (or holds no .json there) is an error, exit 2, with the directory named: there is no silent
@@ -91,6 +99,9 @@ DOMAIN_DIRS = "omx-contract/contract.d/[a-z]*"
 # tables whose ids name a package, an engine or a worker: not words of a protocol (HOSTING_VERB_HOSTS is VERB_HOSTS as
 # the domain hosting-verb declares it, plugin-hostd-protocol 0.21 on)
 HOST_TABLES = ("VERB_HOSTS", "HOSTING_VERB_HOSTS", "PLUGIN_DB_ISOLATION_HOSTS")
+DOMAIN_ROLES = {"verbs": "verb", "codes": "code"}  # the role a domain item's x-kind gives its words
+MIRROR_KIND = "terms"  # a domain item of this x-kind that names its standard (x-spec) mirrors that standard's words
+REASON = object()  # an allowance that says why in words: it stands where an issue= reference would
 ISSUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*#[1-9][0-9]*$")
 ROLE_KEYS = ("verb", "line", "code", "word")
 COMMAND_ROLES = ("verb", "line")
@@ -225,15 +236,24 @@ def distinctive(literal):
     return len(literal) >= MIN_LENGTH and bool(DISTINCT.match(literal))
 
 
+def mirrors(item):
+    """Whether a domain item only mirrors an external published standard: its x-kind is MIRROR_KIND and it names the
+    standard it states (x-spec). Its words are the standard's, not the owner's (rule 2 of docs/restated-declarations.md)."""
+    return item.get("x-kind") == MIRROR_KIND and isinstance(item.get("x-spec"), str) and bool(item["x-spec"])
+
+
 def collect_domain(doc, found, rel):
-    """Add to found what one domain document declares: the `const` of each member of an item's oneOf, as a `word`
-    (a words or codes item, or one of no kind) or as `kind <kind>` (a set); a sheet, a scalar, prose and titles are not."""
+    """Add to found what one domain document declares: the `const` of each member of an item's oneOf, in the role its
+    item's x-kind gives (DOMAIN_ROLES, `kind set` or `kind list`, else `word`); prose, titles, sheets and scalars are
+    not, nor are the ids of a hosts table (D22) or the words of a mirror of an external standard (mirrors)."""
     items = ((doc.get("components") or {}).get("schemas") or {}) if isinstance(doc, dict) else {}
     for name, item in items.items():
         if name in HOST_TABLES or not isinstance(item, dict):
             continue  # D22: a host's id is its package, engine or worker, not a word on the wire
+        if mirrors(item):
+            continue  # the standard's word, which the owner only restates
         kind = item.get("x-kind")
-        role = "kind " + kind if kind in TABLE_MEMBERS else "word"
+        role = DOMAIN_ROLES.get(kind) or ("kind " + kind if kind in TABLE_MEMBERS else "word")
         for member in item.get("oneOf") or []:
             if isinstance(member, dict) and isinstance(member.get("const"), str):
                 found.setdefault(member["const"], {}).setdefault(role, set()).add(rel)
@@ -352,16 +372,24 @@ def restated(root, decl, paths=None):
 
 
 def read_literals(path=LITERALS_LEFT):
-    """{(module, literal): (sites, issue)} as the file says it: `<module> <literal> <sites> [issue=<ref>]` lines,
-    # comments; issue is None without one. The reference is checked by check_literals, not here."""
+    """{(module, literal): (sites, issue)} as the file says it: `<module> <literal> <sites> [issue=<ref> | reason=<text>]`
+    lines, # comments; issue is None with neither, the reference itself with issue=, REASON with reason=. The
+    reference is checked by check_literals, not here."""
     allowed = {}
+    form = "%s: not `<module> <literal> <sites> [issue=<ref> | reason=<text>]`: %s"
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = re.split(r"(?:^|\s)#", line)[0].split()  # a comment starts at a # that opens a word: issue=o/r#4 is not one
             if not line:
                 continue
+            if len(line) >= 4 and line[3].startswith("reason="):
+                reason = " ".join([line[3][len("reason="):]] + line[4:]).strip()
+                if not reason or any(w.startswith(("issue=", "reason=")) for w in line[4:]):
+                    raise ValueError(form % (path, " ".join(line)))
+                allowed[(line[0], line[1])] = (int(line[2]), REASON)
+                continue
             if len(line) not in (3, 4) or (len(line) == 4 and not line[3].startswith("issue=")):
-                raise ValueError("%s: not `<module> <literal> <sites> [issue=<ref>]`: %s" % (path, " ".join(line)))
+                raise ValueError(form % (path, " ".join(line)))
             allowed[(line[0], line[1])] = (int(line[2]), line[3][len("issue="):] if len(line) == 4 else None)
     return allowed
 
@@ -378,7 +406,7 @@ def check_literals(sites, allowed, counts, table=TABLE, root=ROOT):
     for key in sorted(set(found) | set(allowed)):
         have, (said, issue) = found.get(key, 0), allowed.get(key, (0, None))
         module, literal = key
-        if issue is not None and not ISSUE.match(issue):
+        if issue is not None and issue is not REASON and not ISSUE.match(issue):
             wrong.append("%s %r: issue=%s is not an owner reference (<owner>/<repo>#<number>)" % (module, literal, issue))
         if have > said:
             for line, source in where[key][said:] if said else where[key]:
@@ -389,7 +417,8 @@ def check_literals(sites, allowed, counts, table=TABLE, root=ROOT):
                 module, literal, have, said))
         if said and issue is None and module in groups and not any(counts.get(g) for g in groups[module]):
             wrong.append("%s %r is allowed but its group %s is replaced: remove the entry in this change, or name the "
-                         "owner's issue (issue=<owner>/<repo>#<n>)" % (module, literal, "/".join(sorted(groups[module]))))
+                         "owner's issue (issue=<owner>/<repo>#<n>) or say why it stays (reason=<what the owner is to "
+                         "provide>)" % (module, literal, "/".join(sorted(groups[module]))))
     return wrong
 
 

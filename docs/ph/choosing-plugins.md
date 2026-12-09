@@ -12,7 +12,9 @@ result in the qualification store (`/var/lib/omx/qualification/qualification.sql
 
 - The stars are the plugin's standing; the gears its cost (CPU and memory at this device's rate and quantum).
 - Sort the list by state, name or latency from the list's menu; Admin > Plugin bar can hide unqualified plugins.
-- A refused plugin says why in its menu row and when you try to add it.
+- A row is the plugin's name; the card beside the list leads with its words (state, where it runs, latency against
+  the line). A plugin that is not loaded is painted in the warning colour; the card, the details (tap the card) and an
+  attempt to add it say why.
 - Each plugin's verdict, tier, cost and record date for the plugins in the benchmarks: [Benchmarks](benchmarks.md).
 
 The first measurement of a device with many plugins is long (hours on a Pi); it runs in the background at the lowest

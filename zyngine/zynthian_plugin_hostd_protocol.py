@@ -22,6 +22,9 @@ import logging
 from omx_contract.catalog import load_catalog, sentence_of
 from plugin_hostd_protocol import Protocol, ProtocolError
 from plugin_hostd_protocol import words, quote, encode_path, decode_path, uri_word, pin_key  # noqa: F401
+# the grouping reasons a plan gives, as constants the client writes from plugin-hostd's domain plugin-hostd/grouping: a
+# reason is compared with one of these, never with a word typed here
+from plugin_hostd_protocol import GroupingReason  # noqa: F401
 
 # Where the files are: libplugin-hostd-protocol0 installs them in its own directory, the daemon's as plugin-hostd.json.
 PLACE = ("/usr/share/plugin-hostd-protocol", "plugin-hostd.json")
@@ -207,3 +210,14 @@ class reply_codes:
     def meaning(self, code):
         """What a code says to the operator: its owner's sentence in the device's language, else its name."""
         return self.sentence(code) or self.name(code)
+
+    def transient(self, code):
+        """Whether a refusal is transient, as the protocol table declares it (plugin-hostd-protocol#23): the same
+        request may succeed later with nothing changed by the caller (the worker not up yet, the storm bound spent, the
+        verb dropped with its worker). False for a code the table does not declare transient, and without the client."""
+        if self.client is None:
+            return False
+        try:
+            return self.client.transient(code)
+        except ProtocolError:
+            return False

@@ -3,7 +3,7 @@
 # zynautoconnect's hardware MIDI ports under PipeWire. pipewire-jack names the ALSA MIDI ports
 # "Midi-Bridge:<ALSA port name> (capture|playback)", with no aliases. Under jack2 Midi Through is a2j's and is
 # skipped, and the USB gadget (f_midi) is skipped while no USB host is connected; under PipeWire both took the first
-# ZynMidiRouter device slots, so a hardware device moved from dev0 to dev2 (measured on the Zynthian Pi, 2026-12-01).
+# ZynMidiRouter device slots, so a hardware device moved from dev0 to dev2 (on a Raspberry Pi 5 with an Mbox 2).
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -38,7 +38,7 @@ class port:
         self.aliases.remove(alias)
 
 
-# The Zynthian Pi's physical MIDI ports under PipeWire 1.4.2 (jack_lsp, 2026-12-01): Midi Through, the USB gadget and
+# The physical MIDI ports under PipeWire 1.4.2 on a Raspberry Pi 5 with an Mbox 2: Midi Through, the USB gadget and
 # the Mbox 2's MIDI
 PIPEWIRE = [("Midi-Bridge:Midi Through Port-0 (capture)", True), ("Midi-Bridge:f_midi (capture)", True),
             ("Midi-Bridge:Mbox 2 MIDI 1 (capture)", True), ("Midi-Bridge:Midi Through Port-0 (playback)", False),

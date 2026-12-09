@@ -206,10 +206,11 @@ def curve_stems(reply):
     return stems if len(stems) == n else None
 
 
-def output_set(line):
-    """A feedback line 'output_set <instance> <symbol> <value>' as (instance, symbol, value); None for any other."""
+def output_set(line, verb):
+    """A feedback line '<verb> <instance> <symbol> <value>' as (instance, symbol, value); None for any other. verb is the
+    feedback line's word as plugin-hostd's client declares it (its verb.output_set), never a word typed here."""
     words = line.split()
-    if len(words) != 4 or words[0] != "output_set":
+    if len(words) != 4 or words[0] != verb:
         return None
     try:
         return int(words[1]), words[2], float(words[3])
@@ -241,6 +242,9 @@ MODES = ("pre", "post", "both")
 # the four choices a user is offered, in the console's order, each the (mode, delta) the reader and the view take: the
 # delta is both, drawn as the gap (docs/openmixer-panels-on-zynthian.md, RTA)
 RTA_CHOICES = {"post": ("post", False), "pre": ("pre", False), "both": ("both", False), "delta": ("both", True)}
+# how the view draws the bands, the console's BARS and LINE (bars first, the default): a bar per band, or a line joining
+# the band levels; the reader gives log-spaced bands only, so a line joins those and is no full-FFT trace
+RTA_DRAWS = ("bars", "line")
 
 
 def rta_choice_word(mode, delta):

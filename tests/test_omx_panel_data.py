@@ -187,9 +187,16 @@ class CurveBinding(unittest.TestCase):
         self.assertIsNone(view.curve_stems("0 - stems 1 5,0.00,1.000,left"))
 
     def test_a_feedback_line(self):
-        self.assertEqual(view.output_set("output_set 2 compGr -3.5"), (2, "compGr", -3.5))
-        self.assertIsNone(view.output_set("xruns 2"))
-        self.assertIsNone(view.output_set("output_set 2 compGr x"))
+        from plugin_hostd_protocol import Protocol
+        verb = Protocol().verb.output_set  # the feedback line's word as plugin-hostd's client declares it
+        self.assertEqual(view.output_set(f"{verb} 2 compGr -3.5", verb), (2, "compGr", -3.5))
+        self.assertIsNone(view.output_set("xruns 2", verb))
+        self.assertIsNone(view.output_set(f"{verb} 2 compGr x", verb))
+
+    def test_the_feedback_word_is_the_one_given_never_one_of_its_own(self):
+        # a protocol that names the line otherwise: its word is read, and output_set is any other line
+        self.assertEqual(view.output_set("out_value 2 compGr -3.5", "out_value"), (2, "compGr", -3.5))
+        self.assertIsNone(view.output_set("output_set 2 compGr -3.5", "out_value"))
 
 
 STUB_READER = os.path.join(HERE, "stub_omx_rta_read.py")

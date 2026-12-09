@@ -259,7 +259,13 @@ The four modes are the console's:
 | **post** | what the plugin gives: the output's spectrum, filled. The default. |
 | **pre** | what the plugin is given: the input's spectrum, filled. |
 | **both** | the output filled, the input as a dim line over it: where the fill stands above the line the EQ boosts, under it it cuts. |
-| **delta** | both, as two full lines with no fill, and the gap between them coloured where it is wider than omx-dsp's deadband: the boost colour where the output is louder, the cut colour where it is quieter. |
+| **delta** | the output's level less the input's, per band, as bars about the middle of the window: up in the boost colour where the output is louder, down in the cut colour where it is quieter, flat in the off colour within omx-dsp's deadband. |
+
+Under the modes, **Draw** chooses how the spectrum is drawn: **bars** (the default), a bar per band as in the
+pictures below, or **line**, a line joining the band levels. The reader gives log-spaced bands, so the line joins
+those; it is no full-FFT trace. The line takes the text grey, apart from the red EQ curve; as a line, delta runs about
+the middle in the boost and cut colours (flat within the deadband), and both draws the output as the line with the
+input dashed over it.
 
 Music through omx-eq8 (its curve set as in Curves above), at 800x480; the whole screen, then the display alone,
 enlarged twice, in the four modes top to bottom:
@@ -311,6 +317,7 @@ way Compare lists its slots. Choosing one restarts the reader with the taps the 
 refresh (the control screen keeps its panel under the options). The section is listed only for a processor whose panel shows a spectrum (a display that takes one, a reader
 that started); a panel with no spectrum lists none. The mode is the processor's: a snapshot keeps it beside the
 Compare slots (the engine's extended config, `rta`), and a processor that never chose one shows **post**. The
+**Draw** rows (Draw bars, Draw line) follow the modes the same way; a snapshot keeps a line as `rta_draw`. The
 screenshot tool chooses each mode the same way (`RTA=pre|post|both`, `RTA_DELTA=1`): it opens the options and picks
 the row. The options as it opens them, with the cursor on the row it is about to choose and the shown mode still
 checked (here Post shown, Pre and Delta about to be chosen); the right side says what the row under the cursor
