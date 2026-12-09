@@ -104,7 +104,28 @@ class zynthian_gui_chain_placement(zynthian_gui_selector_info):
                 reasons = plugin_hostd.worker_reasons(self.chain, g, names, dropped)
                 full = f"{placement.place_key(g.worker)}: " + " + ".join(name(i) for i in g.members)
                 self.list_data.append((self.show_reasons, (g, reasons), text, [f"{full}\n\n{reasons}", "info.png"]))
+        process = plugin_hostd.chain_process(self.chain) if groups else None
+        if process:  # the one action, here and nowhere else: its mark is derived from the members' requests
+            state, members = process
+            self.list_data.append((None, None, "> PLACEMENT"))
+            if state == "mixed":
+                self.list_data.append((None, None, "members placed one by one"))
+            own = state == "chain"
+            self.list_data.append((self.choose_own_process, not own, f"{chr(0x2612) if own else chr(0x2610)} Run in its own process",
+                                   ["The chain's plugins run in one process of their own, shared with no other chain: the "
+                                    "planner never packs it. Select again to give it back to the planner's decision.\n\n"
+                                    "A plugin whose qualification needs isolation stays alone.", "info.png"]))
         super().fill_list()
+
+    def choose_own_process(self, own):
+        """After one confirmation: a move restarts a plugin, a short gap in its audio (the engine's own warning)."""
+        process = plugin_hostd.chain_process(self.chain)
+        warning = process[1][0].place_warning() if process else plugin_hostd.PLACE_WARNING
+        self.zyngui.show_confirm(warning, self.own_process_confirmed, own)
+
+    def own_process_confirmed(self, own):
+        self.zyngui.show_info(plugin_hostd.set_chain_process(self.chain, own))
+        self.update_list()
 
     def fill_listbox(self):
         super().fill_listbox()

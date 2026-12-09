@@ -107,6 +107,10 @@ try:
     from plugin_hostd_protocol import PlacementMode
 except ImportError:  # a client before plugin-hostd-protocol 0.22.2
     PlacementMode = None
+try:
+    from plugin_hostd_protocol import PlacementReason
+except ImportError:  # no reason words in the client: nothing is known to need isolation
+    PlacementReason = None
 if not PlacementMode or PLACEMENT_REFUSED is None:
     PLACEMENT = {}
 PLACEMENT_CARD = {
@@ -1051,6 +1055,47 @@ def mixer_overlay(chains):
     return placement.band_plan(daemon.placement, members, instance_chain, runs_of)
 
 
+def chain_process(chain):
+    """How the chain's plugin-hostd members stand on running in a process of their own: (state, members) with the state
+    `chain` (every member that may share a worker requests chain), `auto` (none requests anything) or `mixed` (placed one
+    by one in processor options), derived from the members' requests and replies, never stored. None when the action is
+    not offered: no member, no place, or no member the qualification lets share."""
+    members = [p.engine for _, p in placement_members(chain)]
+    sharing = [e for e in members if e.may_share()]
+    if not sharing or not placement_shown():
+        return None
+    asked = {e.place_request for e in sharing}
+    state = "chain" if asked == {PlacementMode.CHAIN} else "auto" if asked == {None} else "mixed"
+    return state, members
+
+
+def set_chain_process(chain, own):
+    """Put the chain in a process of its own (place <i> chain to every plugin-hostd member in signal order), or give it
+    back to the planner (place <i> auto). A member whose qualification forbids chain stays alone and is not a failure of
+    the action; any other refusal is told by name. The sentence the screen shows."""
+    state = chain_process(chain)
+    if state is None:
+        return "Nothing to place: no plugin-hostd worker for this chain"
+    mode = PlacementMode.CHAIN if own else PlacementMode.AUTO
+    alone, failed = [], []
+    for _, p in placement_members(chain):
+        engine = p.engine
+        if own and engine.runs_apart() and engine.placement != "own":
+            # alone or in the pool by the person's choice: it is in no rack, which chain needs; auto puts it back in the plan
+            engine.place(PlacementMode.AUTO)
+        failure = engine.place(mode)
+        if failure and own and not engine.may_share():
+            alone.append(p.get_name())
+        elif failure:
+            failed.append(f"{p.get_name()}: {failure}")
+    text = "Chain in its own process" if own else "Back to plugin-hostd's decision"
+    if alone:
+        text += "; " + ", ".join(alone) + (" stays" if len(alone) == 1 else " stay") + " alone (needs isolation)"
+    if failed:
+        text += "\n" + "\n".join(failed)
+    return text
+
+
 def workers_row(chain, chars=None):
     """(the row as chain options shows it, the whole text for its tooltip) or None: `Workers 2: gate+amp+cab · delay`."""
     groups, names = chain_placement(chain)
@@ -1680,6 +1725,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         self.placement = None  # own when the plugin is below our bar and runs in a worker of its own
         self.place_request = None  # the person's placement mode (#187), rides the snapshot; None is auto
         self.placed = None  # (placement, [reasons]) as the last add or place answered them, see take_placement
+        self.keeps_alone = False  # the daemon refused a mode the qualification forbids: it keeps this plugin alone
+        self.restored = False  # a snapshot's extended config reached this engine: a person's choices are in it, none is inherited
         self.place_refusal = None  # what the last refused placement said, shown on the card until a placement is taken
         self.notes = None  # whether the plugin takes notes, see takes_notes
         self.widths = False  # its main input and output channels, see main_widths; False until asked
@@ -1737,6 +1784,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def add_processor(self, processor):
         if self.instance is None:
             self.placement = self.below_bar_placement()
+            self.inherit_chain_request(processor)
             self.instance = daemon.add(self, self.plugin_uri, self.add_words())
             self.jackname = self.client_name()
             self.zctrls = self.build_controllers()
@@ -1865,6 +1913,29 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return self.placement == "own" or self.place_request in (
             (PlacementMode.OWN, PlacementMode.POOL) if placing() else ())
 
+    def may_share(self):
+        """Whether the qualification lets this plugin share a worker: false once the daemon's last placement reply named
+        needs-isolation, or it refused a mode for it: it keeps the plugin alone, and a chain request of it is
+        answered so. Nothing says so before one of those, and the plugin is taken to share."""
+        return not self.keeps_alone and (not PlacementReason or not any(
+            r.split(PLACEMENT.get("reason_value_separator", ":"))[0] == PlacementReason.NEEDS_ISOLATION
+            for r in (self.placed[1] if self.placed else ())))
+
+    def inherit_chain_request(self, processor):
+        """A plugin added to a chain whose other plugin-hostd members, the ones that may share a worker, all request chain
+        asks for chain too: the chain stays in its own process (docs/chain-placement-view.md, Q2). Derived from the members
+        at the add, no flag of the chain is kept; the request is sent once the plan made the rack (apply_chain_request), as
+        any person's chain is, because the daemon refuses chain for an instance in no rack. A snapshot's own requests are
+        never overridden: a member the person left auto stays auto."""
+        chain = getattr(processor, "chain", None)
+        if self.place_request is not None or self.restored or chain is None:
+            return
+        others = [p.engine for p in (q for slot in chain.synth_slots + chain.audio_slots for q in slot)
+                  if isinstance(p.engine, zynthian_engine_plugin_hostd) and p.engine is not self and p.engine.instance is not None
+                  and p.engine.may_share()]
+        if others and placing() and all(e.place_request == PlacementMode.CHAIN for e in others):
+            self.place_request = PlacementMode.CHAIN
+
     def take_placement(self, words):
         """The placement and reasons an add or a place reply names after its number: [placement, reasons, ...];
         nothing to take from a reply that names none (an older plugin-hostd, an alias)."""
@@ -1910,11 +1981,13 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             reply = daemon.call(command("place", self.instance, mode), SLOW_TIMEOUT)[1]
         except plugin_hostd_error as e:
             self.place_refusal = refusal_text(e)
+            self.keeps_alone = e.code == PLACEMENT_REFUSED
             return self.place_refusal
         except (OSError, plugin_hostd_down, plugin_hostd_timeout) as e:
             return f"plugin-hostd did not answer the move: {e}"
         self.place_request = None if mode == PlacementMode.AUTO else mode
         self.place_refusal = None
+        self.keeps_alone = False
         self.take_placement(reply.split())
         for processor in self.processors:
             if processor.chain is not None:
@@ -1931,6 +2004,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                 self.place_refusal = None
             except plugin_hostd_error as e:
                 self.place_refusal = refusal_text(e)
+                self.keeps_alone = e.code == PLACEMENT_REFUSED
                 logging.warning("plugin-hostd place %s chain => %s", self.instance, self.place_refusal)
 
     def grouping_reason(self):
@@ -2815,6 +2889,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if not xconfig or xconfig.get("plugin") != self.plugin_uri:
             return
         self.compare_doc = xconfig.get("compare")
+        self.restored = True
         if xconfig.get("rta") in panel_data.RTA_CHOICES:
             self.rta_word = xconfig["rta"]
         if xconfig.get("place") in PLACEMENT.get("modes", ()):

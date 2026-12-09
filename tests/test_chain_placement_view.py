@@ -238,7 +238,7 @@ class test_placement_screen(view_case):
         with mock.patch.object(screen_module, "row_chars", return_value=60):
             rows = self.rows(screen)
         self.assertEqual(rows[0][2], "> WORKERS")
-        self.assertEqual(len(rows), 2)
+        self.assertEqual([r[2] for r in rows[2:3]], ["> PLACEMENT"], "the action's own section follows the workers")
         text = rows[1][2]
         self.assertTrue(text.startswith(f"chain  {a.get_name()}+{b.get_name()}"), text)
         self.assertIn("RSS 41 MB", text)
