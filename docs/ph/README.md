@@ -11,6 +11,7 @@ this device. It sits beside jalv; with it off, nothing changes.
 | [A first rack](first-rack.md) | users: add a PH plugin, play, save |
 | [The guitar rack, step by step](guitar-rack.md) | users: gate, amp, cab, EQ, delay, reverb as one rack |
 | [Workers and pools](workers-and-pools.md) | users and admins: where each plugin runs, and why |
+| [Instruments](instruments.md) | everyone: Zynthian's own engines as plugins, their levels, what each needs |
 | [Choosing plugins](choosing-plugins.md) | users: the qualification verdicts, tiers and cost in the menus |
 | [Presets and snapshots](presets-and-snapshots.md) | users |
 | [Panels on the touch screen](panels.md) | users: curves, meters, bars, touch, the spectrum, the looks |

@@ -45,14 +45,16 @@ if "zyngine" not in sys.modules:
     _pkg.__path__ = [os.path.join(ROOT, "zyngine")]
     sys.modules["zyngine"] = _pkg
 # zynthian_lv2 needs lilv: a stand-in that knows the ports of one plugin
-LV2_PORTS = {"urn:test:amp": {0: {"symbol": "gain", "name": "Gain", "range": {"min": -90, "max": 90}, "value": 0,
-                                  "is_integer": False, "is_toggled": False}}}
+# a plugin's LV2 ports and properties as zynthian_lv2.get_plugin_ports gives them: a list, in the plugin's order (#213: a
+# dict here hid a .values() that raised on every real plugin, and no LV2 plugin got its file controller)
+LV2_PORTS = {"urn:test:amp": [{"symbol": "gain", "name": "Gain", "range": {"min": -90, "max": 90}, "value": 0,
+                               "is_integer": False, "is_toggled": False}]}
 # One stand-in per process: other test files import this one again under its bare name, and the
 # catalogue must see the same registry as every copy of these tests
 _lv2 = sys.modules.get("zyngine.zynthian_lv2")
 if _lv2 is None:
     _lv2 = types.ModuleType("zyngine.zynthian_lv2")
-    _lv2.get_plugin_ports = lambda uri: LV2_PORTS.get(uri, {})
+    _lv2.get_plugin_ports = lambda uri: LV2_PORTS.get(uri, [])
     _lv2.engines_by_type = {}
     _lv2.lv2_generation = 0  # the stand-in declares no zyngui:widget for any plugin
     _lv2.get_plugin_zyngui_widget = lambda uri: None
@@ -63,6 +65,7 @@ sys.modules["zyngine"].zynthian_lv2 = _lv2
 # presets; a test sets it, and a plugin it does not name has none
 LV2_PRESETS = {}
 _lv2.get_plugin_presets_cache = lambda name: LV2_PRESETS.get(name, {})
+_lv2.refresh_plugin_presets_cache = lambda url, name: False  # the plugin rewrote nothing
 
 # the module, not the class: zyngine/__init__'s star import binds zyngine.zynthian_engine_plugin_hostd to its class
 ph = importlib.import_module("zyngine.zynthian_engine_plugin_hostd")
@@ -163,8 +166,9 @@ class plugin_hostd_case(unittest.TestCase):
         # zynthian_lv2 is the real module where the suite imported zyngine first (tests/conftest.py): its plugin ports
         # and preset cache are this file's stand-ins for each test
         lv2 = sys.modules["zyngine.zynthian_lv2"]
-        for name, value in (("get_plugin_ports", lambda uri: LV2_PORTS.get(uri, {})),
-                            ("get_plugin_presets_cache", lambda name: LV2_PRESETS.get(name, {}))):
+        for name, value in (("get_plugin_ports", lambda uri: LV2_PORTS.get(uri, [])),
+                            ("get_plugin_presets_cache", lambda name: LV2_PRESETS.get(name, {})),
+                            ("refresh_plugin_presets_cache", lambda url, name: False)):
             patcher = mock.patch.object(lv2, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -364,6 +368,20 @@ class test_protocol(plugin_hostd_case):
 
     def codes(self, table, directory, needs=()):
         return ph.zynthian_plugin_hostd_protocol.reply_codes(needs=needs, table=table, directory=directory)
+
+    def test_whether_a_refusal_is_transient_is_the_tables_declaration(self):
+        # plugin-hostd-protocol#23: the table marks a code transient; nothing here lists one
+        table, directory = self.declared({"reply.test.later": -771, "reply.test.never": -772})
+        with open(table) as f:
+            data = json.load(f)
+        data["reply_codes"][0]["transient"] = True
+        with open(table, "w") as f:
+            json.dump(data, f)
+        p = self.codes(table, directory)
+        self.assertTrue(p.transient(-771))
+        self.assertTrue(p.transient("reply.test.later"), "by its name as by its number")
+        self.assertFalse(p.transient(-772))
+        self.assertFalse(p.transient(-779), "a code the table does not declare is not transient")
 
     def test_a_code_is_named_by_the_file_not_by_the_engine(self):
         p = self.codes(*self.declared(
@@ -687,6 +705,73 @@ class test_processor(plugin_hostd_case):
             self.assertEqual(proc.controllers_dict["gain"].value, -2.0)
             self.assertNotIn("preset_list 1000", fake.lines, "an LV2 plugin's presets are not asked of the worker")
 
+    def test_an_lv2_plugin_that_rewrote_its_presets_shows_the_new_ones(self):
+        """zynthian_lv2 makes the presets cache again when the plugin rewrote its presets (refresh_plugin_presets_cache,
+        as jalv asks it): the list is read after that, so it shows what the plugin wrote."""
+        self.serve()
+        proc = self.add(self.chain(), "PH/Amp")
+        asked = []
+
+        def refresh(url, name):
+            asked.append((url, name))
+            LV2_PRESETS["Amp"] = {"Bundle": {"bank_url": None, "presets": [{"label": "Written", "url": "urn:test:amp#written"}]}}
+            return True
+        self.addCleanup(LV2_PRESETS.clear)
+        with mock.patch.object(sys.modules["zyngine.zynthian_lv2"], "refresh_plugin_presets_cache", refresh):
+            factory = proc.engine.get_preset_list(proc.engine.get_bank_list(proc)[0], proc)
+        self.assertEqual(asked[0], ("urn:test:amp", "Amp"))
+        self.assertEqual([(p[0], p[2]) for p in factory], [("urn:test:amp#written", "Written")])
+
+    def amp_with_trigger(self, low, high, default):
+        """The Amp with a port "fire" of this range, declared pprops:trigger by its TTL (zynthian_lv2's is_trigger)."""
+        params = dict(fake_plugins["urn:test:amp"]["params"], fire=("-", "linear", low, high, default))
+        patcher = mock.patch.dict(fake_plugins["urn:test:amp"], params=params)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ports = list(LV2_PORTS["urn:test:amp"])
+        ports.append({"symbol": "fire", "name": "Fire", "value": default, "range": {"min": low, "max": high, "default": default},
+                      "is_integer": False, "is_toggled": False, "is_trigger": True})
+        patcher = mock.patch.dict(LV2_PORTS, {"urn:test:amp": ports})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        fake = self.serve()
+        return fake, self.add(self.chain(), "PH/Amp")
+
+    @staticmethod
+    def fired(fake):
+        """The values the engine set the trigger port to, in order."""
+        return [float(line.split()[-1]) for line in fake.lines if line.startswith("param_set 1000 fire ")]
+
+    def test_an_lv2_trigger_fires_its_value_then_rests_at_its_default(self):
+        fake, proc = self.amp_with_trigger(0.0, 1.0, 0.0)
+        fire = proc.controllers_dict["fire"]
+        self.assertTrue(fire.is_trigger and not fire.is_toggle)
+        self.assertEqual((fire.get_trigger_rest(), fire.labels), (0.0, ["trig"]), "a one-shot rests at its default")
+        self.assertIsNone(fire.position_law, "a trigger follows no position law")
+        fire.set_value(1.0)
+        self.assertEqual(fire.value, 0.0, "the controller rests again at once")
+        wait_for(lambda: self.fired(fake) == [1.0, 0.0], "the firing and its reset")
+        self.assertEqual(fake.params[1000]["fire"], 0.0, "the port is back at its rest value")
+
+    def test_an_lv2_trigger_either_side_of_its_rest_is_a_nudge(self):
+        fake, proc = self.amp_with_trigger(-1.0, 1.0, 0.0)
+        fire = proc.controllers_dict["fire"]
+        self.assertTrue(fire.is_nudge_trigger())
+        fire.nudge(-1)
+        wait_for(lambda: self.fired(fake) == [-1.0, 0.0], "a step down fires the minimum, then rests")
+
+    def test_a_quoted_unit_of_param_info_is_one_word(self):
+        """param_info's unit is a word of the protocol's grammar: quoted when it holds a space, and read as one word, so
+        the scale and the range after it are read where they are."""
+        params = dict(fake_plugins["urn:test:amp"]["params"], gain=('"dB FS"', "linear", -30.0, 6.0, -3.0))
+        patcher = mock.patch.dict(fake_plugins["urn:test:amp"], params=params)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.serve()
+        gain = self.add(self.chain(), "PH/Amp").controllers_dict["gain"]
+        self.assertEqual((gain.value_min, gain.value_max, gain.value_default), (-30.0, 6.0, -3.0))
+        self.assertFalse(gain.is_logarithmic)
+
     def test_a_path_with_spaces_goes_to_the_daemon_as_one_word(self):
         """add takes a clap: uri's path percent-encoded or quoted (phd_add_uri): two spaces are not one."""
         fake = self.serve()
@@ -962,7 +1047,7 @@ class test_grouping_texts(unittest.TestCase):
         declared = grouping.declared_words()
         self.assertIsNotNone(declared, "plugin-hostd's grouping.json is installed")
         self.assertFalse(hasattr(grouping, "TEXTS"), "no text is typed here")
-        for word in declared - {grouping.PLAN_REFUSED}:
+        for word in declared - {grouping.GroupingReason.PLAN_REFUSED}:
             self.assertEqual(grouping.text(word), grouping.declared()[word])
             self.assertFalse(grouping.text(word).startswith("Not grouped: " + word), word)
 
@@ -1747,6 +1832,29 @@ class test_rta_mode(plugin_hostd_case):
         again = self.add(self.chain(), "PH/Big", xconfig=xconfig)
         self.assertEqual(again.engine.rta(), ("both", True))
 
+    def test_the_draw_rows_check_the_drawing_bars_by_default(self):
+        fake, proc = self.easy_plugin()
+        engine = proc.engine
+        self.assertEqual(engine.rta_draw_options(), [], "no spectrum shown, no Draw rows")
+        engine.rta_offered = True
+        self.assertEqual([t for _, t, _ in engine.rta_draw_options()], ["\u2612 Draw bars", "\u2610 Draw line"])
+        engine.choose_rta_draw("line")
+        self.assertEqual(engine.rta_draw(), "line")
+        self.assertEqual([t for _, t, _ in engine.rta_draw_options()], ["\u2610 Draw bars", "\u2612 Draw line"])
+        with self.assertRaises(ValueError):
+            engine.choose_rta_draw("dots")
+        self.assertEqual(engine.rta_draw(), "line")
+
+    def test_a_snapshot_keeps_the_drawing(self):
+        fake, proc = self.easy_plugin()
+        proc.engine.choose_rta_draw("line")
+        xconfig = json.loads(json.dumps(proc.engine.get_extended_config()))
+        self.assertEqual(xconfig["rta_draw"], "line")
+        self.assertNotIn("rta", xconfig, "the mode was never chosen: post, stored as nothing")
+        again = self.add(self.chain(), "PH/Big", xconfig=xconfig)
+        self.assertEqual(again.engine.rta_draw(), "line")
+        self.assertEqual(again.engine.rta(), ("post", False))
+
     def test_a_processor_that_never_chose_stores_nothing_for_it(self):
         fake, proc = self.easy_plugin()
         fake.verb_state_save = lambda directory: "resp -902"
@@ -1983,6 +2091,88 @@ class test_below_bar(plugin_hostd_case):
         self.add(self.chain(), "PH/Amp")
         self.assertEqual([l for l in fake.lines if l.split()[0] in ("pin_accept", "add")], [add_line("urn:test:amp", 1000)])
         self.assertEqual(self.commands.calls()[0][:4], ["--system", "query", "--json", "lv2:urn:test:amp"], "it was asked")
+
+
+class test_a_plugin_waiting_for_its_check(plugin_hostd_case):
+    """plugin-hostd 0.23 holds the instance of a plugin with no verdict bypassed: no worker, no JACK client, and an add
+    answered like any other (#207). The engine says what is true, and a bar that offers the plugin is the user's approval."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(fake_plugin_hostd, "UNQUALIFIED", {"urn:test:amp"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # the key is on a client only when a worker holds the instance, as the daemon's workers do
+        self.fake = self.serve()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = \
+            lambda instance: None if instance in self.fake.bypassed or instance not in self.fake.instances else f"effect_{instance}"
+
+    def wire(self):
+        return [l.split()[0] for l in self.fake.lines if l.split()[0] in ("add", "pin_accept", "remove")]
+
+    def test_under_a_bar_that_offers_it_the_plugin_is_approved_and_plays(self):
+        proc = self.add(self.chain(), "PH/Amp")
+        self.assertEqual(self.wire(), ["add", "pin_accept"])
+        self.assertEqual(proc.engine.jackname, "effect_1000", "it is live, in a worker of its own")
+        self.assertFalse(self.fake.bypassed)
+
+    def test_under_qualified_only_it_is_not_approved_and_the_add_says_it_waits_for_its_check(self):
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
+            with self.assertRaises(ph.plugin_hostd_waiting) as e:
+                self.add(self.chain(), "PH/Amp")
+        self.assertNotIsInstance(e.exception, ph.plugin_hostd_down)
+        self.assertIn("not been checked yet", str(e.exception))
+        self.assertEqual(self.wire(), ["add", "remove"], "never approved, and the add is taken back, not left bypassed")
+        self.assertFalse(self.fake.instances)
+        self.assertEqual(ph.daemon.engines, {})
+
+    def test_a_daemon_that_does_not_answer_is_still_down(self):
+        self.fake.stop()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = lambda instance: None
+        engine = ph.zynthian_engine_plugin_hostd("PH/Amp", self.sm)
+        engine.instance = 1000
+        with self.assertRaises(ph.plugin_hostd_down) as e:
+            engine.client_name()
+        self.assertIn("no JACK client", str(e.exception))
+
+    def test_an_instance_a_worker_holds_with_no_client_is_still_down(self):
+        self.fake.UNQUALIFIED = set()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = lambda instance: None
+        with self.assertRaises(ph.plugin_hostd_down):
+            self.add(self.chain(), "PH/Amp")
+        self.assertNotIn("remove", self.wire(), "it is a worker with no client, not a plugin waiting")
+
+    def test_the_held_state_is_read_from_instance_info_not_inferred_from_worker_list(self):
+        """plugin-hostd-protocol#221: the engine asks instance_info, the daemon's declared answer, and never worker_list"""
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
+            with self.assertRaises(ph.plugin_hostd_waiting):
+                self.add(self.chain(), "PH/Amp")
+        sent = [l.split()[0] for l in self.fake.lines]
+        after_add = sent[sent.index("add"):]
+        self.assertEqual(after_add, ["add", "instance_info", "remove"], "the held state is asked of instance_info alone")
+
+    def test_a_held_instance_whose_check_refused_it_says_the_refused_pin_sentence(self):
+        """a held instance the check refused answers instance_info refused: under Qualified only the add is taken back
+        with the refused pin's own refusal (its owner's sentence), not 'not been checked yet'"""
+        real_add = self.fake.verb_add
+
+        def add_then_refused(*args):
+            reply = real_add(*args)
+            self.fake.verdict("urn:test:amp", refused=True)
+            return reply
+        self.fake.verb_add = add_then_refused
+        with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
+            with self.assertRaises(ph.plugin_hostd_error) as e:
+                self.add(self.chain(), "PH/Amp")
+        self.assertEqual(e.exception.code, ph.PIN_REFUSED)
+        self.assertEqual(self.wire(), ["add", "remove"], "never approved, and the add is taken back")
+
+    def test_an_answer_that_is_no_held_state_is_still_down(self):
+        """a worker that holds the instance answers instance_info with its own state: the missing client is a fault"""
+        self.fake.verb_instance_info = lambda n: f"resp 0 w{n} 1 backoff 0 0"
+        with self.assertRaises(ph.plugin_hostd_down):
+            self.add(self.chain(), "PH/Amp")
+        self.assertNotIn("pin_accept", self.wire())
 
 
 class test_catalogue(plugin_hostd_case):

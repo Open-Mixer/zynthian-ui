@@ -314,14 +314,16 @@ class zynthian_state_manager:
             self.zynseq.reset()
         if chains:
             zynautoconnect.pause()
-            self.chain_manager.remove_all_chains(True)
-            self.reset_zs3()
-            self.zynmixer_chan.reset()
-            self.zynmixer_bus.reset()
-            self.reload_midi_config()
-            zynautoconnect.request_midi_connect(True)
-            zynautoconnect.request_audio_connect(True)
-            zynautoconnect.resume()
+            try:
+                self.chain_manager.remove_all_chains(True)
+                self.reset_zs3()
+                self.zynmixer_chan.reset()
+                self.zynmixer_bus.reset()
+                self.reload_midi_config()
+                zynautoconnect.request_midi_connect(True)
+                zynautoconnect.request_audio_connect(True)
+            finally:
+                zynautoconnect.resume()
             self.chain_manager.chains[0]
         self.mute(False)
 
@@ -329,23 +331,29 @@ class zynthian_state_manager:
         """Remove ALL Chains & Sequences."""
 
         self.start_busy("clean all", "cleaning all...")
-        self.clean(chains=True, zynseq=True)
-        self.last_snapshot_fpath = ""
-        self.end_busy("clean all")
+        try:
+            self.clean(chains=True, zynseq=True)
+            self.last_snapshot_fpath = ""
+        finally:
+            self.end_busy("clean all")
 
     def clean_chains(self):
         """Remove ALL chains while keeping sequences."""
 
         self.start_busy("clean chains", "cleaning chains...")
-        self.clean(chains=True, zynseq=False)
-        self.end_busy("clean chains")
+        try:
+            self.clean(chains=True, zynseq=False)
+        finally:
+            self.end_busy("clean chains")
 
     def clean_sequences(self):
         """Remove ALL sequences while keeping chains."""
 
         self.start_busy("clean sequences", "cleaning sequences...")
-        self.clean(chains=False, zynseq=True)
-        self.end_busy("clean sequences")
+        try:
+            self.clean(chains=False, zynseq=True)
+        finally:
+            self.end_busy("clean sequences")
 
     def mute(self, mute=True, wait=0.01):
         self.main_mixbus_proc.controllers_dict["mute"].set_value(mute)
@@ -2062,6 +2070,7 @@ class zynthian_state_manager:
                     routed_chains.append(ch)
             mcstate[uid] = {
                 "zmip_input_mode": bool(lib_zyncore.zmip_get_flag_active_chain(izmip)),
+                "zmip_sysex": bool(lib_zyncore.zmip_get_flag_sysex(izmip)),
                 #"zmip_system": bool(lib_zyncore.zmip_get_flag_system(izmip)),
                 #"zmip_system_rt": bool(lib_zyncore.zmip_get_flag_system_rt(izmip)),
                 "disable_ctrldev": self.ctrldev_manager.get_disabled_driver(uid),
@@ -2155,6 +2164,8 @@ class zynthian_state_manager:
                         lib_zyncore.zmip_set_flag_active_chain(izmip, bool(state["zmip_input_mode"]))
                     except:
                         pass
+                    # Snapshots without this key predate the option => SysEx disabled
+                    lib_zyncore.zmip_set_flag_sysex(izmip, bool(state.get("zmip_sysex", False)))
                     """
                     try:
                         lib_zyncore.zmip_set_flag_system(izmip, bool(state["zmip_system"]))

@@ -176,8 +176,8 @@ ZAMCOMP = {"params": {"threshold": ("dB", "linear", -60.0, 0.0, 0.0), "ratio": (
                       "attack": ("ms", "linear", 0.1, 100.0, 10.0)},
            "info": True, "presets": [("urn:zamaudio:ZamComp#preset002", "Gentle", {"ratio": 3.0, "attack": 5.0})]}
 # Its LV2 ports, as the lilv stand-in gives them when the daemon has no descriptor
-ZAMCOMP_PORTS = {i: {"symbol": s, "name": s.title(), "range": {"min": lo, "max": hi}, "value": d, "is_integer": False,
-                     "is_toggled": False} for i, (s, (_, _, lo, hi, d)) in enumerate(ZAMCOMP["params"].items())}
+ZAMCOMP_PORTS = [{"symbol": s, "name": s.title(), "range": {"min": lo, "max": hi}, "value": d, "is_integer": False,
+                  "is_toggled": False} for s, (_, _, lo, hi, d) in ZAMCOMP["params"].items()]
 
 
 class converted_snapshot_loads(phtest.plugin_hostd_case):

@@ -132,12 +132,6 @@ class zynthian_midi_output_cc_binding:
 # ----------------------------------------------------------------------------
 
 
-# plugin-hostd refusals that say nothing of the plugin: the next add may be taken (pin-refused is the user's bar: lowered,
-# the plugin loads, so the menu keeps no mark on it)
-TRANSIENT_REFUSALS = ("reply.plugin-hostd.worker-spawn", "reply.plugin-hostd.gave-up", "reply.plugin-hostd.verb-dropped",
-                      "reply.plugin-hostd.pin-refused")
-
-
 class zynthian_chain_manager:
 
     engine_info = None
@@ -442,6 +436,14 @@ class zynthian_chain_manager:
         # Removing a chain is the user giving up what it was meant to hold
         self.forget_unbuilt(chain_id)
         self.state_manager.start_busy("remove_chain", "Removing Chain")
+        try:
+            return self._remove_chain(chain_id, stop_engines, fast_refresh)
+        finally:
+            self.state_manager.end_busy("remove_chain")
+
+    def _remove_chain(self, chain_id, stop_engines, fast_refresh):
+        """remove_chain() body: the caller manages the busy state"""
+
         chain_pos = self.get_chain_index(chain_id)
         # List of associated chains that shold be removed simultaneously
         chains_to_remove = [chain_id]
@@ -516,7 +518,6 @@ class zynthian_chain_manager:
         if fast_refresh:
             zynsigman.send_queued(zynsigman.S_CHAIN_MAN, zynsigman.SS_REMOVE_CHAIN)
 
-        self.state_manager.end_busy("remove_chain")
         return True
 
     def remove_all_chains(self, stop_engines=True):
@@ -1199,8 +1200,9 @@ class zynthian_chain_manager:
             info = self.engine_info[eng_code]
             if getattr(e, "code", None) is not None:
                 why = refusal_text(getattr(e, "name", None), getattr(e, "meaning", None))
-                if getattr(e, "name", None) not in TRANSIENT_REFUSALS:
+                if getattr(e, "marks_plugin", True):
                     # it does not load: the menu lists it as not working, with this cause, until the catalogue is made again
+                    # (a refusal the protocol table declares transient, or the user's bar's own, leaves no mark: the error says)
                     info.update(NOT_WORKING="does not load", NOT_WORKING_WHY=why)
             else:
                 why = str(e)

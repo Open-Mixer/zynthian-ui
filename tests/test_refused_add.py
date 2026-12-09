@@ -8,7 +8,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import importlib
+import json
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -174,6 +176,34 @@ class refused_add(unittest.TestCase):
         self.assertFalse(self.man.engine_info["PH/Piano"].get("NOT_WORKING"))
         self.man.engine_info["PH/Piano"]["ENGINE"] = accepting_engine  # the bar was lowered and the daemon took it
         self.assertIsNotNone(self.man.add_processor(1, "PH/Piano", proc_id=1001))
+
+    def test_every_code_the_protocol_declares_transient_leaves_no_mark(self):
+        # which refusals are transient is the protocol table's (plugin-hostd-protocol#23), never a list kept here
+        with open(ph.protocol.client.table_path) as f:
+            rows = json.load(f)["reply_codes"]
+        transient = [r["resp"] for r in rows if r.get("transient") is True]
+        self.assertTrue(transient, "the table declares transient codes")
+        for resp in transient:
+            self.assertFalse(ph.plugin_hostd_error(resp, "add urn:test:piano 1000").marks_plugin, resp)
+        self.assertTrue(ph.plugin_hostd_error(REFUSED, "add urn:test:piano 1000").marks_plugin)
+
+    def test_the_mark_follows_the_table_when_it_declares_the_refusal_transient(self):
+        # the same -509 add, against a copy of the table that declares -509 transient: no mark, so it is the
+        # table's declaration that decides and not the code's name
+        with open(ph.protocol.client.table_path) as f:
+            table = json.load(f)
+        for r in table["reply_codes"]:
+            if r["resp"] == REFUSED:
+                r["transient"] = True
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "plugin-hostd-protocol.json")
+            with open(path, "w") as f:
+                json.dump(table, f)
+            flipped = protocol_files.reply_codes(table=path)
+            with mock.patch.object(ph, "protocol", flipped):
+                self.assertIsNone(self.man.add_processor(1, "PH/Piano", proc_id=1000))
+        self.assertIn("reply.plugin-hostd.pin-binary-mismatch", self.man.add_refusal, "the add still says why")
+        self.assertFalse(self.man.engine_info["PH/Piano"].get("NOT_WORKING"))
 
     def test_an_entry_the_catalogue_marks_not_working_is_not_added_and_says_why(self):
         self.man.engine_info["PH/Ok"].update(NOT_WORKING="not installed",

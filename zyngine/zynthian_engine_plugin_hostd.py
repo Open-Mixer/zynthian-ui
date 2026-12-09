@@ -86,6 +86,7 @@ protocol.need("reply.host.memory-allocation")
 INSTANCE_EXISTS = protocol.need("reply.host.instance-already-exists")  # a second add of one instance (0.5.8's table)
 protocol.verify()
 uri_word = zynthian_plugin_hostd_protocol.uri_word
+GroupingReason = zynthian_plugin_hostd_protocol.GroupingReason
 
 # ---- Placement (zynthian-ui#187): where a plugin runs, plugin-hostd's choice (auto) or the person's (own, chain, pool).
 # The words are plugin-hostd's: the modes, add's place= key, the reasons and their separators from the installed protocol
@@ -94,6 +95,12 @@ uri_word = zynthian_plugin_hostd_protocol.uri_word
 # no place= is sent, as before.
 PLACEMENT = zynthian_plugin_hostd_protocol.placement_words()
 PLACEMENT_REFUSED = protocol.find("reply.plugin-hostd.placement-refused")  # None before plugin-hostd-protocol 0.22.2
+# the refusal of a plugin whose pin carries verdict=refused: its owner's sentence is what a held instance whose check
+# refused it says
+PIN_REFUSED = protocol.find("reply.plugin-hostd.pin-refused")
+# the states instance_info answers for an instance the daemon holds bypassed (R-112, plugin-hostd-protocol#221)
+HELD = zynthian_plugin_hostd_protocol.instance_states()
+HELD_REFUSED = HELD.need("refused")
 NO_INSTANCE = protocol.find("reply.host.instance-non-exists")  # what a daemon that has place answers for no instance
 try:
     from plugin_hostd_protocol import PlacementMode
@@ -165,6 +172,10 @@ RTA_HELP = {
     "both": "Show the output filled and the input as a line over it.",
     "delta": "Show the input and the output as lines, the gap coloured where the output is louder or quieter.",
 }
+RTA_DRAW_HELP = {
+    "bars": "Draw the spectrum as a bar per band.",
+    "line": "Draw the spectrum as a line joining the band levels.",
+}
 
 
 def compare_declaration():
@@ -207,12 +218,27 @@ class plugin_hostd_error(Exception):
         self.detail = detail  # the words the refusal carries past its code (a refused placement's mode, required, reason)
         self.name = word or protocol.name(code)  # the word when the daemon says it, else the protocol file's name
         self.meaning = protocol.meaning(code)
+        # whether the refusal says something of the plugin that stands until the catalogue is made again: not when the
+        # protocol table declares it transient (the next add may be taken), nor when it is the user's bar's own (lowered,
+        # the plugin loads)
+        self.marks_plugin = not protocol.transient(code) and (PIN_REFUSED is None or code != PIN_REFUSED)
         at = f" at {position}" if position else ""
         super().__init__(f"'{line}' => {self.name} ({code}){at}")
 
 
 class plugin_hostd_down(Exception):
     """No daemon answers and none could be started."""
+
+
+class plugin_hostd_waiting(Exception):
+    """The daemon holds the plugin's instance bypassed, in no worker, until the plugin's check gives a verdict or the user
+    approves the plugin (plugin-hostd R-112): the daemon is up and the plugin is not loaded. The text is what the person
+    reads; plugin-hostd-protocol declares the state (instance_info's no-verdict) and no sentence for it, so it is not an
+    owner's sentence."""
+
+
+WAITING_TEXT = ("This plugin has not been checked yet and is not loaded. Approve the plugin (plugin bar: Warn on crashes "
+                "or Load all) to load it now, or add it again once its check is done.")
 
 
 class plugin_hostd_timeout(Exception):
@@ -272,7 +298,7 @@ class plugin_hostd_feedback:
             buf += chunk
             *lines, buf = buf.split(b"\0")
             for line in lines:
-                out = panel_data.output_set(line.decode(errors="replace"))
+                out = panel_data.output_set(line.decode(errors="replace"), protocol.client.verb.output_set)
                 if out:
                     self.values[out[:2]] = out[2]
 
@@ -506,6 +532,18 @@ class plugin_hostd_daemon:
                 log_once("no place", "plugin-hostd has no place: no placement is offered and the add is the line it was")
         return self.places
 
+    def held_state(self, instance):
+        """The state of an instance the daemon holds bypassed, in no worker (plugin-hostd R-112), as instance_info answers
+        it: a word of the protocol's instance_states (plugin-hostd-protocol#221), no-verdict while its plugin's check
+        runs, refused once the check refused it. None when a worker holds it, the daemon does not answer, or the reply
+        does not read."""
+        try:
+            reply = self.call(command("instance_info", instance))[1]
+            state = protocol.client.read_reply(protocol.client.verb.instance_info, reply.split())["state"]
+        except (OSError, AttributeError, zynthian_plugin_hostd_protocol.ProtocolError, KeyError, *FAILURES):
+            return None
+        return state if HELD.held(state) else None
+
     def accept_below_bar(self, uri):
         """The user chose a plugin below our bar: tell the daemon it is the user's choice, so its add is taken. The one
         place that names the verb. A refusal is logged and the add goes on: if it is refused too, it says why."""
@@ -661,11 +699,20 @@ def worker_says(worker, option):
     return out.stdout if out.returncode == 0 else ""
 
 
-def mono_in_stereo(worker="omx-clap-host"):
-    """Detect once whether the installed worker runs a member of 1 channel in and out inside a stereo chain, its input
-    the sum of both channels and its output given to both, the way zynautoconnect wires a mono
-    plugin between stereo ones. The worker's --capabilities says it; a worker that declares nothing does not
-    (it refuses that chain, OMX_CLAP_CHAIN_ERR_WIDTH)."""
+def clap_worker():
+    """The worker program the daemon runs a CLAP chain with: the default of its configuration's clap_host, as the
+    daemon's installed protocol file declares it; None without that file."""
+    return zynthian_plugin_hostd_protocol.config_default("clap_host")
+
+
+def mono_in_stereo(worker=None):
+    """Detect once whether the installed worker (clap_worker() by default) runs a member of 1 channel in and out inside
+    a stereo chain, its input the sum of both channels and its output given to both, the way zynautoconnect wires a
+    mono plugin between stereo ones. The worker's --capabilities says it; a worker that declares nothing does not
+    (it refuses that chain, OMX_CLAP_CHAIN_ERR_WIDTH); no worker named is a no."""
+    worker = worker or clap_worker()
+    if not worker:
+        return False
     if worker not in mono_in_stereo_cache:
         mono_in_stereo_cache[worker] = "mono_in_stereo" in worker_says(worker, "--capabilities").split()
     return mono_in_stereo_cache[worker]
@@ -1064,10 +1111,11 @@ def plan_chain(chain_id, members):
     except (OSError, ValueError, *FAILURES) as e:
         logging.error(f"plugin-hostd plan_get {chain_id} => {e}")
         read = []
-    reasons = {}
+    first = {}
     for r in read:  # an instance's first reason is its reason
-        reasons.setdefault(r["instance"], r["reason"])
-    if "grouping-off" in reasons.values():
+        first.setdefault(r["instance"], r)
+    reasons = {i: r["reason"] for i, r in first.items()}
+    if any(r["word"] == GroupingReason.GROUPING_OFF for r in first.values()):
         # The daemon answered the plan and moved nothing: the setting grouping is off, so the chain is
         # declared whole, as it was before there was a plan
         daemon.grouping = False
@@ -1099,7 +1147,7 @@ def plan_refused(chain_id, members, e):
     forget_plan(chain_id)
     logging.warning("plugin-hostd plan %s => %s: every member runs alone", chain_id, e.name)
     daemon.plans[chain_id] = members
-    daemon.reasons.update({i: f"plan-refused:{e.code}" for i in members})
+    daemon.reasons.update({i: f"{GroupingReason.PLAN_REFUSED}:{e.code}" for i in members})
     daemon.asked_at[chain_id] = time.monotonic()
     return True
 
@@ -1197,16 +1245,14 @@ def unit_symbols():
             units = json.load(f)["components"]["schemas"]["PARAM_UNITS"]["oneOf"]
         return {u["const"]: u["x-symbol"] for u in units}
     except (TypeError, OSError, ValueError, KeyError) as e:
-        log_once("unit symbols", "the contract's unit symbols are not readable (%s, %s): a unit is shown as its word", path, e)
+        log_once("unit symbols", "the contract's unit symbols are not readable (%s, %s): no unit is shown", path, e)
         return {}
 
 
 def unit_symbol(word):
-    """The symbol a unit word (param_info's, a descriptor travel's) is shown as: the contract's, verbatim; nothing for no
-    unit; a word the contract does not list as it is."""
-    if word in (None, "", "-", "unknown"):
-        return ""
-    return unit_symbols().get(word, word)
+    """The symbol a unit word (param_info's, a descriptor travel's) is shown as: the contract's, verbatim; nothing for the
+    unit-less word, for no unit and for a word the contract does not list (PARAM_UNITS is the one list of units)."""
+    return unit_symbols().get(word) or ""
 
 
 def control_title(label, unit):
@@ -1499,6 +1545,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         self.pending_state = None
         self.compare_doc = None  # the slots, rides the snapshot; see Compare below
         self.rta_word = "post"  # the spectrum's mode, the processor's, rides the snapshot; see The spectrum's mode below
+        self.rta_draw_word = panel_data.RTA_DRAWS[0]  # how the spectrum is drawn, kept the same way
         self.rta_offered = False  # the panel shows a spectrum (zynthian_widget_omx_panel): the options list the modes
         self.compare_ring = None  # the undo steps; as the console's journal, not saved
         self.compare_queue = []  # values to come back to, handed to omx-panel at the next step
@@ -1521,8 +1568,26 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def client_name(self):
         """The JACK client of this instance: the one carrying plugin-hostd's instance key, whatever it is called
         (plugin-hostd-protocol's node_metadata, plugin-hostd#33). The worker sets the key before it answers the add.
-        plugin_hostd_down when no client carries it."""
+        No client, and instance_info answers a state of an instance the daemon holds bypassed (R-112): it waits for the
+        plugin's check (plugin_hostd_waiting), or its check refused it (the refused pin's own refusal); the user's bar
+        that offers such a plugin is the user's approval (the add of a refused one is accepted the same way), so the
+        daemon is told (pin_accept), which makes the instance live at once. plugin_hostd_down when no client carries it
+        and the daemon is not answering, or a worker holds it."""
         name = zynautoconnect.hosted_client(self.instance)
+        held = daemon.held_state(self.instance) if name is None else None
+        if held is not None:
+            if zynthian_plugin_tiers.plugin_bar() != plugin_db_words.bar.qualifiedOnly:
+                daemon.accept_below_bar(self.plugin_uri)
+                name = zynautoconnect.hosted_client(self.instance)
+            if name is None:
+                # the check goes on in the daemon (its request stays): the add is taken back, not left bypassed with no engine
+                line = command("instance_info", self.instance)
+                daemon.remove(self.instance)
+                self.instance = None
+                if held == HELD_REFUSED and PIN_REFUSED is not None:
+                    # its check refused it: the owner's sentence of a refused pin, as the add of it says from now on
+                    raise plugin_hostd_error(PIN_REFUSED, line)
+                raise plugin_hostd_waiting(WAITING_TEXT)
         if name is None:
             raise plugin_hostd_down(f"no JACK client carries the instance key of plugin-hostd instance {self.instance}")
         return name
@@ -1895,13 +1960,14 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def toggle_window(self):
         """Show the plugin's window on the display, or hide it. Returns the reply text when the daemon refuses."""
-        verb = "hide_external_ui" if self.window_shown() else "show_external_ui"
+        verbs = protocol.client.verb  # the verbs as plugin-hostd's client declares them
+        verb = verbs.hide_external_ui if self.window_shown() else verbs.show_external_ui
         try:
-            daemon.call(f"{verb} {self.instance}")
+            daemon.call(command(verb, self.instance))
         except FAILURES as e:
             logging.error(f"plugin-hostd {e}")
             return str(e)
-        self.window_open = verb == "show_external_ui"
+        self.window_open = verb == verbs.show_external_ui
         return None
 
     def get_name(self, processor=None):
@@ -1976,13 +2042,12 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             return [(p["id"], p["name"], {"travel": {"min": p["min"], "max": p["max"], "default": p["default"]}})
                     for p in clap_plugins[self.nickname]["params"]]
         try:
-            from zyngine import zynthian_lv2
-            ports = zynthian_lv2.get_plugin_ports(self.plugin_uri).values()
+            ports = self.lv2_ports()
         except Exception as e:
             logging.error(f"Can't read the ports of {self.plugin_uri} => {e}")
             return []
         return [(p["symbol"], p["name"], {"travel": {"min": p["range"]["min"], "max": p["range"]["max"],
-                 "default": p["value"]}, "kind": "toggle" if p["is_toggled"] else "travel"})
+                 "default": p["value"]}, "kind": "trigger" if p.get("is_trigger") else "toggle" if p["is_toggled"] else "travel"})
                 for p in ports if not p.get("is_path")]
 
     def remote_ids(self, dcontrols):
@@ -2070,6 +2135,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         pages = self.screen_pages = self.pages()
         priority = sum(len(rows) for _, rows in pages) + 1
         values = self.read_values(slot[0] for _, rows in pages for slot in rows if slot)
+        triggers = self.lv2_triggers()
         for k, (page_name, rows) in enumerate(pages):
             for slot in rows:
                 if slot is None or slot[0] in zctrls:  # a blank slot; a control on a second page is the first's
@@ -2080,20 +2146,23 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                      "default": travel.get("default", meta.get("default", 0.0)), "scale": travel.get("scale", "linear")}
                 info = self.send_quiet(command("param_info", self.instance, symbol))
                 if info:
-                    w = info.split()
+                    w = zynthian_plugin_hostd_protocol.words(info)  # the grammar's words: a unit may be a quoted ""
                     o.update(unit=w[0], scale=w[1], min=float(w[2]), max=float(w[3]), default=float(w[4]))
                 value = values.get(symbol)
                 zopts = {"name": control_title(label, o["unit"]), "camel_title": False, "group_symbol": f"page{k}",
                          "group_name": page_name, "display_priority": priority, "value_min": o["min"],
                          "value_max": o["max"], "value_default": o["default"], "is_logarithmic": o["scale"] == "log",
                          "is_integer": o["scale"] == "stepped"}
-                if o["scale"] in ("linear", "log") and meta.get("kind") not in ("toggle", "choice"):
+                kind = "trigger" if symbol in triggers else meta.get("kind")
+                if o["scale"] in ("linear", "log") and kind not in ("toggle", "choice", "trigger"):
                     # the position law is the contract's; only these controllers follow it
                     zopts["position_law"] = {"scale": o["scale"], "min": o["min"], "max": o["max"]}
                     if travel.get("step"):
                         # the declared step: a gesture's step is this and not a number of its own
                         zopts["position_law"]["step"] = travel["step"]
-                if meta.get("kind") == "toggle":
+                if kind == "trigger":
+                    zopts.update(self.trigger_options(o))
+                elif kind == "toggle":
                     zopts.update(is_toggle=True, is_integer=True, value_min=0, value_max=1, labels=["off", "on"],
                                  ticks=[0, 1], value_default=int(bool(meta.get("default"))))
                 elif meta.get("kind") == "choice" and meta.get("values"):
@@ -2101,7 +2170,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                                  value_min=meta["values"][0], value_max=meta["values"][-1])
                     if meta.get("default") in meta.get("ids", []):
                         zopts["value_default"] = meta["values"][meta["ids"].index(meta["default"])]
-                zopts["value"] = float(value) if value else zopts["value_default"]
+                zopts["value"] = float(value) if value and kind != "trigger" else zopts["value_default"]
                 zctrls[symbol] = zynthian_controller(self, symbol, zopts)
                 self.labels[symbol] = label
                 priority -= 1
@@ -2130,6 +2199,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def send_controller_value(self, zctrl):
         if self.instance is not None and zctrl.is_path:
             self.send_path(zctrl)
+        elif self.instance is not None and zctrl.is_trigger:
+            self.send_trigger(zctrl)
         elif self.instance is not None:
             self.send(self.value_line(zctrl))
             if zctrl is not self.bypass_zctrl:
@@ -2139,13 +2210,91 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         """Read every value back, after a preset or a state changed them in the plugin."""
         values = self.read_values(s for s, z in self.zctrls.items() if z is not self.bypass_zctrl)
         for symbol, value in values.items():
-            if value:
+            if value and not self.zctrls[symbol].is_trigger:  # a trigger rests at its default: no value to show
                 self.zctrls[symbol].set_value(float(value), False)
         for symbol in self.path_zctrls:
             path = self.read_path(symbol)
             if path:
                 self.path_zctrls[symbol].set_value(path, False)
         self.compare_settle()
+
+    # ---- Triggers ----
+    # A trigger (an LV2 port with pprops:trigger, or a control the descriptor calls one) fires a value and rests at its
+    # default, as zynthian_engine_jalv builds and sends it: the controller sends the fired value, and this engine puts
+    # the port back to its rest value, each held for two periods so the plugin runs at least once with each. A trigger
+    # whose range lies either side of its rest is a nudge (zynthian_controller.is_nudge_trigger); any other is labelled
+    # "trig" and fires its maximum.
+
+    TRIGGER_QUEUE_MAX = 32  # firings waiting to be sent; more are dropped, so a fast spin does not lag behind
+
+    def lv2_triggers(self):
+        """The symbols of the LV2 plugin's ports declared pprops:trigger (zynthian_lv2's is_trigger); none for a CLAP one."""
+        if not self.is_lv2():
+            return set()
+        try:
+            return {p["symbol"] for p in self.lv2_ports() if p.get("is_trigger")}
+        except Exception as e:
+            log_once(("triggers", self.plugin_uri), "no trigger ports read for %s: %s", self.plugin_uri, e)
+            return set()
+
+    @staticmethod
+    def trigger_options(o):
+        """The controller options of a trigger of range o (min, max, default): it rests at its default, else its
+        minimum, as zynthian_engine_jalv's trigger controller."""
+        vmin, vmax, rest = o["min"], o["max"], o["default"]
+        if rest is None or not vmin <= rest <= vmax:
+            rest = vmin
+        options = {"is_trigger": True, "is_toggle": False, "is_logarithmic": False, "value_min": vmin,
+                   "value_max": vmax, "value_default": rest}
+        if not vmin < rest < vmax:
+            options["labels"] = ["trig"]
+        return options
+
+    def trigger_hold(self):
+        """Seconds a fired value, and then the rest value, is held: two periods and a margin."""
+        period = getattr(self.state_manager, "jack_period", None)
+        if not isinstance(period, (int, float)) or period <= 0:
+            period = 1024 / 44100
+        return 2 * period + 0.005
+
+    def send_trigger(self, zctrl):
+        """Queue a firing: its value is sent, held, then the rest value is sent and held. A value that is the rest
+        value (a state being restored) is just sent."""
+        rest = zctrl.get_trigger_rest()
+        if zctrl.value == rest:
+            self.send(command("param_set", self.instance, zctrl.symbol, rest))
+            return
+        if getattr(self, "trigger_cond", None) is None:
+            self.trigger_queue, self.trigger_cond, self.trigger_thread = [], threading.Condition(), None
+        with self.trigger_cond:
+            if len(self.trigger_queue) >= self.TRIGGER_QUEUE_MAX:
+                logging.debug(f"Trigger queue full, dropping '{zctrl.symbol}' => {zctrl.value}")
+                return
+            self.trigger_queue.append((zctrl.symbol, zctrl.value, rest))
+            if self.trigger_thread is None:
+                self.trigger_thread = threading.Thread(target=self.trigger_task, name=f"ph_trigger_{self.nickname}",
+                                                       daemon=True)
+                self.trigger_thread.start()
+            self.trigger_cond.notify()
+
+    def trigger_task(self):
+        while True:
+            with self.trigger_cond:
+                while not self.trigger_queue:
+                    # ends when idle for a while; the next firing starts it again
+                    if not self.trigger_cond.wait(timeout=5.0) and not self.trigger_queue:
+                        self.trigger_thread = None
+                        return
+                symbol, value, rest = self.trigger_queue.pop(0)
+            try:
+                hold = self.trigger_hold()
+                for v in (value, rest):
+                    if self.instance is None:
+                        break
+                    self.send(command("param_set", self.instance, symbol, v))
+                    time.sleep(hold)
+            except Exception as e:
+                logging.error(f"Can't send trigger '{symbol}' => {e}")
 
     # ---- Files ----
     # A plugin that plays a sample, a kit or an SFZ takes the file through a patch property whose range is a path
@@ -2156,14 +2305,19 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     # (plugin-hostd-protocol: patch_set is a recorded state verb, keyed by its property); a daemon that is replaced
     # is given it again by replay_lines, a snapshot keeps it as the controller's value, a user preset in its "patch" member.
 
+    def lv2_ports(self):
+        """The plugin's LV2 control ports and patch properties, as zynthian_lv2.get_plugin_ports reads them from its TTL:
+        a list of dicts in the plugin's order, empty when it gives none. Raises what the reader raises."""
+        from zyngine import zynthian_lv2
+        return list(zynthian_lv2.get_plugin_ports(self.plugin_uri) or [])
+
     def path_properties(self):
         """[(symbol, name, property URI, file types)] of the plugin's file properties: an LV2 plugin's patch:writable
         properties whose range is atom:Path. A CLAP plugin has none."""
         if not self.is_lv2():
             return []
         try:
-            from zyngine import zynthian_lv2
-            ports = zynthian_lv2.get_plugin_ports(self.plugin_uri).values()
+            ports = self.lv2_ports()
         except Exception as e:
             log_once(("paths", self.plugin_uri), "no file properties for %s: %s", self.plugin_uri, e)
             return []
@@ -2305,6 +2459,23 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return [(w, f"{chr(0x2612) if w == self.rta_word else chr(0x2610)} Spectrum {w}", RTA_HELP[w])
                 for w in panel_data.RTA_CHOICES]
 
+    def rta_draw(self):
+        """How the panel draws the spectrum: one of RTA_DRAWS."""
+        return self.rta_draw_word
+
+    def choose_rta_draw(self, word):
+        """One of RTA_DRAWS' words; any other is refused."""
+        if word not in panel_data.RTA_DRAWS:
+            raise ValueError(f"no spectrum drawing {word!r}")
+        self.rta_draw_word = word
+
+    def rta_draw_options(self):
+        """The Draw rows of the processor's options, under the modes: [(word, title, help)], none when rta_options has none."""
+        if not self.rta_offered:
+            return []
+        return [(w, f"{chr(0x2612) if w == self.rta_draw_word else chr(0x2610)} Draw {w}", RTA_DRAW_HELP[w])
+                for w in panel_data.RTA_DRAWS]
+
     # ---- Presets ----
     # Every plugin shows the same two banks, whatever its format: Factory, the presets the
     # plugin ships, and User, the user's; plain names, sorted by name, the same save, rename and delete. The format is
@@ -2320,7 +2491,13 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return not self.plugin_uri.startswith("clap:")
 
     def lv2_preset_info(self):
+        """Zynthian's presets cache of the LV2 plugin, made again first when the plugin rewrote its presets (a plugin
+        may rewrite them when it is instantiated), as zynthian_engine_jalv's load_preset_info does."""
         from zyngine import zynthian_lv2
+        try:
+            zynthian_lv2.refresh_plugin_presets_cache(self.plugin_uri, self.plugin_name)
+        except Exception as e:
+            log_once(("presets-refresh", self.nickname), "can't refresh the LV2 presets cache of %s: %s", self.plugin_name, e)
         try:
             return zynthian_lv2.get_plugin_presets_cache(self.plugin_name) or {}
         except Exception as e:
@@ -2460,7 +2637,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     # ---- Snapshots: the plugin's own state through state_save and state_load ----
 
     def get_extended_config(self):
-        """What a snapshot keeps past the controllers: the plugin's state, the Compare slots and a chosen spectrum mode."""
+        """What a snapshot keeps past the controllers: the plugin's state, the Compare slots and a chosen spectrum mode
+        and drawing."""
         config = self.state_config()
         if self.compare_doc:
             config = {**(config or {"plugin": self.plugin_uri}), "compare": self.compare_doc}
@@ -2468,6 +2646,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             config = {**(config or {"plugin": self.plugin_uri}), "rta": self.rta_word}
         if self.place_request:  # an explicit choice persists; auto is decided again at load
             config = {**(config or {"plugin": self.plugin_uri}), "place": self.place_request}
+        if self.rta_draw_word != panel_data.RTA_DRAWS[0]:
+            config = {**(config or {"plugin": self.plugin_uri}), "rta_draw": self.rta_draw_word}
         return config
 
     def state_config(self):
@@ -2497,6 +2677,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             self.rta_word = xconfig["rta"]
         if xconfig.get("place") in PLACEMENT.get("modes", ()):
             self.place_request = xconfig["place"]
+        if xconfig.get("rta_draw") in panel_data.RTA_DRAWS:
+            self.rta_draw_word = xconfig["rta_draw"]
         if "state" not in xconfig:
             return
         if self.instance is None:

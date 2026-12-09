@@ -37,11 +37,12 @@ jobs:
       # imports zyngine, as upstream's does). zyngine reads omx_contract.catalog and omx_contract.scale: omx-contract's Python
       # package (python3-omx-contract, omx-contract#28). This runner is Ubuntu, not the Debian the channel serves, so the
       # package is installed from the release tag with the repository's own `make install-python` (the files the .deb
-      # ships); the openmixer-tests workflow covers the real package on Debian trixie arm64.
+      # ships); the openmixer-tests workflow covers the real package on Debian trixie arm64. The tag is the version the
+      # channel serves (production and staging: 0.25.1 on 2026-12-03); the pre-rename 3.x tags are purged.
       - uses: actions/checkout@v5
         with:
           repository: Open-Mixer/omx-contract
-          ref: v3.20.2
+          ref: v0.25.1
           path: omx-contract-src
 
       - name: Install omx-contract's Python package (omx_contract)

@@ -22,6 +22,9 @@ import logging
 from omx_contract.catalog import load_catalog, sentence_of
 from plugin_hostd_protocol import Protocol, ProtocolError
 from plugin_hostd_protocol import words, quote, encode_path, decode_path, uri_word, pin_key  # noqa: F401
+# the grouping reasons a plan gives, as constants the client writes from plugin-hostd's domain plugin-hostd/grouping: a
+# reason is compared with one of these, never with a word typed here
+from plugin_hostd_protocol import GroupingReason  # noqa: F401
 
 # Where the files are: libplugin-hostd-protocol0 installs them in its own directory, the daemon's as plugin-hostd.json.
 PLACE = ("/usr/share/plugin-hostd-protocol", "plugin-hostd.json")
@@ -75,6 +78,32 @@ def placement_words(directory=None):
 # (Protocol: code, name, sentence), read from plugin-hostd-protocol's installed table, the contract directory's
 # vocabularies and the owners' catalogs. A code is named as its owner names it: reply.<group>.<reason>. From
 # plugin-hostd-protocol 0.5.8 on the table names every code the engine branches on, so mod-host's own list is not read.
+
+
+class instance_states:
+    """The states instance_info answers for an instance plugin-hostd holds bypassed, in no worker, while its plugin's
+    check runs or because the check refused it (plugin-hostd R-112): the installed protocol file's instance_states
+    (plugin-hostd-protocol#221), read once. A state the engine branches on is asked by name with need(), which gives
+    None, and logs it once, when the file does not declare it."""
+
+    def __init__(self, directory=None):
+        directory, name = daemon_file(directory)
+        rows = read(name, directory)[0].get("instance_states") or ()
+        self.names = tuple(r["name"] for r in rows if isinstance(r, dict) and isinstance(r.get("name"), str))
+        self.missing = []
+
+    def need(self, name):
+        """The state as the file declares it, None (logged once) when it does not."""
+        if name in self.names:
+            return name
+        if name not in self.missing:
+            self.missing.append(name)
+            logging.error("plugin-hostd's protocol file declares no instance state %s: a held instance reads as down", name)
+        return None
+
+    def held(self, state):
+        """Whether a state instance_info answered is one of an instance no worker holds."""
+        return state in self.names
 
 
 def device_language():
@@ -181,3 +210,14 @@ class reply_codes:
     def meaning(self, code):
         """What a code says to the operator: its owner's sentence in the device's language, else its name."""
         return self.sentence(code) or self.name(code)
+
+    def transient(self, code):
+        """Whether a refusal is transient, as the protocol table declares it (plugin-hostd-protocol#23): the same
+        request may succeed later with nothing changed by the caller (the worker not up yet, the storm bound spent, the
+        verb dropped with its worker). False for a code the table does not declare transient, and without the client."""
+        if self.client is None:
+            return False
+        try:
+            return self.client.transient(code)
+        except ProtocolError:
+            return False
