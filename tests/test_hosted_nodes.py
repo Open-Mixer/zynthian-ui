@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-# A plugin-hostd client is told by the metadata plugin-hostd-protocol declares, never by its name (plugin-hostd#33):
+# A plugin-hostd client is told by the metadata plugin-hostd-protocol declares, never by its name:
 # each worker sets the instance key (node_metadata's "instance") on the client it opens for an instance, and the
 # autoconnect and the engine read it. The JACK library is stood in for: its metadata lookups by client name.
 #

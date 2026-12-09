@@ -10,6 +10,7 @@
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+import json
 import os
 import re
 import shutil
@@ -119,6 +120,66 @@ class test_restated_literals(unittest.TestCase):
         out = run("--root", self.tmp, "--left", self.left, "--contracts", partial, "--literals-left", self.allowance)
         self.assertEqual(out.returncode, 2, out.stdout + out.stderr)
         self.assertIn(check.DOMAIN_DIRS, out.stderr)
+
+    def domain_root(self, name, items):
+        """The fixture root with a domain contract.d/<name>/<name>.json holding <items> ({item name: item})."""
+        root = os.path.join(self.tmp, "domain-" + name)
+        shutil.copytree(CONTRACTS, root)
+        d = os.path.join(root, "omx-contract", "contract.d", name)
+        os.makedirs(d)
+        with open(os.path.join(d, name + ".json"), "w") as f:
+            json.dump({"components": {"schemas": items}}, f)
+        return root
+
+    def test_a_domain_declares_by_the_kind_of_its_item(self):
+        # a verb in an item of x-kind verbs, a code in one of x-kind codes (plugin-hostd-protocol's domain), a word in
+        # any other: so a command line that starts with a domain's verb is a site, as one with a package file's verb
+        root = self.domain_root("proto", {
+            "PROTO_VERBS": {"x-kind": "verbs", "oneOf": [{"const": "domain_verb", "title": "domainVerb"}]},
+            "PROTO_CODES": {"x-kind": "codes", "oneOf": [{"const": "reply.proto.code-word"}]},
+            "PROTO_WORDS": {"x-kind": "words", "oneOf": [{"const": "domain_word"}]}})
+        decl = check.declared(root)
+        domain = "omx-contract/contract.d/proto/proto.json"
+        self.assertEqual(decl["domain_verb"], {"verb": {domain}})
+        self.assertEqual(decl["reply.proto.code-word"], {"code": {domain}})
+        self.assertEqual(decl["domain_word"], {"word": {domain}})
+        self.module('A = "domain_verb 1 2"\nB = "domain_word is a word"\n')
+        out = run("--root", self.tmp, "--left", self.left, "--contracts", root, "--literals-left", self.allowance)
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("%s:1: 'domain_verb'" % MODULE, out.stderr)
+        self.assertNotIn(":2:", out.stderr, "a word is a site alone, not at the head of a line")
+
+    # a word an owner only mirrors from an external published standard (rule 2 of docs/restated-declarations.md)
+
+    MIRROR = {"description": "a standard's terms", "x-kind": "terms", "x-format": "std", "x-spec": "std/features.h",
+              "x-version": "1.0", "oneOf": [{"const": "mirror-word", "title": "mirror-word"},
+                                             {"const": "load-all", "title": "load-all"}]}
+
+    def test_a_word_an_owner_only_mirrors_from_a_standard_is_not_declared(self):
+        root = self.domain_root("std", {"STD_TERMS": self.MIRROR})
+        decl = check.declared(root)
+        self.assertNotIn("mirror-word", decl)
+        self.assertIn("load-all", decl, "a word an owner item also declares stays declared")
+        self.module('A = "mirror-word"\n')
+        out = run("--root", self.tmp, "--left", self.left, "--contracts", root, "--literals-left", self.allowance, "--none")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.module('A = "mirror-word"\nB = "load-all"\n')
+        out = run("--root", self.tmp, "--left", self.left, "--contracts", root, "--literals-left", self.allowance)
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("%s:2: 'load-all'" % MODULE, out.stderr)
+        self.assertNotIn("mirror-word", out.stderr)
+
+    def test_a_word_that_leaves_the_mirror_is_declared_again(self):
+        self.module('A = "mirror-word"\n')
+        for item in (dict(self.MIRROR, **{"x-kind": "words"}),  # the words moved to a plain item
+                     {k: v for k, v in self.MIRROR.items() if k != "x-spec"}):  # a terms item that names no standard
+            with self.subTest(item=item.get("x-kind")):
+                root = self.domain_root("std", {"STD_TERMS": item})
+                self.assertIn("mirror-word", check.declared(root))
+                out = run("--root", self.tmp, "--left", self.left, "--contracts", root, "--literals-left", self.allowance)
+                self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+                self.assertIn("%s:1: 'mirror-word'" % MODULE, out.stderr)
+                shutil.rmtree(root)
 
     def test_prose_keys_numbers_and_scalars_are_not_declared(self):
         decl = check.declared(CONTRACTS)
@@ -300,6 +361,47 @@ class test_restated_literals(unittest.TestCase):
     def test_an_allowance_line_that_is_not_the_form_is_an_error(self):
         self.module('A = "load-all"\n')
         for bad in ("%s load-all 1 because\n" % MODULE, "%s load-all\n" % MODULE, "%s load-all 1 issue=a/b#1 x\n" % MODULE):
+            self.allow(bad)
+            out = self.gate()
+            self.assertEqual(out.returncode, 2, bad + out.stdout + out.stderr)
+
+    # the per-site allowance by a reason: reason=<what the owner is to provide>, the rest of the line
+
+    def replaced_tiers(self, allowance):
+        """The tiers group replaced, its module writing load-all once, and <allowance> as the allowance."""
+        tiers = check.TIERS
+        os.makedirs(os.path.join(self.tmp, os.path.dirname(tiers)), exist_ok=True)
+        with open(os.path.join(self.tmp, tiers), "w") as f:
+            f.write('A = "load-all"\n')
+        with open(self.left, "w") as f:
+            f.write("tiers 0\n")
+        self.allow(allowance % tiers)
+        return tiers
+
+    def test_an_entry_with_a_reason_stays_when_its_group_is_replaced(self):
+        self.replaced_tiers("%s load-all 1 reason=plugin-db is to give the bar words as constants of its reader\n")
+        out = self.gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("1 literals restated at 1 sites", out.stdout)
+
+    def test_an_entry_with_neither_an_issue_nor_a_reason_is_refused_when_its_group_is_replaced(self):
+        tiers = self.replaced_tiers("%s load-all 1\n")
+        out = self.gate()
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("%s 'load-all' is allowed but its group tiers is replaced" % tiers, out.stderr)
+        self.assertIn("reason=<what the owner is to provide>", out.stderr)
+
+    def test_a_reason_counts_its_sites_like_an_issue(self):
+        self.module('A = "load-all"\nB = "load-all"\n')
+        self.allow("%s load-all 1 reason=the bar words are to come from plugin-db\n" % MODULE)
+        out = self.gate()
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("%s:2: 'load-all'" % MODULE, out.stderr)
+
+    def test_an_empty_reason_or_a_reason_with_an_issue_is_an_error(self):
+        self.module('A = "load-all"\n')
+        for bad in ("%s load-all 1 reason=\n" % MODULE, "%s load-all 1 reason= \n" % MODULE,
+                    "%s load-all 1 issue=a/b#1 reason=both\n" % MODULE, "%s load-all 1 reason=both issue=a/b#1\n" % MODULE):
             self.allow(bad)
             out = self.gate()
             self.assertEqual(out.returncode, 2, bad + out.stdout + out.stderr)

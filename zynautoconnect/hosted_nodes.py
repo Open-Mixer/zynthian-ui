@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 #
 # Which JACK clients are plugin-hostd's hosted nodes, by the metadata plugin-hostd-protocol declares (node_metadata,
-# plugin-hostd#33): each worker sets the instance key on the client it opens for an instance. A client is told by
+# from 0.5.5): each worker sets the instance key on the client it opens for an instance. A client is told by
 # that key, never by the effect_ prefix its name happens to have.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>

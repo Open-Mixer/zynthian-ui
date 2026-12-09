@@ -7,6 +7,7 @@ Every script here runs on a real device (or a build host as a smoke run) and is 
 | `look_timing.py` | how long the look takes to draw: per-update p50/p99/max of a controller, of the plot task, of the plugin panel's refresh, and the knob face's build time (docs/ui-look-tk-widgets.md, zynthian-ui#93) |
 | `pages_on_the_pi.py` | the controller pages of a real plugin against `omx-panel describe --pages` |
 | `panel_gestures_on_the_pi.py` | the panel's gestures on the device |
+| `kit_shots.sh` | the whole UI under a kit's envars (Zynthian V4 480x320, V5 800x480) for the docs' pictures: the kit's display, wiring and UI lines over the Pi's envars, a snapshot as last state, CUIAs by OSC to reach a screen, `import` of the kit's area; `begin` takes `/root/pi-busy` and backs up, `end` puts everything back and compares it |
 
 ## look_timing.py
 

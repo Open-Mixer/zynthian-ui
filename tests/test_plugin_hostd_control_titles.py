@@ -64,8 +64,10 @@ class unit_symbols(unittest.TestCase):
         self.assertEqual(ph.control_title("HPF Slope", "dBPerOct"), "HPF Slope dB/oct")
         self.assertNotIn("none", ph.control_title("EQ Bands", "none"))
 
-    def test_a_word_the_contract_does_not_list_is_shown_as_it_is(self):
-        self.assertEqual(ph.unit_symbol("furlongs"), "furlongs")
+    def test_a_word_the_contract_does_not_list_shows_no_unit(self):
+        # PARAM_UNITS is the one list of units: a word it does not declare is no unit, and the title is the label alone
+        self.assertEqual(ph.unit_symbol("furlongs"), "")
+        self.assertEqual(ph.control_title("Reach", "furlongs"), "Reach")
 
 
 class titles_are_not_camel_split(unittest.TestCase):
