@@ -84,6 +84,9 @@ class run_isolated_engine(engine_tests.plugin_hostd_case):
     def test_a_held_instance_the_check_refused_is_not_accepted_without_the_choice(self):
         self.fake.REFUSED = set()
         self.fake.UNQUALIFIED = {URI}  # the daemon takes the add and holds it bypassed, in no worker
+        # the key is on a client only when a worker holds the instance, as the daemon's workers do
+        sys.modules["zynautoconnect"].hosted_client.side_effect = \
+            lambda instance: None if instance in self.fake.bypassed or instance not in self.fake.instances else f"effect_{instance}"
         real_add = self.fake.verb_add
 
         def add_then_refused(*args):
