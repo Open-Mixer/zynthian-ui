@@ -2714,7 +2714,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return os.path.join(self.my_data_dir, "presets", "plugin-hostd", re.sub(r"[^A-Za-z0-9._-]+", "_", self.plugin_name))
 
     def is_lv2_user_url(self, url):
-        return isinstance(url, str) and url.startswith(f"file://{portable_path.type_dir("lv2", bases=self.data_bases())}/")
+        return isinstance(url, str) and url.startswith("file://" + portable_path.type_dir("lv2", bases=self.data_bases()) + "/")
 
     def preset_files(self):
         """[(path, name)] of the preset files the worker wrote for this plugin."""
