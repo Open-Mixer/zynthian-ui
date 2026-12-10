@@ -37,28 +37,37 @@ Sources, read on 2026-12-09:
 - **Inside PH.** An LV2 plugin runs in an omx-clap-host worker through its LV2 adapter by default
   (`lv2_worker`). A plugin the adapter refuses is answered `-512` with its hosting code, "never handed to the
   other" host (plugin-hostd `docs/guide.md`, "Who runs an LV2 plugin"; the word `auto`, which ran a refused plugin on
-  mod-host, is gone). `lv2_worker_set <uri> mod-host` is the user's per-plugin override.
+  mod-host, is gone). plugin-hostd's `lv2_worker_set <uri> mod-host` verb exists; Zynthian's menus do not offer it
+  (D1 below).
 - **Native engines.** ZY, FS, SF, LS, BF, AE, PT, SL and the rest run as programs of their own (their own JACK client),
   started by their `zynthian_engine_*.py`.
 
-## Decision needed before the "fallback by verdict" path is built
+## The rulings this plan is built on (owner, 2026-12-10)
 
-The brief asks for PH as the default, with mod-host or jalv as the fallback for a plugin whose verdict is refused. The
-default is built. The fallback conflicts with three things on record:
+**A refused plugin: no automatic fallback (D1).** PH is the default host. A plugin PH refuses is never handed to
+mod-host or jalv by itself. This keeps plugin-hostd's rule ("What our host cannot run is a defect to fix, not a
+reason to run something else"; a refused plugin is "never handed to the other" host, and the automatic `auto`
+fallback was removed) and the catalogue's (`test_the_catalogue_asks_nothing_about_a_plugin_and_puts_up_no_wall_of_its_own`).
+A refused plugin is a marked row that says why, and each one is filed as an adapter defect.
 
-1. plugin-hostd's rule: "What our host cannot run is a defect to fix, not a reason to run something else", and a
-   refused plugin is "never handed to the other" host. The automatic mod-host fallback (`auto`) was removed.
-2. The catalogue's docstring and its test: "no plugin is moved to jalv, which the user chooses with
-   ZYNTHIAN_PLUGIN_ENGINE". `test_the_catalogue_asks_nothing_about_a_plugin_and_puts_up_no_wall_of_its_own` holds it.
-3. `docs/ph/choosing-plugins.md` says the opposite of the code: "unsuitable … not offered by PH; stays on jalv,
-   listed with the reason". The code lists an unsuitable plugin once, under PH, marked. The page or the code is wrong
-   either way. This is a finding and needs a fix.
+The user's one override for a refused plugin: run it anyway in an isolated PH worker (a worker of its own), after the
+warning. That is the user's decision, made on the plugin, never an automatic one. mod-host and jalv are never offered
+as choices for a refused plugin. `ZYNTHIAN_PLUGIN_ENGINE=jalv` stays what it is, the existing global setting that lists
+the jalv entry of every plugin, not a per-plugin choice.
 
-Recommendation: keep the rule. A refusal stays a marked row that says why, and each refused plugin is filed as an
-adapter defect. Per plugin, the escape is `lv2_worker_set <uri> mod-host`, which keeps the plugin under PH's
-supervision with mod-host as its worker. For everything, the escape is `ZYNTHIAN_PLUGIN_ENGINE=jalv`. Either way, fix
-`choosing-plugins.md` to match. If the owner rules for an automatic per-plugin fallback instead, it is a lane of size S
-in `add_catalogue`, plus a plugin-hostd ruling change. **Owner: Pau. Not built until ruled.**
+What exists today: the Admin > Plugin bar setting "Warn on crashes" lists a plugin below the bar, asks first, and runs
+it in a PH worker of its own. A refused row does not yet offer "Run isolated" beside its warning: that is lane
+**L12**. `docs/ph/choosing-plugins.md` says the same as this section.
+
+**Native engines stay.** The native engines (ZY, FS, SF, LS, BF, AE, PT, SL) run beside their PH forms and stay
+selectable. PH becomes the default where it works. No lane of this plan hides or removes a native engine; removing
+them is a later step, not part of this plan.
+
+**Snapshots are converted only when the user asks.** `tools/convert_snapshots_to_ph.py` is an opt-in tool, run by
+hand. Zynthian never rewrites a snapshot when it loads one. The tool writes its result beside the snapshot
+(`foo.zss` as `foo.ph.zss`) and never overwrites it, so the original is kept and going back means loading it.
+
+**The lane order** below is the order of work.
 
 ## Coverage by processor type
 
@@ -124,7 +133,7 @@ the gains above are the pool's, and `auto` does not reach them for parallel inst
 | Lane | What | Repo | Size | Gain |
 |---|---|---|---|---|
 | L0 | PH is the default host for LV2 and CLAP instruments and effects, and for MOD-UI | zynthian-ui, zynthian-sys | done | rows 1 to 3 and 6 |
-| D1 | Rule on the per-plugin fallback, then fix `docs/ph/choosing-plugins.md` to match | owner, then zynthian-ui | XS | stops a page and the code saying opposite things |
+| D1 | No automatic fallback; the user's one override is an isolated PH worker (the rulings above); `docs/ph/choosing-plugins.md` matches | zynthian-ui | done | a page and the code say the same thing |
 | **L1** | LV2 MIDI tools offered through PH: `MIDI Tool` joins the catalogue's types, and the PH engine's MIDI-tool path is tested with the fake daemon | zynthian-ui | S | one jalv process fewer per MIDI tool; every chain type is then under PH |
 | L2 | LV2 audio generators through PH, the same way | zynthian-ui | S | as L1 |
 | L5 (done in #234) | Sfizz under PH as the `SF` engine's plugin form, after #214 | zynthian-ui | S | one host for the samplers |
@@ -134,5 +143,6 @@ the gains above are the pool's, and `auto` does not reach them for parallel inst
 | L6 | FluidSynth: any SF2 by path under PH (check Calf Fluidsynth's file setting, else a FluidPlug-style bundle per SF2) | zynthian-ui, zynthian-sys | M | ×8: 1392 to 271 MB against jalv |
 | L7 | LinuxSampler LV2: the fixed port 8888 (one instance per PH host), and the r3593 rebuild | zynthian-sys, upstream | M | one sampler host |
 | L9 | Aeolus: confirm on the Pi that there is no LV2 build (`engines-list.py --resolve`); if none, it stays native | plugin-hostd bench | S | settles the row |
+| L12 | A refused row offers "Run isolated" with its warning: that plugin runs in a PH worker of its own, the choice saved per plugin. No mod-host or jalv choice | zynthian-ui | S | the user's one override of D1 on the row itself |
 
 Started with this page: **L1**.
