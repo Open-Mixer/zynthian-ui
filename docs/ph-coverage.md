@@ -58,8 +58,8 @@ as choices for a refused plugin. `ZYNTHIAN_PLUGIN_ENGINE=jalv` stays what it is,
 the jalv entry of every plugin, not a per-plugin choice.
 
 What exists today: the Admin > Plugin bar setting "Warn on crashes" lists a plugin below the bar, asks first, and runs
-it in a PH worker of its own. A refused row does not yet offer "Run isolated" beside its warning: that is lane
-**L12**. `docs/ph/choosing-plugins.md` says the same as this section.
+it in a PH worker of its own. A refused row (listed under "Load all", marked with its reason) asks first and offers
+"Run isolated" (lane **L12**, done): the one override, saved with the chain and the snapshot. `docs/ph/choosing-plugins.md` says the same as this section.
 
 **Native engines stay.** The native engines (ZY, FS, SF, LS, BF, AE, PT, SL) run beside their PH forms and stay
 selectable. PH becomes the default where it works. No lane of this plan hides or removes a native engine; removing
@@ -145,6 +145,6 @@ the gains above are the pool's, and `auto` does not reach them for parallel inst
 | L6 | FluidSynth: any SF2 by path under PH (check Calf Fluidsynth's file setting, else a FluidPlug-style bundle per SF2) | zynthian-ui, zynthian-sys | M | ×8: 1392 to 271 MB against jalv |
 | L7 | LinuxSampler LV2: the fixed port 8888 (one instance per PH host), and the r3593 rebuild | zynthian-sys, upstream | M | one sampler host |
 | L9 | Aeolus: confirm on the Pi that there is no LV2 build (`engines-list.py --resolve`); if none, it stays native | plugin-hostd bench | S | settles the row |
-| L12 | A refused row offers "Run isolated" with its warning: that plugin runs in a PH worker of its own, the choice saved per plugin. No mod-host or jalv choice | zynthian-ui | S | the user's one override of D1 on the row itself |
+| L12 | A refused row offers "Run isolated" with its warning: that plugin runs in a PH worker of its own, the choice saved with the chain and the snapshot. No mod-host or jalv choice (done) | zynthian-ui | S | the user's one override of D1 on the row itself |
 
 Started with this page: **L1**.
