@@ -81,7 +81,9 @@ def why_not(eng_code, engines):
     if not info or not info.get("URL"):
         return f"{eng_code} is not in the engine config, so its plugin URL is unknown"
     if info.get("TYPE") not in catalogue.ENGINE_TYPES:
-        return f"{eng_code} is a {info.get('TYPE')}: plugin-hostd hosts instruments and effects"
+        etype = info.get("TYPE")
+        offered = ", ".join(catalogue.ENGINE_TYPES[:-1]) + " and " + catalogue.ENGINE_TYPES[-1]
+        return f"{eng_code} is {'an' if str(etype)[:1] in 'AEIOU' else 'a'} {etype}: plugin-hostd is offered for {offered}"
     return None
 
 
