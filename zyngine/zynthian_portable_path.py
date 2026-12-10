@@ -104,6 +104,31 @@ def ex_data_dir():
     return base.ex_data_dir.rstrip(os.sep)
 
 
+def type_dir(t, root="User", sub="", bases=None):
+    """The folder of a type under the User or System root as it is now, and ``sub`` below it ('banks/Mine'). None for a
+    type the table does not declare. Engines name their folders by this and never by a path of their own. ``bases``
+    ({root name: directory}) replaces the roots for an engine that holds its own."""
+    folder = TYPE_FOLDERS.get(t)
+    base = {**dict(data_roots()), **(bases or {})}.get(root)
+    if folder is None or base is None:
+        return None
+    path = os.path.join(base, folder)
+    return f"{path}/{sub}" if sub else path
+
+
+def soundfont_types():
+    """The types whose folder is under the soundfonts folder (sfz, sf2, gig)."""
+    return [t for t, folder in TYPE_FOLDERS.items() if folder.split("/")[0] == "soundfonts"]
+
+
+def bank_dirs(t, subs=("",), roots=("User", "System"), label="{root}", bases=None):
+    """[(label, folder)] an engine lists its banks from, read now: the folder of type ``t`` (and each of ``subs``
+    below it) under each of ``roots``, the roots in the order given and the subs within a root. The label is
+    ``label`` with ``{root}`` and ``{sub}`` filled ("{root} GIG", "{root} {sub}"). The one place an engine's
+    ``root_bank_dirs`` comes from."""
+    return [(label.format(root=root, sub=sub), type_dir(t, root, sub, bases)) for root in roots for sub in subs]
+
+
 def type_roots():
     """[(type, root name, folder)] every token can be written against, the deepest folder first."""
     found = []

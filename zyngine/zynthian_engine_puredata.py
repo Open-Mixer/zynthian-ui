@@ -32,6 +32,7 @@ from os.path import isfile, join
 
 import zynautoconnect
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 from zyngine.zynthian_controller import zynthian_controller
 
 # ------------------------------------------------------------------------------
@@ -82,13 +83,10 @@ class zynthian_engine_puredata(zynthian_engine):
     # Config variables
     # ----------------------------------------------------------------------------
 
-    startup_patch = zynthian_engine.data_dir + "/presets/puredata/zynthian_startup.pd"
+    startup_patch = portable_path.type_dir("puredata", "System", "zynthian_startup.pd")
 
     preset_fexts = ["pd"]
-    root_bank_dirs = [
-        ('User', zynthian_engine.my_data_dir + "/presets/puredata"),
-        ('System', zynthian_engine.data_dir + "/presets/puredata")
-    ]
+    root_bank_dirs = portable_path.bank_dirs("puredata")
 
     # ----------------------------------------------------------------------------
     # Initialization
@@ -423,7 +421,7 @@ class zynthian_engine_puredata(zynthian_engine):
 
     @classmethod
     def zynapi_new_bank(cls, bank_name):
-        os.mkdir(zynthian_engine.my_data_dir + "/presets/puredata/" + bank_name)
+        os.mkdir(portable_path.type_dir("puredata", "User", bank_name))
 
     @classmethod
     def zynapi_rename_bank(cls, bank_path, new_bank_name):

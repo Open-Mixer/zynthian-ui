@@ -2714,7 +2714,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return os.path.join(self.my_data_dir, "presets", "plugin-hostd", re.sub(r"[^A-Za-z0-9._-]+", "_", self.plugin_name))
 
     def is_lv2_user_url(self, url):
-        return isinstance(url, str) and url.startswith(f"file://{self.my_data_dir}/presets/lv2/")
+        return isinstance(url, str) and url.startswith(f"file://{portable_path.type_dir("lv2", bases=self.data_bases())}/")
 
     def preset_files(self):
         """[(path, name)] of the preset files the worker wrote for this plugin."""
@@ -2764,10 +2764,9 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         for symbol, _, _, types in self.path_properties():
             for t in types or []:
                 t = t.strip().lower()
-                roots = [(label, os.path.join(base, "soundfonts", t)) for label, base in
-                         (("User", self.my_data_dir), ("System", self.data_dir))]
-                roots = [(label, d) for label, d in roots if os.path.isdir(d)]
-                if t and roots:
+                roots = [(label, d) for label, d in portable_path.bank_dirs(t, bases=self.data_bases()) if os.path.isdir(d)] \
+                    if t in portable_path.soundfont_types() else []
+                if roots:
                     found.append((t, symbol, roots))
         return found
 

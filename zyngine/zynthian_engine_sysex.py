@@ -28,6 +28,7 @@ from time import sleep
 import zynautoconnect
 from zyncoder.zyncore import lib_zyncore
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 
 # ------------------------------------------------------------------------------
 # SysEx Manager Engine Class
@@ -48,9 +49,7 @@ class zynthian_engine_sysex(zynthian_engine):
     # ----------------------------------------------------------------------------
 
     preset_fexts = ["syx"]
-    root_bank_dirs = [
-        ('User', zynthian_engine.my_data_dir + "/presets/sysex"),
-    ]
+    root_bank_dirs = portable_path.bank_dirs("sysex", roots=("User",))
 
     # ----------------------------------------------------------------------------
     # Initialization
@@ -181,7 +180,7 @@ class zynthian_engine_sysex(zynthian_engine):
 
     @classmethod
     def zynapi_new_bank(cls, bank_name):
-        os.mkdir(zynthian_engine.my_data_dir + "/presets/sysex/" + bank_name)
+        os.mkdir(portable_path.type_dir("sysex", "User", bank_name))
 
     @classmethod
     def zynapi_rename_bank(cls, bank_path, new_bank_name):

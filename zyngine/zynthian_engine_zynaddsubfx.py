@@ -32,6 +32,7 @@ from subprocess import check_output
 from zynconf import ServerPort
 from zyncoder.zyncore import lib_zyncore
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 
 # ------------------------------------------------------------------------------
 # ZynAddSubFX Engine Class
@@ -121,10 +122,8 @@ class zynthian_engine_zynaddsubfx(zynthian_engine):
     # ----------------------------------------------------------------------------
 
     preset_fexts = ['xiz', 'xmz', 'xsz', 'xlz']
-    root_bank_dirs = [
-        ('User', zynthian_engine.my_data_dir + "/presets/zynaddsubfx/banks"),
-        ('System', zynthian_engine.data_dir + "/zynbanks")
-    ]
+    root_bank_dirs = (portable_path.bank_dirs("zynaddsubfx", subs=("banks",), roots=("User",)) +
+                      portable_path.bank_dirs("zynbanks", roots=("System",)))
 
     # ----------------------------------------------------------------------------
     # Initialization
@@ -383,8 +382,7 @@ class zynthian_engine_zynaddsubfx(zynthian_engine):
 
     @classmethod
     def zynapi_new_bank(cls, bank_name):
-        os.mkdir(zynthian_engine.my_data_dir +
-                 "/presets/zynaddsubfx/banks/" + bank_name)
+        os.mkdir(portable_path.type_dir("zynaddsubfx", "User", "banks/" + bank_name))
 
     @classmethod
     def zynapi_rename_bank(cls, bank_path, new_bank_name):
@@ -425,7 +423,7 @@ class zynthian_engine_zynaddsubfx(zynthian_engine):
                 head, xiz_fname = os.path.split(f)
                 head, dbank = os.path.split(head)
                 if dbank:
-                    dest_dir = zynthian_engine.my_data_dir + "/presets/zynaddsubfx/banks/" + dbank
+                    dest_dir = portable_path.type_dir("zynaddsubfx", "User", "banks/" + dbank)
                     os.makedirs(dest_dir, exist_ok=True)
                     shutil.move(f, dest_dir + "/" + xiz_fname)
                     count += 1

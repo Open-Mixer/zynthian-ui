@@ -31,6 +31,7 @@ from subprocess import check_output, STDOUT
 
 import zynconf
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 from zynlibs.zynaudioplayer import *
 from zyngine.zynthian_signal_manager import zynsigman
 
@@ -52,12 +53,7 @@ class zynthian_engine_audioplayer(zynthian_engine):
     # Controller Screens
     _ctrl_screens = []
 
-    root_bank_dirs = [
-        ('User Audio', zynthian_engine.my_data_dir + "/files/Audio"),
-        ('User Samples', zynthian_engine.my_data_dir + "/files/Samples"),
-        ('System Audio', zynthian_engine.data_dir + "/files/Audio"),
-        ('System Samples', zynthian_engine.data_dir + "/files/Samples")
-    ]
+    root_bank_dirs = portable_path.bank_dirs("files", subs=("Audio", "Samples"), label="{root} {sub}")
 
     # ---------------------------------------------------------------------------
     # Initialization
@@ -421,7 +417,7 @@ class zynthian_engine_audioplayer(zynthian_engine):
 
     def deconvolve_preset(self, preset):
         try:
-            dest_fpath = f"{self.my_data_dir}/files/IRs/deconvolved/{os.path.basename(preset[0])}"
+            dest_fpath = portable_path.type_dir("files", "User", f"IRs/deconvolved/{os.path.basename(preset[0])}", self.data_bases())
             cmd = [f"{self.ui_dir}/zyngine/deconvolve.py", preset[0], dest_fpath]
             logging.debug(f"Executing: {cmd}")
             result = check_output(cmd, encoding="utf-8", stderr=STDOUT)

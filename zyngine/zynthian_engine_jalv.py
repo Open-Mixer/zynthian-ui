@@ -40,6 +40,7 @@ import zynautoconnect
 from zyncoder.zyncore import lib_zyncore
 import zyngine.zynthian_lv2 as zynthian_lv2
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 from zyngine.zynthian_controller import zynthian_controller
 from zyngine.ctrlinfo import *
 
@@ -105,7 +106,7 @@ class zynthian_engine_jalv_base(zynthian_engine):
         #self.command[0] = "/zynthian/zynthian-sw/jalv_asyncli/build/" + self.command[0]
         self.command_prompt = ">"
         # Jalv which uses PWD as the root for presets
-        self.command_cwd = zynthian_engine.my_data_dir + "/presets/lv2"
+        self.command_cwd = portable_path.type_dir("lv2")
 
         # Setup MIDI Controllers
         self._ctrls = []
@@ -999,7 +1000,7 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
             #self.command[0] = "/zynthian/zynthian-sw/jalv_asyncli/build/" + self.command[0]
             self.command_prompt = ">"
             # Jalv which uses PWD as the root for presets
-            self.command_cwd = zynthian_engine.my_data_dir + "/presets/lv2"
+            self.command_cwd = portable_path.type_dir("lv2")
 
             # Setup MIDI Controllers
             self._ctrls = []
@@ -1132,13 +1133,13 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
         return True
 
     def get_user_bank_urid(self, bank_name):
-        return "file://{}/presets/lv2/{}.presets.lv2/{}".format(self.my_data_dir,
-                                                                zynthian_engine_jalv.sanitize_text(self.plugin_name),
-                                                                zynthian_engine_jalv.sanitize_text(bank_name))
+        return "file://{}/{}.presets.lv2/{}".format(portable_path.type_dir("lv2", bases=self.data_bases()),
+                                                    zynthian_engine_jalv.sanitize_text(self.plugin_name),
+                                                    zynthian_engine_jalv.sanitize_text(bank_name))
 
     def create_user_bank(self, bank_name):
-        bundle_path = "{}/presets/lv2/{}.presets.lv2".format(
-            self.my_data_dir, zynthian_engine_jalv.sanitize_text(self.plugin_name))
+        bundle_path = "{}/{}.presets.lv2".format(
+            portable_path.type_dir("lv2", bases=self.data_bases()), zynthian_engine_jalv.sanitize_text(self.plugin_name))
         fpath = bundle_path + "/manifest.ttl"
 
         bank_id = zynthian_engine_jalv.sanitize_text(bank_name)
@@ -1225,7 +1226,7 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
             return False
 
     def is_preset_user(self, preset):
-        return isinstance(preset[0], str) and preset[0].startswith(f"file://{self.my_data_dir}/presets/lv2/")
+        return isinstance(preset[0], str) and preset[0].startswith(f"file://{portable_path.type_dir('lv2', bases=self.data_bases())}/")
 
     def preset_exists(self, bank, preset_name):
         # TODO: This would be more robust using URI but that is created dynamically by save_preset()
@@ -1457,8 +1458,8 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
                 bpath, fname = os.path.split(f)
                 head, bname = os.path.split(bpath)
                 if bname:
-                    shutil.rmtree(zynthian_engine.my_data_dir +"/presets/lv2/" + bname, ignore_errors=True)
-                    shutil.move(bpath, zynthian_engine.my_data_dir + "/presets/lv2/")
+                    shutil.rmtree(portable_path.type_dir("lv2", "User", bname), ignore_errors=True)
+                    shutil.move(bpath, portable_path.type_dir("lv2") + "/")
                     count += 1
             if count > 0:
                 cls.refresh_zynapi_instance()
@@ -1472,8 +1473,8 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
                 for bname in re.compile("Bundle '(.*)' generated").findall(res):
                     bpath = "/tmp/" + bname
                     logging.debug("Copying LV2-Bundle '{}' ...".format(bpath))
-                    shutil.rmtree(zynthian_engine.my_data_dir + "/presets/lv2/" + bname, ignore_errors=True)
-                    shutil.move(bpath, zynthian_engine.my_data_dir + "/presets/lv2/")
+                    shutil.rmtree(portable_path.type_dir("lv2", "User", bname), ignore_errors=True)
+                    shutil.move(bpath, portable_path.type_dir("lv2") + "/")
                 cls.refresh_zynapi_instance()
             except Exception as e:
                 raise Exception("Conversion from {} to LV2 failed! => {}".format(native_ext, e))

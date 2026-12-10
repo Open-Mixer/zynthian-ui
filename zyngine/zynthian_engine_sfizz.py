@@ -32,6 +32,7 @@ import yaml
 from pathlib import Path
 
 from zyngine.zynthian_engine_sfz import zynthian_engine_sfz
+from zyngine import zynthian_portable_path as portable_path
 
 # ------------------------------------------------------------------------------
 # Sfizz Engine Class
@@ -45,10 +46,7 @@ class zynthian_engine_sfizz(zynthian_engine_sfz):
     # ---------------------------------------------------------------------------
 
     preset_fexts = ["sfz", "dspreset"]
-    root_bank_dirs = [
-        ('User', zynthian_engine_sfz.my_data_dir + "/soundfonts/sfz"),
-        ('System', zynthian_engine_sfz.data_dir + "/soundfonts/sfz")
-    ]
+    root_bank_dirs = portable_path.bank_dirs("sfz")
 
     # ---------------------------------------------------------------------------
     # Initialization
@@ -232,8 +230,7 @@ class zynthian_engine_sfizz(zynthian_engine_sfz):
             bank_name = bank_name[4:]
         else:
             bank_type = "sfz"
-        os.mkdir(zynthian_engine_sfizz.my_data_dir +
-                 "/soundfonts/{}/{}".format(bank_type, bank_name))
+        os.mkdir(portable_path.type_dir(bank_type, "User", bank_name))
 
     @classmethod
     def zynapi_rename_bank(cls, bank_path, new_bank_name):

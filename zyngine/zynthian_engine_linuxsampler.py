@@ -35,6 +35,7 @@ from subprocess import check_output
 from zynconf import ServerPort
 from zyncoder.zyncore import lib_zyncore
 from zyngine.zynthian_engine_sfz import zynthian_engine_sfz
+from zyngine import zynthian_portable_path as portable_path
 
 # ------------------------------------------------------------------------------
 # Linuxsampler Exception Classes
@@ -64,12 +65,7 @@ class zynthian_engine_linuxsampler(zynthian_engine_sfz):
 
     #preset_fexts = ["sfz", "gig"]
     preset_fexts = ["gig"]
-    root_bank_dirs = [
-        ('User GIG', zynthian_engine_sfz.my_data_dir + "/soundfonts/gig"),
-        #('User SFZ', zynthian_engine_sfz.my_data_dir + "/soundfonts/sfz"),
-        ('System GIG', zynthian_engine_sfz.data_dir + "/soundfonts/gig"),
-        #('System SFZ', zynthian_engine_sfz.data_dir + "/soundfonts/sfz")
-    ]
+    root_bank_dirs = portable_path.bank_dirs("gig", label="{root} GIG")
 
     # ---------------------------------------------------------------------------
     # Initialization
@@ -531,7 +527,7 @@ class zynthian_engine_linuxsampler(zynthian_engine_sfz):
             bank_name = bank_name[4:]
         else:
             bank_type = "sfz"
-        os.mkdir(cls.my_data_dir + "/soundfonts/{}/{}".format(bank_type, bank_name))
+        os.mkdir(portable_path.type_dir(bank_type, "User", bank_name))
 
     @classmethod
     def zynapi_rename_bank(cls, bank_path, new_bank_name):
