@@ -141,10 +141,12 @@ class converter_case(unittest.TestCase):
             self.assertIn(line, report)
 
     def test_a_type_the_menus_do_not_offer_through_plugin_hostd_stays_and_says_which_they_do(self):
-        engines = {"JV/Tone": {"TYPE": "Audio Generator", "URL": "urn:test:tone"},
+        engines = {"JV/Tone": {"TYPE": "Special", "URL": "urn:test:tone"},
                    "JV/Arp": {"TYPE": "MIDI Tool", "URL": "urn:test:arp"}}
-        self.assertEqual(conv.why_not("JV/Tone", engines), "JV/Tone is an Audio Generator: plugin-hostd is offered for "
-                         "MIDI Synth, Audio Effect and MIDI Tool")
+        self.assertEqual(conv.why_not("JV/Tone", engines), "JV/Tone is a Special: plugin-hostd is offered for "
+                         "MIDI Synth, Audio Effect, MIDI Tool and Audio Generator")
+        engines["JV/Gen"] = {"TYPE": "Audio Generator", "URL": "urn:test:gen"}
+        self.assertIsNone(conv.why_not("JV/Gen", engines), "an audio generator is converted")
         self.assertIsNone(conv.why_not("JV/Arp", engines), "a MIDI tool is converted")
 
     def test_nothing_is_overwritten(self):

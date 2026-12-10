@@ -2,7 +2,7 @@
 # ******************************************************************************
 # ZYNTHIAN PROJECT: plugin-hostd catalogue (zynthian_plugin_hostd_catalogue)
 #
-# The plugins the plugin-hostd engine offers: the LV2 instruments, effects and MIDI tools
+# The plugins the plugin-hostd engine offers: the LV2 instruments, effects, MIDI tools and audio generators
 # zynthian_lv2 lists from the installed bundles, and the CLAP ones omx-clap-scan finds.
 #
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
@@ -22,7 +22,9 @@ import subprocess
 CONFIG_DIR = os.environ.get('ZYNTHIAN_CONFIG_DIR', "/zynthian/config")
 # The engine types the menus offer through plugin-hostd. A MIDI tool (notes in, notes out, no audio port) is run by
 # omx-clap-host as a note tool, its output the jack port effect_<N>:midi_out (omx-clap-core#277, doc/reference.md).
-ENGINE_TYPES = ("MIDI Synth", "Audio Effect", "MIDI Tool")
+# An audio generator (audio out, no audio in, no note in) is an instrument that takes no notes: the same instance, the
+# same chain slot.
+ENGINE_TYPES = ("MIDI Synth", "Audio Effect", "MIDI Tool", "Audio Generator")
 PLUGIN_ENGINES = ("plugin-hostd", "jalv")
 # CLAP features: the engine type a plugin takes, then its category
 CLAP_TYPES = (("instrument", "MIDI Synth"), ("audio-effect", "Audio Effect"), ("note-effect", "MIDI Tool"))
@@ -33,6 +35,7 @@ CLAP_CATS = {
     "transient-shaper": "Dynamics", "equalizer": "Filter & EQ", "filter": "Filter & EQ", "chorus": "Modulation",
     "flanger": "Modulation", "phaser": "Modulation", "tremolo": "Modulation", "pitch-shifter": "Pitch",
     "pitch-correction": "Pitch", "analyzer": "Analyzer", "surround": "Spatial", "ambisonic": "Spatial"}
+GENERATOR_TYPE = "Audio Generator"
 clap_plugins = {}  # engine key => the plugin as scanned_plugins gives it
 
 
@@ -50,8 +53,19 @@ def scanned_plugins(document):
                        "max": math.inf if p["max"] is None else float(p["max"]), "default": float(p["default"]),
                        "stepped": "stepped" in p["flags"]} for p in plugin["params"]]
             plugins.append({"path": file["path"], "id": plugin["id"], "name": plugin["name"], "vendor": plugin["vendor"],
-                            "version": plugin["version"], "features": plugin["features"], "params": params})
+                            "version": plugin["version"], "features": plugin["features"], "params": params,
+                            # the note inputs the plugin declares; None when the scan does not say
+                            "note_inputs": (plugin.get("note_ports") or {}).get("inputs")})
     return plugins
+
+
+def clap_type(plugin):
+    """The engine type a scanned CLAP plugin takes: its feature's, except that an instrument which declares no note
+    input is an audio generator, as an LV2 plugin with audio out and neither audio nor note in is."""
+    etype = next((t for f, t in CLAP_TYPES if f in plugin["features"]), None)
+    if etype == "MIDI Synth" and plugin.get("note_inputs") == 0:
+        return GENERATOR_TYPE
+    return etype
 
 
 def clap_dirs():
@@ -140,7 +154,7 @@ def add_format_lines(added):
 
 
 def add_catalogue(engines, clap=None, binary="plugin-hostd"):
-    """Add a PH entry for each LV2 instrument, effect and MIDI tool in engines and each CLAP one omx-clap-scan
+    """Add a PH entry for each LV2 instrument, effect, MIDI tool and audio generator in engines and each CLAP one omx-clap-scan
     finds, to engines and to zynthian_lv2's lists by type. An LV2 one is enabled when its jalv entry is.
     With plugin-hostd as the plugin engine, the menus list the PH entry and not its jalv one; the jalv
     entry stays in engines, so a chain that still holds it loads as it was saved. Every plugin is listed,
@@ -164,7 +178,7 @@ def add_catalogue(engines, clap=None, binary="plugin-hostd"):
     for plugin in (scan_clap() if clap is None else clap):
         if first_dir.setdefault(plugin["id"], os.path.dirname(plugin["path"])) != os.path.dirname(plugin["path"]):
             continue  # the same plugin in a later directory is the same entry
-        etype = next((t for f, t in CLAP_TYPES if f in plugin["features"]), None)
+        etype = clap_type(plugin)
         if not etype:
             continue
         # The pin URI names the file and the id: DPF-built files share one id

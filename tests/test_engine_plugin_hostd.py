@@ -96,7 +96,7 @@ def clap_plugin(ident, name, features, vendor="Test", version="1", inputs=0, out
     return {"id": ident, "name": name, "vendor": vendor, "version": version, "description": "", "url": "",
             "features": list(features), "params": [], "remote_controls": [],
             "audio_ports": {"inputs": ports(inputs, "in"), "outputs": ports(outputs, "out")},
-            "note_ports": {"inputs": 0, "outputs": 0}, "panel": None}
+            "note_ports": {"inputs": 1 if "instrument" in features else 0, "outputs": 0}, "panel": None}
 
 
 def clap_scan(*files):
@@ -622,6 +622,24 @@ class test_processor(plugin_hostd_case):
         rate = arp.controllers_dict["rate"]
         rate.set_value(8)
         self.assertEqual(fake.params[1000]["rate"], 8)
+
+    def test_an_audio_generator_runs_in_plugin_hostd_in_the_chains_synth_slot(self):
+        """An LV2 audio generator (no audio input, no note input) the catalogue lists under plugin-hostd is an instance
+        of the daemon at the head of the chain's synth slots: a jack client with an output, taking no notes"""
+        self.info["JV/Tone"] = lv2_info("Tone", "urn:test:tone", "Audio Generator")
+        cat.add_catalogue(self.info, clap=[], binary=FAKE)
+        fake = self.serve()
+        chain = self.chain()
+        tone = self.add(chain, "PH/Tone")
+        self.assertEqual(tone.type, "Audio Generator")
+        self.assertEqual(chain.synth_slots, [[tone]])
+        self.assertEqual(fake.instances[1000], "urn:test:tone")
+        self.assertEqual((tone.jackname, tone.get_jackname(True)), ("effect_1000", "effect_1000"))
+        self.assertFalse(tone.engine.takes_notes())
+        self.assertNotIn("bypass", tone.controllers_dict, "a generator has no input to bypass")
+        freq = tone.controllers_dict["freq"]
+        freq.set_value(880)
+        self.assertEqual(fake.params[1000]["freq"], 880)
 
     def test_a_parameter_goes_out_and_comes_back(self):
         fake = self.serve()
@@ -2271,9 +2289,9 @@ class test_catalogue(plugin_hostd_case):
                    "JV/Arp": lv2_info("Arp", "urn:test:arp", "MIDI Tool"),
                    "JV/Tone": lv2_info("Tone", "urn:test:tone", "Audio Generator")}
         added = cat.add_catalogue(engines, clap=cat.scanned_plugins(CLAP_SCAN), binary=FAKE)
-        self.assertEqual(sorted(added), ["PH/Arp", "PH/ZamComp", "PH/clap:/usr/lib/clap/lsp-plugins.clap#in.lsp-plug.limiter_mono",
-                                         "PH/clap:/usr/lib/clap/test.clap#org.test.arp", "PH/clap:/usr/lib/clap/test.clap#org.test.synth"],
-                         "an audio generator is not offered through plugin-hostd yet")
+        self.assertEqual(sorted(added), ["PH/Arp", "PH/Tone", "PH/ZamComp", "PH/clap:/usr/lib/clap/lsp-plugins.clap#in.lsp-plug.limiter_mono",
+                                         "PH/clap:/usr/lib/clap/test.clap#org.test.arp", "PH/clap:/usr/lib/clap/test.clap#org.test.synth"])
+        self.assertEqual(added["PH/Tone"]["TYPE"], "Audio Generator")
         self.assertEqual((added["PH/Arp"]["TYPE"], added["PH/clap:/usr/lib/clap/test.clap#org.test.arp"]["TYPE"]),
                          ("MIDI Tool", "MIDI Tool"), "an LV2 MIDI tool and a CLAP note effect")
         self.assertEqual(added["PH/ZamComp"]["URL"], "urn:zamaudio:ZamComp")
@@ -2283,6 +2301,16 @@ class test_catalogue(plugin_hostd_case):
         self.assertEqual(added["PH/clap:/usr/lib/clap/lsp-plugins.clap#in.lsp-plug.limiter_mono"]["CAT"], "Dynamics")
         self.assertIs(_lv2.engines_by_type["MIDI Synth"]["PH/clap:/usr/lib/clap/test.clap#org.test.synth"], synth)
         self.assertTrue(set(added) <= set(engines))
+
+    def test_the_scan_gives_a_plugin_its_note_inputs_and_an_instrument_without_one_is_a_generator(self):
+        scan = clap_scan(("/usr/lib/clap/gen.clap", clap_plugin("org.test.noise", "Noise", ("instrument", "stereo"))),
+                         ("/usr/lib/clap/gen.clap", clap_plugin("org.test.keys", "Keys", ("instrument", "synthesizer"))))
+        scan["files"][0]["plugins"][0]["note_ports"]["inputs"] = 0
+        plugins = cat.scanned_plugins(scan)
+        self.assertEqual([p["note_inputs"] for p in plugins], [0, 1])
+        added = cat.add_catalogue({}, clap=plugins, binary=FAKE)
+        self.assertEqual({k.rsplit("#", 1)[1]: v["TYPE"] for k, v in added.items()},
+                         {"org.test.noise": "Audio Generator", "org.test.keys": "MIDI Synth"})
 
     def test_without_the_daemon_installed_the_entries_are_listed_saying_so(self):
         added = cat.add_catalogue({"JV/ZamComp": lv2_info("ZamComp", "urn:zamaudio:ZamComp")},

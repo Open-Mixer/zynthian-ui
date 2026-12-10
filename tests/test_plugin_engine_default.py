@@ -43,8 +43,9 @@ class plugin_engine_case(unittest.TestCase):
         self.engines = {"JV/ZamComp": lv2_info("ZamComp", "urn:zamaudio:ZamComp"),
                         "JV/Surge": lv2_info("Surge", "urn:surge", "MIDI Synth", enabled=False),
                         "JV/Arp": lv2_info("Arp", "urn:test:arp", "MIDI Tool"),
+                        "JV/Tone": lv2_info("Tone", "urn:test:tone", "Audio Generator"),
                         "ZY": lv2_info("ZynAddSubFX", "", "MIDI Synth")}
-        self.by_type = {"Audio Effect": {}, "MIDI Synth": {}, "MIDI Tool": {}}
+        self.by_type = {"Audio Effect": {}, "MIDI Synth": {}, "MIDI Tool": {}, "Audio Generator": {}}
         for key, info in self.engines.items():
             self.by_type[info["TYPE"]][key] = info
         # zynthian_lv2 needs lilv: a stand-in holding the menus' lists by type
@@ -120,6 +121,33 @@ class plugin_engine_case(unittest.TestCase):
         self.assertEqual(self.engines["PH/Arp"]["TYPE"], "MIDI Tool")
         self.assertEqual(self.engines["PH/Arp"]["URL"], "urn:test:arp")
         self.assertIn("JV/Arp", self.engines, "a chain saved with the jalv entry still loads")
+
+    def test_audio_generators_are_offered_through_plugin_hostd(self):
+        # a generator is an instrument with no note input: the same topology, one instance in the chain's synth slot
+        self.catalogue()
+        self.assertEqual(self.menu("Audio Generator"), ["PH/Tone"])
+        self.assertEqual(self.engines["PH/Tone"]["TYPE"], "Audio Generator")
+        self.assertEqual(self.engines["PH/Tone"]["URL"], "urn:test:tone")
+        self.assertIn("JV/Tone", self.engines, "a chain saved with the jalv entry still loads")
+
+    def test_under_jalv_both_audio_generator_rows_stay(self):
+        self.catalogue("jalv")
+        self.assertEqual(self.menu("Audio Generator"), ["JV/Tone", "PH/Tone"])
+
+    def test_a_clap_plugin_that_declares_no_note_input_is_an_audio_generator(self):
+        # the class comes from what the scan says the plugin declares (note ports), not from its name
+        def scanned(ident, features, notes):
+            return {"path": "/usr/lib/clap/gen.clap", "id": ident, "name": ident, "vendor": "Test", "version": "1",
+                    "features": features, "params": [], "note_inputs": notes}
+        with mock.patch.dict(os.environ, {}):
+            os.environ.pop("ZYNTHIAN_PLUGIN_ENGINE", None)
+            cat.add_catalogue(self.engines, binary=self.binary, clap=[
+                scanned("org.test.noise", ["instrument", "stereo"], 0),
+                scanned("org.test.keys", ["instrument", "stereo"], 1),
+                scanned("org.test.old", ["instrument"], None)])
+        types = {k.rsplit("#", 1)[1]: v["TYPE"] for k, v in self.engines.items() if k.startswith("PH/clap:")}
+        self.assertEqual(types, {"org.test.noise": "Audio Generator", "org.test.keys": "MIDI Synth",
+                                 "org.test.old": "MIDI Synth"}, "an old scan without ports keeps the feature's type")
 
     def test_under_jalv_both_midi_tool_rows_stay(self):
         self.catalogue("jalv")

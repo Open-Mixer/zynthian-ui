@@ -51,6 +51,8 @@ PLUGINS = {
                      "patch": ("http://kit.test/lv2#KIT_FILE", "http://kit.test/lv2#TUNING_FILE")},
     "urn:test:big": {"params": {f"p{i}": ("Hz", "linear", 0.0, 100.0, 10.0) for i in range(10)},
                      "info": False, "presets": None},
+    # an audio generator: no audio input and no note input (an oscillator, a noise source)
+    "urn:test:tone": {"params": {"freq": ("Hz", "linear", 20.0, 20000.0, 440.0)}, "info": True, "presets": None},
     # a MIDI tool: notes in, notes out, no audio port (an arpeggiator)
     "urn:test:arp": {"params": {"rate": ("-", "stepped", 1.0, 16.0, 4.0)}, "info": True, "presets": None},
 }
