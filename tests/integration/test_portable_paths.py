@@ -25,7 +25,21 @@ from zyngine.zynthian_engine_linuxsampler import zynthian_engine_linuxsampler
 
 SFZ = b"<region> sample=piano.wav\n"
 SF2 = b"RIFF....sfbk"
-GIG = b"RIFF....DLS "
+# A body gigdump refuses at once (libgig on `RIFF` + a made-up size allocates without bound and froze a Pi twice);
+# and the instrument lister is injected anyway (the autouse fixture below), so no test ever runs the real tool.
+GIG = b"not a gig file\n"
+
+
+@pytest.fixture(autouse=True)
+def no_real_gigdump(monkeypatch):
+    """The engine's instrument lister is replaced: a real gigdump never runs on a test fixture."""
+    import sys
+    ls = sys.modules["zyngine.zynthian_engine_linuxsampler"]
+
+    def lister(cmd, *args, **kwargs):
+        assert cmd[0] == "gigdump", cmd
+        return b'1) "Organ"\n'
+    monkeypatch.setattr(ls, "run_bounded", lister)
 
 
 class Roots:

@@ -31,6 +31,7 @@ from time import sleep
 from os.path import isfile
 from Levenshtein import distance
 from subprocess import check_output
+from zyngine.zynthian_bounded_exec import run_bounded
 
 from zynconf import ServerPort
 from zyncoder.zyncore import lib_zyncore
@@ -286,7 +287,11 @@ class zynthian_engine_linuxsampler(zynthian_engine_sfz):
                         # If not cache, parse soundfont and cache info
                         if not inslist:
                             cmd = ["gigdump", "--instrument-names", f]
-                            inslist = check_output(cmd).decode('utf8')
+                            try:
+                                inslist = run_bounded(cmd).decode('utf8')
+                            except Exception as e:
+                                logging.error(f"Can't list the instruments in '{f}': {e}")
+                                continue
                             try:
                                 with open(icache_fpath, "w") as fh:
                                     fh.write(inslist)
