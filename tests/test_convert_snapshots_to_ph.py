@@ -71,7 +71,7 @@ class converter_case(unittest.TestCase):
         said = conv.tiers.answer_text(plugin_db_stub.expect("refused"))
         self.assertIn("converted  processor 2 JV/ZamComp -> PH/ZamComp (urn:zamaudio:ZamComp)\n"
                       f"  not loaded processor 2 PH/ZamComp: {said}\n", report)
-        self.assertIn("3 snapshots read, 2 written; 2 processors converted, 4 left as they are; "
+        self.assertIn("3 snapshots read, 2 written; 3 processors converted, 3 left as they are; "
                       "1 converted processor not loaded (listed above)", report)
         # one that runs alone is loaded: converted, and nothing more is said of it
         self.assertIn("converted  processor 4 JV/Surge XT -> PH/Surge XT", report)
@@ -96,7 +96,7 @@ class converter_case(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(os.path.exists(os.path.join(self.dir, "one-jv-one-zy.ph.zss")))
         self.assertEqual(report.count("plugin-db is not asked: "), 1, "said once, not per plugin")
-        self.assertIn("2 processors converted", report)
+        self.assertIn("3 processors converted", report)
 
     def test_the_jalv_plugin_becomes_a_ph_one_and_the_rest_stays(self):
         src = os.path.join(self.dir, "one-jv-one-zy.zss")
@@ -129,17 +129,25 @@ class converter_case(unittest.TestCase):
     def test_a_directory_and_every_reason_to_stay(self):
         code, report = self.run_tool(self.dir)
         new = load(os.path.join(self.dir, "mixed", "live-set.ph.zss"))
-        self.assertEqual(new["chains"]["1"]["slots"], [{"3": "JV/Arpeggiator"}, {"4": "PH/Surge XT"}, {"5": "JV/Gone"}])
+        self.assertEqual(new["chains"]["1"]["slots"], [{"3": "PH/Arpeggiator"}, {"4": "PH/Surge XT"}, {"5": "JV/Gone"}])
         self.assertEqual(new["chains"]["2"]["slots"], [{"6": "MD"}], "a MOD-UI chain keeps its engine")
         self.assertIsNone(new["zs3"]["zs3-0"]["processors"]["4"]["preset_info"], "no preset is made up")
         self.assertEqual(new["zs3"]["zs3-0"]["processors"]["3"]["controllers"], {"rate": {"value": 8}})
         self.assertFalse(os.path.exists(os.path.join(self.dir, "mixed", "old-schema.ph.zss")))
-        for line in ("left       processor 3: JV/Arpeggiator is a MIDI Tool: plugin-hostd hosts instruments and effects",
-                     "left       processor 5: JV/Gone is not in the engine config, so its plugin URL is unknown",
+        for line in ("left       processor 5: JV/Gone is not in the engine config, so its plugin URL is unknown",
                      "left       processor 6: MD is not a jalv plugin",
                      "left       schema 4 is not 5: load and save it once in Zynthian, then convert",
-                     "3 snapshots read, 2 written; 2 processors converted, 4 left as they are"):
+                     "3 snapshots read, 2 written; 3 processors converted, 3 left as they are"):
             self.assertIn(line, report)
+
+    def test_a_type_the_menus_do_not_offer_through_plugin_hostd_stays_and_says_which_they_do(self):
+        engines = {"JV/Tone": {"TYPE": "Special", "URL": "urn:test:tone"},
+                   "JV/Arp": {"TYPE": "MIDI Tool", "URL": "urn:test:arp"}}
+        self.assertEqual(conv.why_not("JV/Tone", engines), "JV/Tone is a Special: plugin-hostd is offered for "
+                         "MIDI Synth, Audio Effect, MIDI Tool and Audio Generator")
+        engines["JV/Gen"] = {"TYPE": "Audio Generator", "URL": "urn:test:gen"}
+        self.assertIsNone(conv.why_not("JV/Gen", engines), "an audio generator is converted")
+        self.assertIsNone(conv.why_not("JV/Arp", engines), "a MIDI tool is converted")
 
     def test_nothing_is_overwritten(self):
         target = os.path.join(self.dir, "one-jv-one-zy.ph.zss")
