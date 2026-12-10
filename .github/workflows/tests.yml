@@ -1,91 +1,59 @@
 name: tests
 
+# Upstream's suites (tests/upstream-suites.txt) and the native tier, in Debian trixie as the Pi runs it, with the OpenMixer
+# libraries zyngine imports (omx_contract, plugin_hostd_protocol, plugin_db) from the INSTALLED channel packages, the same
+# levels as openmixer-tests.yml (the fork's own tests/test_*.py run there). Never a tag, a checkout or a PYTHONPATH of
+# a library's source: a hand copy shadows the package (2026-12-09: plugin-hostd v0.20.8's client over the channel's 0.22.7).
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   tests:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+      options: --init --shm-size=1g
     env:
       ZYNCODER_DIR: ${{ github.workspace }}/zyncoder-src
       ZYNTHIAN_TEST_DATA_REPO: ${{ github.workspace }}/zynthian-data-src
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.13"]
+      OMX_LEVELS: ${{ github.event_name == 'pull_request' && 'devel' || 'production' }}
+      OMX_DEVEL_CHANNEL: ${{ github.event_name == 'pull_request' && 'rolling' || '' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v6
+      # Python 3.13 is trixie's own. The pip dependencies build against the libraries they bind (pyliblo3 from its sdist,
+      # with Cython held below 3.1); jackd2 is for the private dummy JACK server the native tests start; python3-lilv is
+      # the distro's ctypes module.
+      - name: System libraries and Python dependencies
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3 python3-pip python3-dev python3-pytest python3-yaml python3-numpy python3-pil python3-tk python3-pil.imagetk \
+            git ca-certificates curl xauth cython3 pkgconf libjack-jackd2-0 libjack-jackd2-dev jackd2 libasound2-dev liblo-dev xvfb cmake \
+            build-essential libsndfile1-dev libsamplerate0-dev librubberband-dev nlohmann-json3-dev python3-lilv liblilv-dev
+          echo 'cython<3.1' > /tmp/pip-constraints.txt
+          PIP_CONSTRAINT=/tmp/pip-constraints.txt pip install -q --break-system-packages -r requirements-dev.txt
+          python3 -c "import lilv; lilv.World()"
+
+      - name: Add the OpenMixer channel, and on a pull request staging and the devel channel above it
+        uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
+          staging: ${{ env.OMX_LEVELS == 'devel' }}
+          devel-channel: ${{ env.OMX_DEVEL_CHANNEL }}
 
-      # Shared libraries needed by the Python bindings, plus what tests/native needs: cmake + gcc and the
-      # audio dev libs to build the real native libraries, and jackd2 for a private dummy JACK server.
-      - name: System libraries
+      # zyngine's runtime libraries, from the packages the channel levels serve (tests/conftest.py imports zyngine, as
+      # upstream's does): omx_contract.catalog and .scale, plugin_hostd_protocol, plugin_db
+      - name: Install the OpenMixer libraries zyngine imports from the channel
         run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            libjack-jackd2-0 libjack-jackd2-dev jackd2 libasound2-dev liblo-dev xvfb cmake build-essential \
-            libsndfile1-dev libsamplerate0-dev librubberband-dev nlohmann-json3-dev \
-            python3-lilv liblilv-dev
-
-      # The three Open-Mixer Python packages below are runtime dependencies of this fork's zyngine (tests/conftest.py
-      # imports zyngine, as upstream's does). zyngine reads omx_contract.catalog and omx_contract.scale: omx-contract's Python
-      # package (python3-omx-contract, omx-contract#28). This runner is Ubuntu, not the Debian the channel serves, so the
-      # package is installed from the release tag with the repository's own `make install-python` (the files the .deb
-      # ships); the openmixer-tests workflow covers the real package on Debian trixie arm64. The tag is the version the
-      # channel serves (production and staging: 0.25.1 on 2026-12-03); the pre-rename 3.x tags are purged.
-      - uses: actions/checkout@v5
-        with:
-          repository: Open-Mixer/omx-contract
-          ref: v0.25.1
-          path: omx-contract-src
-
-      - name: Install omx-contract's Python package (omx_contract)
-        run: |
-          make -C omx-contract-src install-python DESTDIR= PYTHONDIR="$RUNNER_TEMP/omx-py"
-          echo "PYTHONPATH=$RUNNER_TEMP/omx-py${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
-          PYTHONPATH="$RUNNER_TEMP/omx-py" python -c "import omx_contract.catalog, omx_contract.scale"
-
-      # plugin_hostd_protocol, the client zyngine's plugin-hostd engine imports (python3-plugin-hostd-protocol on the channel): its
-      # clients/python directory at a release tag
-      - uses: actions/checkout@v5
-        with:
-          repository: Open-Mixer/plugin-hostd
-          ref: v0.20.8
-          path: plugin-hostd-src
-          sparse-checkout: clients/python
-
-      - name: Put plugin_hostd_protocol on the path
-        run: |
-          echo "PYTHONPATH=$GITHUB_WORKSPACE/plugin-hostd-src/clients/python:$PYTHONPATH" >> "$GITHUB_ENV"
-          PYTHONPATH="$GITHUB_WORKSPACE/plugin-hostd-src/clients/python" python -c "from plugin_hostd_protocol import Protocol, ProtocolError"
-
-      # plugin_db, the reader zyngine's plugin qualification imports: its python directory at the release the channel
-      # serves (the openmixer-tests workflow reads the same tag from plugin-db-contract's version)
-      - uses: actions/checkout@v5
-        with:
-          repository: Open-Mixer/plugin-db
-          ref: v0.5.0
-          path: plugin-db-src
-          sparse-checkout: python
-
-      - name: Put plugin_db on the path
-        run: |
-          echo "PYTHONPATH=$GITHUB_WORKSPACE/plugin-db-src/python:$PYTHONPATH" >> "$GITHUB_ENV"
-          PYTHONPATH="$GITHUB_WORKSPACE/plugin-db-src/python" python -c "import plugin_db"
-
-      - name: Python dependencies
-        run: |
-          python -m pip install -r requirements-dev.txt
-          # lilv's Python bindings are not on pip; python3-lilv is a single ctypes module (loads liblilv-0.so, from liblilv-dev),
-          # so the distro file works with any Python: copy it into this interpreter's site-packages.
-          cp /usr/lib/python3/dist-packages/lilv.py "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/"
-          python -c "import lilv; lilv.World()"
+          apt-get install -y -qq --no-install-recommends python3-omx-contract python3-plugin-hostd-protocol python3-plugin-db \
+            omx-contract-data plugin-hostd-protocol-contract
+          python3 -c "import omx_contract.catalog, omx_contract.scale, plugin_hostd_protocol, plugin_db"
+          dpkg-query -W python3-omx-contract python3-plugin-hostd-protocol python3-plugin-db
 
       - name: Lint (syntax errors / undefined names)
         run: ruff check .
@@ -112,4 +80,4 @@ jobs:
       # Upstream's suites only (tests/upstream-suites.txt, kept equal to the subdirectories of tests/ by
       # tests/test_upstream_suites.py): the fork's tests/test_*.py run in the openmixer-tests workflow
       - name: Tests
-        run: xvfb-run -a python -m pytest -ra $(grep -v '^#' tests/upstream-suites.txt)
+        run: xvfb-run -a python3 -m pytest -ra $(grep -v '^#' tests/upstream-suites.txt)
