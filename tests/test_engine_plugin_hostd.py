@@ -605,6 +605,24 @@ class test_processor(plugin_hostd_case):
         self.assertEqual(chain.audio_routes["effect_1001"], ["effect_1000"], "the chain connects it like any engine")
         self.assertEqual(sorted(fake.instances), [1000, 1001])
 
+    def test_a_midi_tool_runs_in_plugin_hostd_in_the_chains_midi_slot(self):
+        """An LV2 MIDI tool the catalogue lists under plugin-hostd is an instance of the daemon in the chain's MIDI slot,
+        a jack client of its own that the MIDI routing finds by name, and no member of the audio path"""
+        self.info["JV/Arp"] = lv2_info("Arp", "urn:test:arp", "MIDI Tool")
+        cat.add_catalogue(self.info, clap=[], binary=FAKE)
+        fake = self.serve()
+        chain = self.chain()
+        arp = self.add(chain, "PH/Arp")
+        self.assertEqual(arp.type, "MIDI Tool")
+        self.assertEqual(chain.midi_slots, [[arp]])
+        self.assertEqual(fake.instances[1000], "urn:test:arp")
+        self.assertEqual((arp.jackname, arp.get_jackname(True)), ("effect_1000", "effect_1000"))
+        self.assertTrue(arp.engine.takes_notes())
+        self.assertNotIn(arp, [p for slot in ph.audio_path_slots(chain) for p in slot], "no member of the audio path")
+        rate = arp.controllers_dict["rate"]
+        rate.set_value(8)
+        self.assertEqual(fake.params[1000]["rate"], 8)
+
     def test_a_parameter_goes_out_and_comes_back(self):
         fake = self.serve()
         proc = self.add(self.chain(), "PH/Amp")
@@ -2248,11 +2266,16 @@ class test_catalogue(plugin_hostd_case):
         with mock.patch.object(cat, "clap_dirs", lambda: [clap]), mock.patch.object(cat.shutil, "which", lambda name: None):
             self.assertEqual(cat.scan_clap(cache), plugins, "an unchanged directory is not scanned again")
 
-    def test_instruments_and_effects_enter_the_catalogue(self):
+    def test_instruments_effects_and_midi_tools_enter_the_catalogue(self):
         engines = {"JV/ZamComp": lv2_info("ZamComp", "urn:zamaudio:ZamComp"),
-                   "JV/Arp": lv2_info("Arp", "urn:test:arp", "MIDI Tool")}
+                   "JV/Arp": lv2_info("Arp", "urn:test:arp", "MIDI Tool"),
+                   "JV/Tone": lv2_info("Tone", "urn:test:tone", "Audio Generator")}
         added = cat.add_catalogue(engines, clap=cat.scanned_plugins(CLAP_SCAN), binary=FAKE)
-        self.assertEqual(sorted(added), ["PH/ZamComp", "PH/clap:/usr/lib/clap/lsp-plugins.clap#in.lsp-plug.limiter_mono", "PH/clap:/usr/lib/clap/test.clap#org.test.synth"])
+        self.assertEqual(sorted(added), ["PH/Arp", "PH/ZamComp", "PH/clap:/usr/lib/clap/lsp-plugins.clap#in.lsp-plug.limiter_mono",
+                                         "PH/clap:/usr/lib/clap/test.clap#org.test.arp", "PH/clap:/usr/lib/clap/test.clap#org.test.synth"],
+                         "an audio generator is not offered through plugin-hostd yet")
+        self.assertEqual((added["PH/Arp"]["TYPE"], added["PH/clap:/usr/lib/clap/test.clap#org.test.arp"]["TYPE"]),
+                         ("MIDI Tool", "MIDI Tool"), "an LV2 MIDI tool and a CLAP note effect")
         self.assertEqual(added["PH/ZamComp"]["URL"], "urn:zamaudio:ZamComp")
         synth = added["PH/clap:/usr/lib/clap/test.clap#org.test.synth"]
         self.assertEqual((synth["TYPE"], synth["CAT"], synth["URL"], synth["ENABLED"]),
