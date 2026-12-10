@@ -18,13 +18,15 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_plugin_hostd_samples import samples_case, SAMPLE  # noqa: E402
+from test_engine_plugin_hostd import ph, START_STUB  # noqa: E402
+from zyngine import zynthian_portable_path as pp  # noqa: E402
 from tests.integration.test_portable_paths import Roots, move  # noqa: E402
 
 WAV = b"RIFF....WAVEfmt "
 SYMBOL = "P101_SAMPLE_FILE"
 
 
-class test_the_sample_moves_with_its_root(samples_case):
+class portable_case(samples_case):
 
     def setUp(self):
         super().setUp()
@@ -45,6 +47,9 @@ class test_the_sample_moves_with_its_root(samples_case):
         again = self.add(chain, "PH/Sampler")
         again.set_state(json.loads(json.dumps(state)))
         return again
+
+
+class test_the_sample_moves_with_its_root(portable_case):
 
     def test_save_move_the_root_load_the_plugin_reads_back_the_same_sample(self):
         fake = self.serve()
@@ -92,3 +97,48 @@ class test_the_sample_moves_with_its_root(samples_case):
         moved = os.path.join(roots.media, "USB-2", "kits", "snare.wav")
         self.assertEqual(fake.patches[1001], {SAMPLE: moved})
         self.assertEqual(again.engine.read_path(SYMBOL), moved)
+
+
+class test_the_user_preset_and_the_daemon_name_the_sample_by_its_root(portable_case):
+
+    def test_a_user_preset_names_the_sample_by_its_root_and_loads_it_after_the_move(self):
+        fake = self.serve()
+        chain = self.chain()
+        before = self.roots("image-a")
+        f = before.put(os.path.join(before.user, "files", "Samples", "kick 1.wav"), WAV)
+        proc = self.chosen(chain, f)
+        proc.engine.my_data_dir = self.top
+        path = proc.engine.save_preset(None, "Kick")
+        with open(path) as fh:
+            self.assertEqual(json.load(fh)["patch"], {SAMPLE: "<files:User>/Samples/kick 1.wav"},
+                             "the preset names the sample by its root's token, never the root's directory")
+        after = move(before, os.path.join(self.top, "image-b"), self.mp)
+        moved = os.path.join(after.user, "files", "Samples", "kick 1.wav")
+        other = self.add(chain, "PH/Sampler")
+        self.assertTrue(other.engine.set_preset(other, [path, None, "Kick", "user"]))
+        self.assertEqual(fake.patches[1001], {SAMPLE: moved}, "the plugin was given the sample under the moved root")
+        self.assertEqual(other.controllers_dict[SYMBOL].value, moved)
+
+    def test_an_old_user_preset_with_an_absolute_sample_still_loads_after_the_move(self):
+        fake = self.serve()
+        chain = self.chain()
+        before = self.roots("image-a")
+        f = before.put(os.path.join(before.user, "files", "Samples", "kick.wav"), WAV)
+        old = os.path.join(self.top, "old.json")
+        with open(old, "w") as fh:
+            json.dump({"format": "org.openmixer.preset/2", "patch": {SAMPLE: f}}, fh)  # tomita's preset: absolute
+        after = move(before, os.path.join(self.top, "image-b"), self.mp)
+        proc = self.add(chain, "PH/Sampler")
+        proc.engine.load_preset_files(old)
+        self.assertEqual(fake.patches[1000], {SAMPLE: os.path.join(after.user, "files", "Samples", "kick.wav")})
+
+    def test_the_daemon_is_started_with_the_data_roots_its_workers_name_files_by(self):
+        ph.daemon.start_script = START_STUB
+        roots = self.roots("image-a")
+        self.add(self.chain(), "PH/Sampler")
+        with open(os.path.join(self.tmp, f"roots-{self.port}")) as fh:
+            given = dict(line.split("=", 1) for line in fh.read().splitlines())
+        self.assertEqual(given["files:User"], os.path.join(roots.user, "files"))
+        self.assertEqual(given["sfz:System"], os.path.join(roots.system, "soundfonts", "sfz"))
+        self.assertEqual(given, dict(line.split("=", 1) for line in pp.path_roots_env().splitlines()),
+                         "every root of the one table, as the tokens a snapshot writes")
