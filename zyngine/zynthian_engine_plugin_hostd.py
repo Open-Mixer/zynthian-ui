@@ -38,6 +38,7 @@ from zyngine import zynthian_plugin_hostd_estimate
 from zyngine import zynthian_plugin_qualification
 from zyngine import zynthian_plugin_hostd_placement as placement
 from zyngine import zynthian_plugin_tiers
+from zyngine import zynthian_portable_path as portable_path
 from plugin_db import vocabulary as plugin_db_words
 from zyngine import zynthian_omx_panel_data as panel_data
 from zyngine import zynthian_meter_view as meter_view
@@ -483,7 +484,10 @@ class plugin_hostd_daemon:
         # The script returns once the daemon prints the line it declares for ready, and prints its PID; it
         # prints none for a daemon that was already running, which is then not this process's to stop
         cmd = [self.start_script, str(port), str(self.client.feedback.port)]  # the meters come on the feedback port
+        # the data roots, so a plugin's own state names a sample by the token a snapshot uses (the workers inherit the
+        # daemon's environment, and omx-clap-host's LV2 adapter reads them): a moved root keeps the sample
         env = dict(os.environ, PHD_CONF=self.conf, READY_TIMEOUT=str(int(START_TIMEOUT)))
+        env[portable_path.PATH_ROOTS_ENV] = portable_path.path_roots_env()
         logging.info(f"Starting plugin-hostd: {' '.join(cmd)}")
         try:
             done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env,
@@ -2802,7 +2806,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if self.send(command("preset_save", self.instance, self.user_dir(), file, name)) is None:
             return None
         self.preset_key = path
-        files = {self.path_uris[s]: z.value for s, z in self.path_zctrls.items() if z.value}
+        # by their root's token, as a snapshot keeps them: a moved data root keeps the preset's files
+        files = {self.path_uris[s]: portable_path.to_portable(z.value) for s, z in self.path_zctrls.items() if z.value}
         if files:
             self.edit_preset_file(path, patch=files)
         for processor in self.processors:
@@ -2829,7 +2834,8 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         return True
 
     def load_preset_files(self, key):
-        """The files a user preset names (its "patch" member, written by save_preset) go to the plugin."""
+        """The files a user preset names (its "patch" member, written by save_preset) go to the plugin: a root's token
+        resolved under the root as it is now, an older preset's absolute path kept or mapped as a snapshot's is."""
         if not self.path_zctrls or not os.path.isfile(key):
             return
         try:
@@ -2839,7 +2845,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             log_once(("user-preset", key), "a user preset of %s cannot be read (%s): %s", self.plugin_name, key, e)
             return
         for symbol, zctrl in self.path_zctrls.items():
-            path = files.get(self.path_uris[symbol])
+            path = portable_path.resolve(files.get(self.path_uris[symbol]))
             if path:
                 zctrl.set_value(path, False)
                 self.send_path(zctrl)
