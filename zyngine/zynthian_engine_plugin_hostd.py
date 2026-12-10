@@ -1217,8 +1217,7 @@ def stable_numbers(chain_id, runs, before):
 
 
 def declare_run(number, members):
-    """Hand a run's members to the daemon's planner, which decides what runs together (there is no setting to
-    turn it off: plugin-hostd 0.22.7, "grouping setting is gone")."""
+    """Hand a run's members to the daemon's planner, which always applies its plan and decides what runs together."""
     plan_chain(number, members)
 
 

@@ -288,7 +288,7 @@ class fake_plugin_hostd:
         return f"resp {len(records)}" + "".join(f" {r}" for r in records)
 
     def applied_plans(self):
-        """The plans whose segments run (plugin-hostd 0.22.7: there is no setting that turns grouping off)."""
+        """The plans whose segments run: the planner always applies its plan."""
         return self.plans
 
     # What the qualification records hold per plugin at 48 kHz in blocks of 256: latency frames, CPU %, RAM bytes

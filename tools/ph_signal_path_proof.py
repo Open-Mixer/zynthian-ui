@@ -33,15 +33,14 @@ FADER = 0.1  # -20 dB
 OTHER = 0.5  # -6 dB
 TONE = 0.1
 SCENARIOS = ("series", "parallel", "serial_then_parallel", "strip", "other", "mixbus_series", "mixbus_parallel",
-             "grouping_off", "edit_elsewhere", "notes_behind_effect", "zynthian_unqualified", "zynthian_qualified",
+             "edit_elsewhere", "notes_behind_effect", "zynthian_unqualified", "zynthian_qualified",
              "zynthian_packaged", "bypass_middle", "bypass_chain_added", "nudge_parallel", "nudge_strip", "mixbus_main")
 NOTE_URI = "clap:/usr/libexec/omx-plugins/test/omx-test-sine-voice.clap#org.openmixer.test-sine-voice"
 # The daemon's settings per scenario, besides state_root: a Zynthian's own (require_pins, first-use pins) for the two
-# zynthian_ ones, grouping off for grouping_off, and grouping on for every other, since they measure grouped paths
-CONF = {"grouping_off": ["require_pins 0", "grouping off"],
-        "zynthian_unqualified": ["require_pins 1", "pin_mode first-use", "grouping on"],
-        "zynthian_qualified": ["require_pins 1", "pin_mode first-use", "grouping on"],
-        "zynthian_packaged": ["require_pins 1", "pin_mode first-use", "grouping on"]}
+# zynthian_ ones (the planner always applies its plan, so no scenario sets grouping)
+CONF = {"zynthian_unqualified": ["require_pins 1", "pin_mode first-use"],
+        "zynthian_qualified": ["require_pins 1", "pin_mode first-use"],
+        "zynthian_packaged": ["require_pins 1", "pin_mode first-use"]}
 # The two zynthian_ rows that set the verdict themselves read no package pins (pins_dir an empty directory): a host
 # whose packages pin the plugin, a Zynthian with omx-plugins, would otherwise answer them before the first add.
 # zynthian_packaged reads the installed ones, as a Zynthian does.
@@ -91,7 +90,7 @@ def scenario(name, uri, conf, daemon_bin):
             tmp = tempfile.mkdtemp()
             path = os.path.join(tmp, "plugin-hostd.conf")
             with open(path, "w") as f:
-                settings = CONF.get(name, ["require_pins 0", "grouping on"]) + [f"pin_store {tmp}/pins"]
+                settings = CONF.get(name, ["require_pins 0"]) + [f"pin_store {tmp}/pins"]
                 if name in NO_PACKAGE_PINS:
                     os.makedirs(os.path.join(tmp, "no-package-pins"))
                     settings.append(f"pins_dir {tmp}/no-package-pins")
@@ -231,10 +230,6 @@ def scenario(name, uri, conf, daemon_bin):
                 self.foreign(chain)
                 self.add(chain, "PH/E")
                 want = -6.02
-            elif name == "grouping_off":
-                self.plugins(chain, 2)
-                time.sleep(1.0)
-                self.measure(chain, 0.0, clients=2, why="; grouping off: each plugin in a worker of its own")
             elif name == "edit_elsewhere":
                 self.fader = gain_client("zynmixer_chan", FADER)
                 first = self.plugins(chain, 2)
@@ -390,7 +385,7 @@ def scenario(name, uri, conf, daemon_bin):
 def main():
     ap = argparse.ArgumentParser(description="a chain's signal at JACK ports")
     ap.add_argument("--uri", required=True, help="a plugin that is flat by default, as add names it")
-    ap.add_argument("--conf", action="append", default=[], help="a line of the daemon's settings: --conf 'grouping on'")
+    ap.add_argument("--conf", action="append", default=[], help="a line of the daemon's settings: --conf 'require_pins 0'")
     ap.add_argument("--daemon", default="/usr/bin/plugin-hostd")
     ap.add_argument("--one", help=argparse.SUPPRESS)
     args = ap.parse_args()

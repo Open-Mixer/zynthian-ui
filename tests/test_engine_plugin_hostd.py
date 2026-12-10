@@ -954,6 +954,15 @@ class test_plan(plugin_hostd_case):
                           grouping.text("verdict-isolated"), None, None,
                           grouping.text("verdict-isolated")])
 
+    def test_a_sibling_reason_is_read_and_the_plan_is_always_applied(self):
+        # plan applies its plan (there is no grouping setting): a plugin that runs beside the chain says sibling
+        fake = self.serve(verdicts=self.ISOLATED)
+        plan_get = fake.verb_plan_get
+        fake.verb_plan_get = lambda chain: plan_get(chain).replace("1001:verdict-isolated", "1001:sibling")
+        chain, procs = self.five(fake, ("clap", "amp", "clap", "clap", "amp"))
+        self.assertEqual(procs[1].engine.grouping_reason(), "sibling")
+        self.assertFalse(hasattr(ph.daemon, "grouping"), "no grouping setting is known here any more")
+
     def test_a_member_leaving_replans_and_the_reasons_follow(self):
         fake = self.serve(verdicts=self.ISOLATED)
         chain, procs = self.five(fake)
