@@ -48,8 +48,9 @@ ARMS = {
 def run_copy(mutation=None):
     with tempfile.TemporaryDirectory() as tmp:
         # upstream's tests/conftest.py imports zyngine's state manager, which reads zynconf, zynautoconnect and zynlibs
-        for d in ("zyngine", "zyngui", "zynconf", "zynautoconnect", "zynlibs", "tests", ".github"):
+        for d in ("zyngine", "zyngui", "zynconf", "zynautoconnect", "zynlibs", "tests", "tools", ".github"):
             shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d), ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(os.path.join(ROOT, "contract-packages"), tmp)  # tools/test_env.py reads it at the session start
         if mutation:
             old, new, *module = mutation
             path = os.path.join(tmp, module[0] if module else TK)
