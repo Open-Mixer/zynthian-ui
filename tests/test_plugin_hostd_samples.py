@@ -271,7 +271,8 @@ class test_an_sfz_is_browsed_as_the_sf_engine_does(sfz_folders):
         self.assertEqual(fake.patches[1000], {SFZFILE: wanted})
         state = json.loads(json.dumps(proc.get_state()))
         portable = "<sfz:System>/Pianos/Salamander/Accurate Salamander Grand.sfz"
-        self.assertEqual(state["preset_info"][0], portable, "the snapshot names the file by its root")
+        self.assertEqual(state["controllers"]["sfzfile"]["value"], portable, "the snapshot names the file by its root")
+        self.assertEqual(state["preset_info"][0], portable)
         self.assertEqual(state["bank_info"][0], "<sfz:System>/Pianos")
         again = self.sfizz(chain)
         self.assertEqual(fake.patches[1001], {})
@@ -279,6 +280,28 @@ class test_an_sfz_is_browsed_as_the_sf_engine_does(sfz_folders):
         self.assertEqual(fake.patches[1001], {SFZFILE: wanted}, "the new instance has the SFZ the snapshot named")
         self.assertEqual(again.engine.read_path("sfzfile"), wanted)
         self.assertEqual(again.get_preset_name(), "Salamander/Accurate Salamander Grand")
+
+    def test_the_snapshot_moves_with_the_soundfonts_root(self):
+        """portable paths (owner 12-04): save, MOVE the soundfonts root, load: the same SFZ reads back by patch_get"""
+        fake = self.serve()
+        chain = self.chain()
+        proc = self.sfizz(chain)
+        proc.get_bank_list()
+        proc.set_bank_by_name("Pianos")
+        proc.load_preset_list()
+        proc.set_preset_by_name("Upright Bright")
+        state = json.loads(json.dumps(proc.get_state()))
+        moved = os.path.join(self.tmp, "elsewhere")
+        os.rename(self.data, moved)
+        self.data = moved
+        self.roots(self.my, moved)
+        again = self.add(chain, "JV/Sfizz")
+        again.engine.my_data_dir, again.engine.data_dir = self.my, moved
+        again.set_state(state)
+        wanted = os.path.join(moved, "soundfonts", "sfz", "Pianos", "Upright_Bright.sfz")
+        self.assertEqual(fake.patches[1001], {SFZFILE: wanted})
+        self.assertEqual(again.engine.read_path("sfzfile"), wanted)
+        self.assertEqual(again.controllers_dict["sfzfile"].value, wanted)
 
     def test_a_file_under_no_root_is_kept_as_it_is(self):
         fake = self.serve()
