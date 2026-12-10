@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      # the channel levels of openmixer-tests.yml: on a pull request the devel wave above staging, else staging
-      CHANNELS: ${{ github.event_name == 'pull_request' && format('staging {0} {1}', vars.OMX_DEVEL_BASE, vars.OMX_DEVEL_CHANNEL) || 'staging' }}
+      # the channel levels of openmixer-tests.yml: on a pull request the one devel channel above staging, else staging
+      CHANNELS: ${{ github.event_name == 'pull_request' && 'staging devel/rolling' || 'staging' }}
     steps:
       - uses: actions/checkout@v4
 
