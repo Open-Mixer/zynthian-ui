@@ -1,6 +1,8 @@
 # Design: where a chain runs — plugin-hostd's placement, shown and chosen per chain
 
-Status: ruled (2026-12-09). Design only; nothing of it is built. Slices and the rulings at the end.
+Status: built (2026-12-10). Slices 1 to 4 landed on `tomita`: #241 (domain and events), #242 (chain options),
+#243 (mixer overlay), #244 (the action and the snapshot). Slices 5 (webconf) and 6 (pictures per kit) are not
+built. Ruled 2026-12-09; the rulings are at the end, and what the build settled is in the body.
 
 The PH engine hands every chain's serial runs to plugin-hostd, whose planner decides which members share a
 worker process, which run alone, and (from plugin-hostd#484, planner slice (b)) which auto rack chains are
@@ -87,12 +89,15 @@ The mixer is where chains are seen side by side, so sharing is shown there, ligh
   band (or a hatched corner mark when it has no band), and its footer in chain options says so (below).
 - **Long-press** on a strip's band opens the chain's Placement screen (section 2); the first tap does what it
   does today. No new gesture is taken from the strip itself.
-- The overlay is a section switch named **Workers** in the mixer's options menu (the ruling: section in/out is
-  a switch labelled with the section name only). The person's setting persists in the UI's config, like the
-  other mixer view settings. Default: on (ruled, Q4).
-- Colours are look tokens in `zynthian_gui_config` (set by zynthian-sys `config/ui-looks`, as the main menu's
-  grid and the knob's metal take theirs, `docs/ui-look-tk-widgets.md`), never typed in the mixer: one ordered
-  list of band hues, cycled by worker; unset, the stock look's own.
+- The overlay is a section switch named **Workers** in Admin > USER INTERFACE (the mixer has no options menu;
+  the ruling: section in/out is a switch labelled with the section name only). The person's setting persists in
+  the UI's config as `ZYNTHIAN_UI_MIXER_WORKERS` (`0` = off), read by `zynthian_gui_config.mixer_workers`.
+  Default: on (ruled, Q4). With the switch off nothing is asked of the daemon for the overlay. While the mixer
+  is shown, the bands are redrawn on the daemon's events.
+- Colours are a look token in `zynthian_gui_config`, `ZYNTHIAN_UI_COLOR_WORKER_BANDS` (comma-separated colours,
+  set by zynthian-sys `config/ui-looks`, as the main menu's grid and the knob's metal take theirs,
+  `docs/ui-look-tk-widgets.md`), never typed in the mixer: one ordered list of band hues, cycled by worker;
+  unset, the stock list in `zynthian_gui_config`.
 
 ### 2. Chain options: the Workers row, and the Placement screen
 
@@ -157,6 +162,8 @@ Under `> PLACEMENT` in the Placement screen (and nowhere else), ONE action with 
   (its last placement reply did not name `needs-isolation`) has `place_request == chain`; unchecked
   otherwise. A chain whose members the person mixed by hand in processor options (one `own`, one `chain`)
   shows unchecked with the footer `members placed one by one`, and the action, taken, places them all.
+- A member the person put `own` or in a pool by hand in processor options rejoins the plan first: `chain` is the
+  rack's worker, and only a member in the rack has one.
 - The per-processor Placement in processor options stays as it is: the chain action is a convenience over it,
   not a second mechanism.
 
@@ -169,9 +176,13 @@ restored at load, then `apply_chain_request()` sends `place <i> chain` once the 
 `rack_get` holds the same request while the daemon runs, so the snapshot is the record across daemon
 restarts and the rack is the record across UI restarts; at load the UI writes its record, and the two agree.
 
-A plugin added later to a chain that is in its own process: the add's `place=` inherits `chain` when every
-other PH member of the chain requests `chain` (derived from the members at the moment of the add, no stored
-chain flag). Ruled so, Q2.
+A plugin added later to a chain that is in its own process inherits `chain` when every other PH member of the
+chain that may share a worker requests `chain` (derived from the members at the moment of the add, no stored
+chain flag). Ruled so, Q2. The add itself still says `place=auto`: the daemon refuses `chain` for an instance
+that is in no rack yet (`-501`), so the inherited request is the member's `place_request`, sent as
+`place <i> chain` by `apply_chain_request()` once the plan made the rack, as at a snapshot load. A member
+restored from a snapshot keeps its own saved choice: nothing is inherited when an extended config reached the
+engine.
 
 ### 6. webconf: the fuller diagram
 
@@ -200,7 +211,7 @@ A new page **Plugin host** (`/lib-plugin-host`, `lib/plugin_host_handler.py`, te
 plugin-hostd ──feedback port──► plugin_hostd_feedback.read()
                                   ├─ output_set lines → panel meters (as today)
                                   └─ worker_died | worker_respawned | instance_restored | instance_quarantined
-                                       → daemon.placement.invalidate(); zynsigman S_PLUGIN_HOSTD / SS_PLACEMENT
+                                       → daemon.placement.invalidate(); zynsigman S_PLUGIN_HOSTD / SS_PLUGIN_HOSTD_PLACEMENT
                                            ├─ mixer (shown): redraw the bands
                                            ├─ chain options / Placement screen (shown): re-read, redraw
                                            └─ follow_daemon(): rebuild the routes (today's poll body, now event-driven)
@@ -267,8 +278,10 @@ member is quarantined), `verb_rack_get`, and a feedback writer that emits the fo
   (mixed members ⇒ unchecked); back to auto sends `place <i> auto`; a chain with no PH member has no row.
 - `test_chain_placement_snapshot.py`: save with the chain in its own process, load into a fresh chain manager
   against the fake: every member's `place_request == chain` and the fake received `place <i> chain` after the
-  plan; a member added after the load inherits `place=chain` in its add words.
-- `test_chain_placement_fit.py`: the Workers row and every Placement row fit on one line at 480x320 and 800x480
+  plan; a member added after the load inherits `chain` as its `place_request`, sent as `place <i> chain` after
+  the plan.
+- `test_chain_placement_view.py` (built in slice 2 with the Workers row and the Placement screen, whose fit it
+  holds): the Workers row and every Placement row fit on one line at 480x320 and 800x480
   with the longest display names of the catalogue fixture, the figures column dropped first; no label widens
   its frame (as `test_plugin_hostd_control_titles.py` holds its fit).
 - `test_mixer_workers_overlay.py` (xvfb): bands drawn for shared workers only, one hue per worker, hatched on
@@ -277,6 +290,8 @@ member is quarantined), `verb_rack_get`, and a feedback writer that emits the fo
   `plugin-hostd is not running` with nothing on the port, and never sends `place`.
 
 ## Slices
+
+Slices 1 to 4 are built (#241, #242, #243, #244, each closing its issue #237 to #240); 5 and 6 are not.
 
 1. **Domain and events** — `zynthian_plugin_hostd_placement.py` (the map), `worker_record()` keeps the raw
    place, the feedback reader dispatches the four events through zynsigman, `follow_daemon()` runs on them,
@@ -296,8 +311,8 @@ The six questions the proposal carried are decided; slice 4 is unblocked.
 
 - **Q1 — The chain-level action asks for `chain`** (owner): the chain in ONE process of its own, which the
   planner never packs; `own` (one process per plugin) stays the per-processor option.
-- **Q2 — A plugin added later to a chain in its own process INHERITS `place=chain`** (owner): derived at the
-  add from the other PH members' requests, no stored chain flag.
+- **Q2 — A plugin added later to a chain in its own process INHERITS `chain`** (owner): derived at the add from
+  the other PH members' requests, no stored chain flag; the request follows the plan (section 5).
 - **Q3 — RSS always, CPU only while the Placement screen is shown** (owner): RSS is one read of
   `/proc/<pid>/status`; CPU a `/proc` delta every 2 s while shown, nothing while hidden.
 - **Q4 — The Workers overlay is ON by default** (owner): a person's off persists in the UI's config.
