@@ -33,6 +33,7 @@ import zynconf
 import zynautoconnect
 from zyncoder.zyncore import lib_zyncore
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 from zyngine.zynthian_controller import zynthian_controller
 
 # ------------------------------------------------------------------------------
@@ -81,10 +82,7 @@ class zynthian_engine_fluidsynth(zynthian_engine):
     # ---------------------------------------------------------------------------
 
     preset_fexts = ["sf2", "sf3"]
-    root_bank_dirs = [
-        ('User', zynthian_engine.my_data_dir + "/soundfonts/sf2"),
-        ('System', zynthian_engine.data_dir + "/soundfonts/sf2")
-    ]
+    root_bank_dirs = portable_path.bank_dirs("sf2")
 
     # ---------------------------------------------------------------------------
     # Initialization
@@ -482,7 +480,7 @@ class zynthian_engine_fluidsynth(zynthian_engine):
             for f in sfx_files:
                 head, fname = os.path.split(f)
                 if fname:
-                    shutil.move(f, zynthian_engine.my_data_dir + "/soundfonts/sf2/" + fname)
+                    shutil.move(f, portable_path.type_dir("sf2", "User", fname))
                     count += 1
 
             if count == 0:
@@ -491,7 +489,7 @@ class zynthian_engine_fluidsynth(zynthian_engine):
         else:
             fname, ext = os.path.splitext(dpath)
             if ext.lower() in ['.sf2', '.sf3']:
-                shutil.move(dpath, zynthian_engine.my_data_dir + "/soundfonts/sf2")
+                shutil.move(dpath, portable_path.type_dir("sf2"))
             else:
                 raise Exception("File doesn't look like a SF2/SF3 soundfont")
 

@@ -55,6 +55,11 @@ class zynthian_basic_engine:
     my_data_dir = os.environ.get('ZYNTHIAN_MY_DATA_DIR', "/zynthian/zynthian-my-data")
     ex_data_dir = os.environ.get('ZYNTHIAN_EX_DATA_DIR', "/media/root")
 
+    def data_bases(self):
+        """The data roots this engine holds (its own, when a test or a device gave it others), as the path table
+        (zynthian_portable_path) is asked for them."""
+        return {"User": self.my_data_dir, "System": self.data_dir}
+
     # ---------------------------------------------------------------------------
     # Initialization
     # ---------------------------------------------------------------------------

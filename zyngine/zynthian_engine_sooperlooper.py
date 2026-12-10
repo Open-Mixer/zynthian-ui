@@ -30,6 +30,7 @@ from subprocess import Popen, DEVNULL
 
 from zynconf import ServerPort
 from zyngine.zynthian_engine import zynthian_engine
+from zyngine import zynthian_portable_path as portable_path
 from zyngine.zynthian_signal_manager import zynsigman
 from zyngine.zynthian_controller import zynthian_controller
 
@@ -501,8 +502,8 @@ class zynthian_engine_sooperlooper(zynthian_engine):
     # ---------------------------------------------------------------------------
 
     def get_preset_list(self, bank, processor=None):
-        presets = self.get_filelist(f"{self.data_dir}/presets/sooperlooper", "slsess")
-        presets += self.get_filelist(f"{self.my_data_dir}/presets/sooperlooper", "slsess")
+        presets = self.get_filelist(portable_path.type_dir("sooperlooper", "System", bases=self.data_bases()), "slsess")
+        presets += self.get_filelist(portable_path.type_dir("sooperlooper", bases=self.data_bases()), "slsess")
         return presets
 
     def set_preset(self, processor, preset, preload=False):
@@ -530,12 +531,12 @@ class zynthian_engine_sooperlooper(zynthian_engine):
         return True
 
     def preset_exists(self, bank_info, preset_name):
-        return os.path.exists(f"{self.my_data_dir}/presets/sooperlooper/{preset_name}.slsess")
+        return os.path.exists(portable_path.type_dir("sooperlooper", "User", f"{preset_name}.slsess", self.data_bases()))
 
     def save_preset(self, bank_name, preset_name):
         if self.osc_server is None:
             return
-        path = f"{self.my_data_dir}/presets/sooperlooper"
+        path = portable_path.type_dir("sooperlooper", bases=self.data_bases())
         if not os.path.exists(path):
             try:
                 os.mkdir(path)
@@ -557,7 +558,7 @@ class zynthian_engine_sooperlooper(zynthian_engine):
 
     def rename_preset(self, bank_info, preset, new_name):
         try:
-            os.rename(preset[0], f"{self.my_data_dir}/presets/sooperlooper/{new_name}.slsess")
+            os.rename(preset[0], portable_path.type_dir("sooperlooper", "User", f"{new_name}.slsess", self.data_bases()))
             return True
         except Exception as e:
             logging.debug(e)

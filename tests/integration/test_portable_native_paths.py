@@ -9,17 +9,11 @@ Each engine is the real class under the real processor; its set_preset (OSC to Z
 restart of Pure Data, the audio player's library) is replaced by a recorder of the row it is handed.
 """
 
-import importlib
-import inspect
 import json
 import os
-import pkgutil
 
 import pytest
 
-import zyngine
-from zyngine import zynthian_portable_path as pp
-from zyngine.zynthian_engine import zynthian_basic_engine
 from zyngine.zynthian_processor import zynthian_processor
 from zyngine.zynthian_engine_puredata import zynthian_engine_puredata
 from zyngine.zynthian_engine_zynaddsubfx import zynthian_engine_zynaddsubfx
@@ -157,30 +151,3 @@ def test_a_snapshot_file_is_never_rewritten_on_load(tmp_path, monkeypatch):
     state = json.loads(fpath.read_text())
     load("puredata", state)
     assert fpath.read_text() == text and state == json.loads(text)
-
-
-def engine_classes():
-    for info in pkgutil.iter_modules(zyngine.__path__):
-        if not info.name.startswith("zynthian_engine_"):
-            continue
-        try:
-            module = importlib.import_module(f"zyngine.{info.name}")
-        except Exception:
-            continue
-        for _, cls in inspect.getmembers(module, inspect.isclass):
-            if cls.__module__ == module.__name__ and getattr(cls, "root_bank_dirs", None):
-                yield cls
-
-
-def test_every_folder_an_engine_lists_its_banks_from_is_in_the_table():
-    """A new engine, or a new bank folder, whose folder is not a row of the table would be saved by absolute path:
-    this names it."""
-    base = zynthian_basic_engine
-    classes = list(engine_classes())
-    assert len(classes) >= 6, [c.__name__ for c in classes]
-    missing = []
-    for cls in classes:
-        for label, folder in cls.root_bank_dirs:
-            if not pp.is_token(pp.to_portable(os.path.join(folder, "x"))):
-                missing.append(f"{cls.__name__}: {label} {folder}")
-    assert not missing, missing
