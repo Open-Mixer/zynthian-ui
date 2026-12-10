@@ -32,10 +32,15 @@ A portable path is a token ``<type:Root>/relative/path``:
 * ``type`` names the folder under a User or System root (``TYPE_FOLDERS``: ``sfz`` is ``soundfonts/sfz``, ...). A path on
   an external device is relative to its mount, and its type is ``file``.
 
+A ``file://`` URI (an LV2 preset of the user's) is written as ``file://`` followed by the token of its path.
+
 Both tables are declared here, once, and nowhere else: an engine does not declare roots of its own. A path under no
 root is kept as it is. Reading a token resolves it under the CURRENT roots; reading an old absolute path keeps it when
 the file is there and otherwise maps it, by its place under a known type folder or external mount, onto the current
 roots. A snapshot file is never rewritten when it is read.
+
+What is mapped: the path rows of a processor's state (``STATE_PATH_ROWS``) and the value of every controller that is a
+path (``zctrl.is_path``: an LV2 plugin's atom:Path property, a sample or a kit), whatever the engine or the plugin.
 
 A path may carry a selector after its file: fluidsynth's preset rows are ``<file.sf2>/<preset>`` and LinuxSampler's are
 ``<file.gig>#<instrument>``. Mapping is by prefix, so the selector travels with the path; a file's existence is checked
@@ -45,6 +50,7 @@ on the longest prefix (cut at ``/`` or ``#``) that is a file.
 import os
 import re
 import logging
+from urllib.parse import unquote
 
 import zynconf
 
@@ -53,7 +59,17 @@ TYPE_FOLDERS = {
     "sfz": "soundfonts/sfz",
     "sf2": "soundfonts/sf2",
     "gig": "soundfonts/gig",
+    "files": "files",              # the file browser's folders (files/Samples, files/Audio, files/IRs, ...)
+    "collections": "collections",  # the System collections, each with folders of its own
+    "lv2": "presets/lv2",          # the user's LV2 preset bundles
+    "puredata": "presets/puredata",
+    "zynaddsubfx": "presets/zynaddsubfx",
+    "zynbanks": "zynbanks",
+    "sooperlooper": "presets/sooperlooper",
+    "sysex": "presets/sysex",
 }
+
+FILE_URI = "file://"
 
 # The type of a path on an external device: relative to the device's mount.
 EXTERNAL_TYPE = "file"
@@ -100,6 +116,18 @@ def type_roots():
     return found
 
 
+# The environment variable a host of plugins reads the data roots from: omx-clap-host's LV2 adapter, whose workers
+# plugin-hostd starts with the daemon's environment (omx-clap-core, lv2-as-clap-adapter spec §6.5).
+PATH_ROOTS_ENV = "OMX_CLAP_PATH_ROOTS"
+
+
+def path_roots_env():
+    """The roots as a host of plugins is told them: one ``<type>:<Root>=<folder>`` a line, from the same table as the
+    tokens this module writes, so a plugin's own state names a file by the token a snapshot uses (an LV2 sampler's
+    sample under plugin-hostd). Read now: a host started after the roots moved is told where they are."""
+    return "\n".join(f"{t}:{name}={folder.rstrip(os.sep)}" for t, name, folder in type_roots())
+
+
 def is_token(value):
     return isinstance(value, str) and TOKEN_RE.match(value) is not None
 
@@ -109,7 +137,10 @@ def under(path, folder):
 
 
 def file_exists(path):
-    """True when the path, or its longest prefix cut at '/' or '#', is a file (or the path is a directory)."""
+    """True when the path, or its longest prefix cut at '/' or '#', is a file (or the path is a directory). A path out
+    of a file:// URI is read unquoted."""
+    if path.startswith(FILE_URI):
+        path = unquote(path[len(FILE_URI):])
     if os.path.exists(path):
         return True
     cut = path
@@ -126,6 +157,8 @@ def file_exists(path):
 
 def to_portable(path):
     """The token naming an absolute path by its root, or the path as it is when it is under no root (or no path)."""
+    if isinstance(path, str) and path.startswith(FILE_URI):
+        return FILE_URI + to_portable(path[len(FILE_URI):]) if path[len(FILE_URI):].startswith(os.sep) else path
     if not isinstance(path, str) or not os.path.isabs(path):
         return path
     for t, name, folder in type_roots():
@@ -200,6 +233,9 @@ def from_absolute(path):
 
 def resolve(value):
     """What a snapshot's path field means on this device: a token resolved, an old absolute path kept or mapped."""
+    if isinstance(value, str) and value.startswith(FILE_URI):
+        rest = value[len(FILE_URI):]
+        return FILE_URI + resolve(rest) if rest.startswith((os.sep, "<")) else value
     if is_token(value):
         return from_portable(value)
     return from_absolute(value)
@@ -214,22 +250,37 @@ def map_row(row, fn):
     return row
 
 
-def map_state(state, fn):
-    """A copy of a processor state with fn applied to the paths of its STATE_PATH_ROWS. The state given is not changed."""
+def path_symbols(controllers_dict):
+    """The symbols of a processor's controllers whose value is a path (zctrl.is_path)."""
+    return [symbol for symbol, zctrl in (controllers_dict or {}).items() if getattr(zctrl, "is_path", False)]
+
+
+def map_state(state, fn, paths=()):
+    """A copy of a processor state with fn applied to the paths of its STATE_PATH_ROWS and to the value of each
+    controller named in paths. The state given is not changed."""
     if not isinstance(state, dict):
         return state
     state = dict(state)
     for key in STATE_PATH_ROWS:
         if state.get(key):
             state[key] = map_row(state[key], fn)
+    controllers = state.get("controllers")
+    if isinstance(controllers, dict) and paths:
+        controllers = dict(controllers)
+        for symbol in paths:
+            ctrl = controllers.get(symbol)
+            if isinstance(ctrl, dict) and "value" in ctrl:
+                controllers[symbol] = {**ctrl, "value": fn(ctrl["value"])}
+        state["controllers"] = controllers
     return state
 
 
-def portable_state(state):
-    """A processor state as a snapshot keeps it: every path under a root written as a token."""
-    return map_state(state, to_portable)
+def portable_state(state, paths=()):
+    """A processor state as a snapshot keeps it: every path under a root written as a token (paths: the symbols of
+    the controllers that are paths)."""
+    return map_state(state, to_portable, paths)
 
 
-def resolved_state(state):
+def resolved_state(state, paths=()):
     """A snapshot's processor state as this device reads it: tokens resolved, old absolute paths kept or mapped."""
-    return map_state(state, resolve)
+    return map_state(state, resolve, paths)

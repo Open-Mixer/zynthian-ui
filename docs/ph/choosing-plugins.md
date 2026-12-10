@@ -15,10 +15,11 @@ result in the qualification store (`/var/lib/omx/qualification/qualification.sql
 - A refused plugin says why in its menu row and when you try to add it. PH never hands it to mod-host or jalv by
   itself: a refusal is filed as a defect of PH's adapter, to be fixed.
 - Running a refused plugin anyway is your decision, per plugin, and there is one way: in an isolated PH worker (a
-  worker of its own), after the warning. Today that is Admin > Plugin bar, "Warn on crashes": the menu asks first.
-  "Run isolated" on the refused row itself is planned (lane L12 of [the coverage plan](../ph-coverage.md)). mod-host
-  and jalv are not offered for a refused plugin; `ZYNTHIAN_PLUGIN_ENGINE=jalv` is the global setting that lists the
-  jalv entry of every plugin.
+  worker of its own), after the warning. A refused plugin is listed under Admin > Plugin bar, "Load all", marked with
+  its reason; choosing it asks first and offers "Run isolated". Nothing runs it by itself: without that choice the add
+  is refused and says why. The choice is saved with the chain and the snapshot, so a loaded chain still runs the plugin
+  alone. "Qualified only" never accepts a refused plugin. mod-host and jalv are not offered for a refused plugin;
+  `ZYNTHIAN_PLUGIN_ENGINE=jalv` is the global setting that lists the jalv entry of every plugin.
 - The native engines (ZynAddSubFX, FluidSynth, Sfizz, LinuxSampler, setBfree, Aeolus, Pianoteq, SooperLooper) stay in
   the list beside their PH forms.
 - Each plugin's verdict, tier, cost and record date for the plugins in the benchmarks: [Benchmarks](benchmarks.md).
