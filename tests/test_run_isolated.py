@@ -82,15 +82,15 @@ class run_isolated_engine(engine_tests.plugin_hostd_case):
         self.assertTrue(json.loads(json.dumps(loaded.engine.get_extended_config()))["isolated"], "and it saves again")
 
     def test_a_held_instance_the_check_refused_is_not_accepted_without_the_choice(self):
+        self.fake.REFUSED = set()
+        self.fake.UNQUALIFIED = {URI}  # the daemon takes the add and holds it bypassed, in no worker
         real_add = self.fake.verb_add
 
-        def held_refused(*args):
-            self.fake.REFUSED = set()  # the daemon takes the add and holds it bypassed: its check refused it
+        def add_then_refused(*args):
             reply = real_add(*args)
-            self.fake.bypassed.add(int(args[1]))
-            self.fake.verdict(URI, refused=True)
+            self.fake.verdict(URI, refused=True)  # its check refused it
             return reply
-        self.fake.verb_add = held_refused
+        self.fake.verb_add = add_then_refused
         with self.assertRaises(ph.plugin_hostd_error) as e:
             self.add(self.chain(), AMP)
         self.assertEqual(e.exception.code, ph.PIN_REFUSED)
