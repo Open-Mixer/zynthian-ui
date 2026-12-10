@@ -1774,6 +1774,8 @@ class zynthian_chain_manager:
 
         self.state_manager.start_busy("set_chain_state", None, "loading chains")
         dropped = []  # the refusals of the processors this restore could not add, which it leaves out
+        # every processor id the snapshot names: a strip added to an early chain must not take one a later chain still adds
+        named_ids = {int(p) for cs in state.values() for ss in cs.get("slots", []) for p in ss if p.lstrip("-").isdigit()}
 
 
         if not merge:
@@ -1809,7 +1811,7 @@ class zynthian_chain_manager:
                             # not built, not lost: the next snapshot writes it back where it was
                             self.keep_unbuilt(chain_id, slot_index, proc_id, eng_code, eng_config, self.add_refusal)
                     slot += 1
-            self.restore_mixer_strip(chain_id)
+            self.restore_mixer_strip(chain_id, named_ids)
             if "zctrls" in chain_state:
                 self.chains[chain_id].set_zctrls_state(chain_state["zctrls"])
         self.rebuild_optimisation_cache()
@@ -1819,12 +1821,13 @@ class zynthian_chain_manager:
             zynsigman.send_queued(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_MESSAGE,
                                   message="Not loaded: " + "; ".join(dropped), timeout=8)
 
-    def restore_mixer_strip(self, chain_id):
+    def restore_mixer_strip(self, chain_id, reserved=()):
         """Give a restored chain that makes sound its mixer strip, if the snapshot left it out
 
         The UI adds the strip when it creates a chain with a synth, and the audio autoconnect routes a chain's outputs
         only through it: a snapshot written without it (by hand, by a tool) would leave the chain silent.
         chain_id : ID of the restored chain
+        reserved : processor ids the snapshot still names (the strip takes none of them)
         Returns : the strip's processor if one was added, else None
         """
 
@@ -1833,8 +1836,12 @@ class zynthian_chain_manager:
             return None
         logging.warning(f"The snapshot holds chain {chain_id} without its mixer strip: adding one, so its audio is routed")
         # a proc_id, as for every processor of a snapshot: no add signal while it loads
-        return self.add_processor(chain_id, "MI", proc_id=self.get_available_processor_id(), fast_refresh=False,
-                                  midi_autolearn=False)
+        proc_id = self.get_available_processor_id()
+        while proc_id in reserved:
+            proc_id += 1
+            while proc_id in self.processors:
+                proc_id += 1
+        return self.add_processor(chain_id, "MI", proc_id=proc_id, fast_refresh=False, midi_autolearn=False)
 
     def restore_presets(self):
         """Restore presets in active chain"""
