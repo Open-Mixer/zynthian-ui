@@ -39,28 +39,37 @@ Sources, read on 2026-12-09:
 - **Inside PH.** An LV2 plugin runs in an omx-clap-host worker through its LV2 adapter by default
   (`lv2_worker`). A plugin the adapter refuses is answered `-512` with its hosting code, "never handed to the
   other" host (plugin-hostd `docs/guide.md`, "Who runs an LV2 plugin"; the word `auto`, which ran a refused plugin on
-  mod-host, is gone). `lv2_worker_set <uri> mod-host` is the user's per-plugin override.
+  mod-host, is gone). plugin-hostd's `lv2_worker_set <uri> mod-host` verb exists; Zynthian's menus do not offer it
+  (D1 below).
 - **Native engines.** ZY, FS, SF, LS, BF, AE, PT, SL and the rest run as programs of their own (their own JACK client),
   started by their `zynthian_engine_*.py`.
 
-## Decision needed before the "fallback by verdict" path is built
+## The rulings this plan is built on (owner, 2026-12-10)
 
-The brief asks for PH as the default, with mod-host or jalv as the fallback for a plugin whose verdict is refused. The
-default is built. The fallback conflicts with three things on record:
+**A refused plugin: no automatic fallback (D1).** PH is the default host. A plugin PH refuses is never handed to
+mod-host or jalv by itself. This keeps plugin-hostd's rule ("What our host cannot run is a defect to fix, not a
+reason to run something else"; a refused plugin is "never handed to the other" host, and the automatic `auto`
+fallback was removed) and the catalogue's (`test_the_catalogue_asks_nothing_about_a_plugin_and_puts_up_no_wall_of_its_own`).
+A refused plugin is a marked row that says why, and each one is filed as an adapter defect.
 
-1. plugin-hostd's rule: "What our host cannot run is a defect to fix, not a reason to run something else", and a
-   refused plugin is "never handed to the other" host. The automatic mod-host fallback (`auto`) was removed.
-2. The catalogue's docstring and its test: "no plugin is moved to jalv, which the user chooses with
-   ZYNTHIAN_PLUGIN_ENGINE". `test_the_catalogue_asks_nothing_about_a_plugin_and_puts_up_no_wall_of_its_own` holds it.
-3. `docs/ph/choosing-plugins.md` says the opposite of the code: "unsuitable … not offered by PH; stays on jalv,
-   listed with the reason". The code lists an unsuitable plugin once, under PH, marked. The page or the code is wrong
-   either way. This is a finding and needs a fix.
+The user's one override for a refused plugin: run it anyway in an isolated PH worker (a worker of its own), after the
+warning. That is the user's decision, made on the plugin, never an automatic one. mod-host and jalv are never offered
+as choices for a refused plugin. `ZYNTHIAN_PLUGIN_ENGINE=jalv` stays what it is, the existing global setting that lists
+the jalv entry of every plugin, not a per-plugin choice.
 
-Recommendation: keep the rule. A refusal stays a marked row that says why, and each refused plugin is filed as an
-adapter defect. Per plugin, the escape is `lv2_worker_set <uri> mod-host`, which keeps the plugin under PH's
-supervision with mod-host as its worker. For everything, the escape is `ZYNTHIAN_PLUGIN_ENGINE=jalv`. Either way, fix
-`choosing-plugins.md` to match. If the owner rules for an automatic per-plugin fallback instead, it is a lane of size S
-in `add_catalogue`, plus a plugin-hostd ruling change. **Owner: Pau. Not built until ruled.**
+What exists today: the Admin > Plugin bar setting "Warn on crashes" lists a plugin below the bar, asks first, and runs
+it in a PH worker of its own. A refused row does not yet offer "Run isolated" beside its warning: that is lane
+**L12**. `docs/ph/choosing-plugins.md` says the same as this section.
+
+**Native engines stay.** The native engines (ZY, FS, SF, LS, BF, AE, PT, SL) run beside their PH forms and stay
+selectable. PH becomes the default where it works. No lane of this plan hides or removes a native engine; removing
+them is a later step, not part of this plan.
+
+**Snapshots are converted only when the user asks.** `tools/convert_snapshots_to_ph.py` is an opt-in tool, run by
+hand. Zynthian never rewrites a snapshot when it loads one. The tool writes its result beside the snapshot
+(`foo.zss` as `foo.ph.zss`) and never overwrites it, so the original is kept and going back means loading it.
+
+**The lane order** below is the order of work.
 
 ## Coverage by processor type
 
@@ -78,7 +87,7 @@ plugin engine: Zynthian's own code, outside PH's job.
 | 6 | MOD-UI pedalboards (`MD`) | PH on 5555 (`mod-host-backend.sh`) | yes | none; `jack_load` mod-host only by choice | guitar rack 7 FX (docs/ph/benchmarks.md, 2026-11-29): PH chain 45.7 MB, 0 xruns; mod-host 63.2 MB; jalv 193.5 MB, 6 xruns | done | PH |
 | 7 | ZynAddSubFX (`ZY`) | native (`zynaddsubfx -I jack -O jack`) | yes: the `zynaddsubfx-lv2` 3.0.6-7 build plays under PH (docs/ph/instruments.md: -15.7 dBFS own) | bank and `.xiz` browsing, and the OSC MIDI-learn the native engine gives, against the LV2 build's state: unchecked | ×8: native per process 85.1 MB at ×1; PH pool 129.0 MB / 2 processes against jalv 221.1 / 8 and mod-host 140.4 / 1 | **L4**, M | PH-lane |
 | 8 | FluidSynth (`FS`) | native | per SoundFont only: FluidPlug is one LV2 bundle per SF2 (`fluidplug_fluidgm`); an arbitrary SF2 needs Calf Fluidsynth, whose file setting is not checked | loading any SF2 by path | FluidPlug ×8: PH pool 271.3 MB / 2 against jalv 1391.6 / 8 and mod-host 292.6 / 1; DSP 2.4 / 2.3 / 2.2 % | **L6**, M | PH-lane |
-| 9 | Sfizz (`SF`) | native (`sfizz_jack`) | yes: the LV2 build plays under PH, its SFZ file a path controller | zynthian-ui#214 (in review) | Salamander: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127 (docs/ph/instruments.md) | **L5**, S once #214 merges | PH-lane |
+| 9 | Sfizz (`SF`) | native (`sfizz_jack`) | yes: the LV2 build plays under PH, its SFZ file a path controller | none: #214 merged, and #234 gives the SF engine's banks, presets and portable snapshot paths | Salamander: -47.3 / -29.0 / -15.0 dBFS at velocity 20 / 64 / 127 (docs/ph/instruments.md) | **L5**: done in #234 | PH-lane |
 | 10 | LinuxSampler (`LS`) | native | LV2 build exists (`linuxsampler-plugins`) | its LV2 server always takes port 8888, so two instances collide; 2.1.1 crashes on two-controller SFZ regions (rebuild with r3593, zynthian-sys#96) | Salamander -37.8 / -22.0 / -9.1 dBFS (docs/ph/instruments.md) | **L7**, M | PH-lane |
 | 11 | setBfree (`BF`) | native (`setBfree`) | yes: `b_synth` LV2, installed again by the recipe (zynthian-sys upstream-series-t20261203 4c3a5d6) | the native engine's controller and preset mapping against b_synth's: unchecked | ×8: PH pool 37.9 MB / 2 against jalv 189.0 / 8 and mod-host 48.1 / 1; native 34.3 MB at ×1 | **L4**, M (with ZY) | PH-lane |
 | 12 | Aeolus (`AE`) | native (zynthian/aeolus, `install_aeolus.sh`) | no LV2 build in zynthian-sys's recipes (`install_aeolus.sh` and `install_aeolus_kokki.sh` build the JACK program); `engines-list.py --resolve` on the Pi has not run, so this is unconfirmed | no plugin build found | none | **L9**, S: check on the Pi | native |
@@ -102,7 +111,7 @@ qualified 1385. For PH's worker, 1059 LV2 plugins are suitable, 185 isolated and
 | OBX-D, MDA ePiano, TAL NoizeMaker, Helm, Raffo, AMSynth, MDA JX-10, Calf Monosynth, Odin2, JC303, Monique, TAL-U-NO-LX | instrument, LV2 | PH | none known; first-use qualification | none |
 | SynthV1 | instrument, LV2 | PH | synthv1, samplv1 and drumkv1 abort in instantiate on mod-host through Qt when no display is set (plugin-hostd guide). On the default omx-clap-host worker they are not measured on the Pi | **L10**, S: measure |
 | Surge XT | instrument, CLAP (+LV2) | PH | none: CLAP and MPE proven (#467) | none |
-| Sfizz | instrument, LV2 | PH (and native `SF`) | #214 (SFZ file controller) | L5 |
+| Sfizz | instrument, LV2 | PH (and native `SF`) | none (#214 merged) | L5: done in #234 |
 | Pianoteq | instrument | native | row 13 | L8 |
 | ZynAddSubFX, FluidSynth, setBfree, LinuxSampler, Aeolus | native engines | native | rows 7, 8, 11, 10, 12 | L4, L6, L7, L9 |
 | Arpeggiator, x42 MIDI-filters | MIDI tool, LV2 | jalv | row 4 | **L1** |
@@ -126,15 +135,16 @@ the gains above are the pool's, and `auto` does not reach them for parallel inst
 | Lane | What | Repo | Size | Gain |
 |---|---|---|---|---|
 | L0 | PH is the default host for LV2 and CLAP instruments and effects, and for MOD-UI | zynthian-ui, zynthian-sys | done | rows 1 to 3 and 6 |
-| D1 | Rule on the per-plugin fallback, then fix `docs/ph/choosing-plugins.md` to match | owner, then zynthian-ui | XS | stops a page and the code saying opposite things |
+| D1 | No automatic fallback; the user's one override is an isolated PH worker (the rulings above); `docs/ph/choosing-plugins.md` matches | zynthian-ui | done | a page and the code say the same thing |
 | **L1** | LV2 MIDI tools offered through PH: `MIDI Tool` joins the catalogue's types, and the PH engine's MIDI-tool path is tested with the fake daemon | zynthian-ui | S | one jalv process fewer per MIDI tool; every chain type is then under PH |
 | L2 | LV2 and CLAP audio generators through PH, the same way (done) | zynthian-ui | S | as L1 |
-| L5 | Sfizz under PH as the `SF` engine's plugin form, after #214 | zynthian-ui | S | one host for the samplers |
+| L5 (done in #234) | Sfizz under PH as the `SF` engine's plugin form, after #214 | zynthian-ui | S | one host for the samplers |
 | L10, L11 | Measure SynthV1, samplv1 and drumkv1 on the default worker, and the NAM, AIDA-X and Ratatouille model round trip | plugin-hostd bench, zynthian-ui test | S each | turns "not measured" into a verdict |
 | L4 | ZynAddSubFX and setBfree under PH by default: a feature-parity check (banks, presets, MIDI learn), then the menu entry. Native stays selectable | zynthian-ui | M | ×8: ZY 221 to 129 MB against jalv; setBfree 189 to 38 MB |
 | L8 | Pianoteq LV2 under PH: the add time on a shared core, and the ×8 silence | zynthian-sys, plugin-hostd | M | ×4: 792 to 450 MB against jalv |
 | L6 | FluidSynth: any SF2 by path under PH (check Calf Fluidsynth's file setting, else a FluidPlug-style bundle per SF2) | zynthian-ui, zynthian-sys | M | ×8: 1392 to 271 MB against jalv |
 | L7 | LinuxSampler LV2: the fixed port 8888 (one instance per PH host), and the r3593 rebuild | zynthian-sys, upstream | M | one sampler host |
 | L9 | Aeolus: confirm on the Pi that there is no LV2 build (`engines-list.py --resolve`); if none, it stays native | plugin-hostd bench | S | settles the row |
+| L12 | A refused row offers "Run isolated" with its warning: that plugin runs in a PH worker of its own, the choice saved per plugin. No mod-host or jalv choice | zynthian-ui | S | the user's one override of D1 on the row itself |
 
 Started with this page: **L1**.
