@@ -34,10 +34,12 @@ Sfizz's SFZ file is a controller on the Files page: the file the snapshot holds,
 shown by name and chosen there (zynthian-ui#214). It is also chosen as the SF engine's SFZ is: the banks are the
 `soundfonts/sfz` folders of Zynthian (User and System) and the presets their SFZ files, a choice reaching Sfizz as the
 `patch_set` of its `sfzfile` property. No plugin is named for this: any LV2 plugin whose file property declares a type
-Zynthian keeps a `soundfonts/<type>` folder of is browsed so. A snapshot saved with the native SF engine is converted
-by `tools/convert_snapshots_to_ph.py` (the bank and preset stay, the native program's controllers are left), and the
-SFZ is sent to Sfizz when it loads. The snapshot keeps the SFZ's absolute path, as the native engine does; the SFZ's
-own samples are its relative paths. Not measured on a device yet (no bench).
+Zynthian keeps a `soundfonts/<type>` folder of is browsed so. Sfizz under PH reads a processor saved with the native SF
+engine as it is: its bank and preset rows, the SFZ named by its root (`<sfz:System>/Pianos/…`, zynthian_portable_path)
+or, in an older snapshot, by its absolute path. A native snapshot keeps its native SF engine when it loads; the slot
+moves to PH/Sfizz only when you run `tools/convert_snapshots_to_ph.py` on it, which changes the engine code alone and
+writes `name.ph.zss` beside the original, never over it. The SFZ's own samples are its relative paths. Not measured on
+a device yet (no bench).
 
 ![Sfizz's Files page on Zynthian V4](img/v4-sfizz-sfz-file.png)
 ![Sfizz's Files page on Zynthian V5](img/v5-sfizz-sfz-file.png)

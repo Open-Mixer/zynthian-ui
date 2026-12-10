@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import convert_snapshots_to_ph as conv  # noqa: E402
 import test_engine_plugin_hostd as base  # noqa: E402  the stand-ins and the protocol fixture
+from zyngine.zynthian_engine import zynthian_basic_engine  # noqa: E402
 from test_engine_plugin_hostd import ph, lv2_info, START_STUB, plugin_hostd_case  # noqa: E402
 
 SAMPLE = "http://sampler.test/lv2#P101_SAMPLE_FILE"
@@ -199,8 +200,17 @@ class sfz_folders(samples_case):
                 with open(path, "w") as f:
                     f.write("<region> sample=a0.wav\n")
 
+    def roots(self, my, data):
+        """The device's User and System roots, where Zynthian's engines and zynthian_portable_path read them (the
+        basic engine's class), as a restart would set them."""
+        for attr, value in (("my_data_dir", my), ("data_dir", data), ("ex_data_dir", os.path.join(self.tmp, "media"))):
+            patcher = mock.patch.object(zynthian_basic_engine, attr, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def sfizz(self, chain=None, xconfig=None):
         self.folders()
+        self.roots(self.my, self.data)
         proc = self.add(chain or self.chain(), "JV/Sfizz", xconfig=xconfig)
         proc.engine.my_data_dir, proc.engine.data_dir = self.my, self.data
         return proc
@@ -261,8 +271,7 @@ class test_an_sfz_is_browsed_as_the_sf_engine_does(sfz_folders):
         self.assertEqual(fake.patches[1000], {SFZFILE: wanted})
         state = json.loads(json.dumps(proc.get_state()))
         portable = "<sfz:System>/Pianos/Salamander/Accurate Salamander Grand.sfz"
-        self.assertEqual(state["controllers"]["sfzfile"]["value"], portable, "the snapshot names the file by its root")
-        self.assertEqual(state["preset_info"][0], portable)
+        self.assertEqual(state["preset_info"][0], portable, "the snapshot names the file by its root")
         self.assertEqual(state["bank_info"][0], "<sfz:System>/Pianos")
         again = self.sfizz(chain)
         self.assertEqual(fake.patches[1001], {})
@@ -270,27 +279,6 @@ class test_an_sfz_is_browsed_as_the_sf_engine_does(sfz_folders):
         self.assertEqual(fake.patches[1001], {SFZFILE: wanted}, "the new instance has the SFZ the snapshot named")
         self.assertEqual(again.engine.read_path("sfzfile"), wanted)
         self.assertEqual(again.get_preset_name(), "Salamander/Accurate Salamander Grand")
-
-    def test_the_snapshot_moves_with_the_soundfonts_root(self):
-        """portable paths (owner 12-04): save, MOVE the soundfonts root, load: the same SFZ reads back by patch_get"""
-        fake = self.serve()
-        chain = self.chain()
-        proc = self.sfizz(chain)
-        proc.get_bank_list()
-        proc.set_bank_by_name("Pianos")
-        proc.load_preset_list()
-        proc.set_preset_by_name("Upright Bright")
-        state = json.loads(json.dumps(proc.get_state()))
-        moved = os.path.join(self.tmp, "elsewhere")
-        os.rename(self.data, moved)
-        self.data = moved
-        again = self.add(chain, "JV/Sfizz")
-        again.engine.my_data_dir, again.engine.data_dir = self.my, moved
-        again.set_state(state)
-        wanted = os.path.join(moved, "soundfonts", "sfz", "Pianos", "Upright_Bright.sfz")
-        self.assertEqual(fake.patches[1001], {SFZFILE: wanted})
-        self.assertEqual(again.engine.read_path("sfzfile"), wanted)
-        self.assertEqual(again.controllers_dict["sfzfile"].value, wanted)
 
     def test_a_file_under_no_root_is_kept_as_it_is(self):
         fake = self.serve()
@@ -307,8 +295,71 @@ class test_an_sfz_is_browsed_as_the_sf_engine_does(sfz_folders):
 
 
 class test_a_native_sf_snapshot_plays_through_ph(sfz_folders):
-    """L5, the job: a snapshot saved with Zynthian's native SF engine is converted (tools/convert_snapshots_to_ph.py) and
-    its processor, loaded as the state manager loads it, gives the Sfizz LV2 under plugin-hostd the same SFZ."""
+    """L5, the job: a processor saved with Zynthian's native SF engine (sfizz_jack) loads its SFZ under the Sfizz LV2 in
+    plugin-hostd as it was saved: its bank and preset rows in the native engine's own shape, the file by its portable
+    path, read by the PH engine directly. No converter touches the state; the native rows are made by the native engine's
+    own listing, and the save is the real processor's get_state."""
+
+    def native_save(self, title):
+        """The state a native SF processor saves after the user chose title in its browser."""
+        from zyngine.zynthian_engine_sfizz import zynthian_engine_sfizz as native
+        from zyngine.zynthian_processor import zynthian_processor
+        roots = [("User", os.path.join(self.my, "soundfonts", "sfz")), ("System", os.path.join(self.data, "soundfonts", "sfz"))]
+        bank = [b for b in native.get_bank_dirlist(recursion=2, root_bank_dirs=roots) if b[2] == "Pianos"][0]
+        preset = [p for p in native._get_preset_list(bank) if p[2] == title][0]
+        eng = object.__new__(native)  # never started: the save reads the processor's rows only
+        eng.nickname, eng.preset_favs = "SF", {}
+        proc = zynthian_processor("SF", {"TYPE": "MIDI Synth", "NAME": "Sfizz"}, id=1)
+        proc.engine = eng
+        proc.bank_info, proc.preset_info = bank, preset
+        return json.loads(json.dumps(proc.get_state())), preset[0]
+
+    def test_a_native_save_loads_the_same_sfz_under_ph(self):
+        fake = self.serve()
+        self.folders()
+        self.roots(self.my, self.data)
+        state, sfz = self.native_save("Upright Bright")
+        self.assertEqual(state["processor_type"], "SF")
+        self.assertEqual(state["preset_info"][0], "<sfz:System>/Pianos/Upright_Bright.sfz", "the native save is portable")
+        proc = self.sfizz()
+        proc.set_state(state)
+        self.assertEqual(fake.patches[1000], {SFZFILE: sfz}, "the plugin was given the SFZ the native processor saved")
+        self.assertEqual(proc.engine.read_path("sfzfile"), sfz, "patch_get reads it back")
+        self.assertEqual(proc.get_preset_name(), "Upright Bright")
+
+    def test_a_native_save_of_a_moved_device_loads_the_moved_sfz(self):
+        """portable paths: the native save, the data root moved (another image), loaded under PH: the SFZ at its new place"""
+        fake = self.serve()
+        self.folders()
+        self.roots(self.my, self.data)
+        state, _ = self.native_save("Salamander")
+        moved = os.path.join(self.tmp, "elsewhere")
+        os.rename(self.data, moved)
+        self.data = moved
+        self.roots(self.my, moved)
+        proc = self.add(self.chain(), "JV/Sfizz")
+        proc.engine.my_data_dir, proc.engine.data_dir = self.my, moved
+        proc.set_state(state)
+        wanted = os.path.join(moved, "soundfonts", "sfz", "Pianos", "Salamander", "Accurate Salamander Grand.sfz")
+        self.assertEqual(fake.patches[1000], {SFZFILE: wanted})
+        self.assertEqual(proc.engine.read_path("sfzfile"), wanted)
+
+    def test_an_old_absolute_native_save_loads_the_same_sfz(self):
+        """a snapshot saved before portable paths names the SFZ by its absolute path: PH loads it as it is"""
+        fake = self.serve()
+        self.folders()
+        self.roots(self.my, self.data)
+        state, sfz = self.native_save("Upright Bright")
+        state["preset_info"][0], state["bank_info"][0] = sfz, os.path.dirname(sfz)
+        proc = self.sfizz()
+        proc.set_state(state)
+        self.assertEqual(fake.patches[1000], {SFZFILE: sfz})
+        self.assertEqual(proc.engine.read_path("sfzfile"), sfz)
+
+
+class test_the_opt_in_converter_changes_only_the_engine_code(sfz_folders):
+    """tools/convert_snapshots_to_ph.py, run by hand only: a native SF slot becomes PH/Sfizz and its state is carried as
+    it is (the PH engine reads it); without an LV2 build the slot stays. The original file is never written."""
 
     ENGINES = {"JV/Sfizz": {"URL": conv.NATIVE_FORMS["SF"], "TYPE": "MIDI Synth"}, "SF": {"URL": None, "TYPE": "MIDI Synth"}}
 
@@ -319,20 +370,13 @@ class test_a_native_sf_snapshot_plays_through_ph(sfz_folders):
                     "preset_info": [sfz, 0, "Upright Bright", "sfz", "Upright_Bright.sfz"], "preset_subdir_info": None,
                     "controllers": {"volume": {"value": 100}}}}}}}
 
-    def test_the_native_processor_becomes_the_ph_one_with_its_sfz(self):
-        fake = self.serve()
-        self.folders()
-        sfz = os.path.join(self.data, "soundfonts", "sfz", "Pianos", "Upright_Bright.sfz")
-        bank = [os.path.dirname(sfz), None, "Pianos", None, "Pianos"]
-        converted, rows = conv.convert_state(self.native_snapshot(sfz, bank), self.ENGINES)
+    def test_the_slot_changes_and_the_state_is_carried(self):
+        original = self.native_snapshot("<sfz:System>/Pianos/Upright_Bright.sfz", ["<sfz:System>/Pianos", None, "Pianos", None, "Pianos"])
+        state = json.loads(json.dumps(original["zs3"]["zs3-0"]["processors"]["1"]))
+        converted, rows = conv.convert_state(original, self.ENGINES)
         self.assertEqual(converted["chains"]["1"]["slots"], [{"1": "PH/Sfizz"}])
         self.assertEqual(rows[0][:3], ("1", "SF", "PH/Sfizz"))
-        state = converted["zs3"]["zs3-0"]["processors"]["1"]
-        self.assertEqual(state["controllers"], {}, "the native program's controllers are not the plugin's")
-        proc = self.sfizz()
-        proc.set_state(json.loads(json.dumps(state)))
-        self.assertEqual(fake.patches[1000], {SFZFILE: sfz}, "the plugin was given the SFZ the native snapshot named")
-        self.assertEqual(proc.engine.read_path("sfzfile"), sfz)
+        self.assertEqual(converted["zs3"]["zs3-0"]["processors"]["1"], state)
 
     def test_without_an_lv2_build_the_native_processor_stays(self):
         converted, rows = conv.convert_state(self.native_snapshot("/x.sfz", ["/", None, "x", None]), {"SF": {}})

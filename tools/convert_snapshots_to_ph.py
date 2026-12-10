@@ -28,10 +28,9 @@ import importlib.util
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA_VERSION = 5  # zynthian_legacy_snapshot.SNAPSHOT_SCHEMA_VERSION
-# A native engine of Zynthian that has an LV2 build is converted to that build's PH processor: the engine code and the
-# plugin URI it runs as. Its bank and preset (the SFZ folder and file) are the PH engine's own file banks (it browses
-# soundfonts/<type> as the native engine does), so they are kept as they are; its controllers are the native program's
-# and are not carried (the plugin has its own).
+# A native engine of Zynthian that has an LV2 build: the plugin URI it runs as under PH. Only the chain's engine code
+# changes. The PH engine reads the native engine's saved state as it is (its bank and preset rows, the file by its
+# portable path), so the processor state is carried untouched; a native controller the plugin lacks is skipped on load.
 NATIVE_FORMS = {"SF": "http://sfztools.github.io/sfizz"}
 # the banks zynthian_engine_plugin_hostd lists: Factory, and User for the presets Zynthian saved under jalv
 FACTORY_BANK = ["factory", None, "Factory", None]
@@ -87,11 +86,8 @@ def why_not(eng_code, engines):
     return None
 
 
-def ph_native_state(state):
-    """A native engine's processor state for its PH form: the bank and preset stay (the same file rows), the controllers
-    of the native program are left."""
-    state = dict(state)
-    state["controllers"] = {}
+def carried_state(state):
+    """A native engine's processor state, which its PH form reads as it is."""
     return state
 
 
@@ -137,7 +133,7 @@ def convert_state(snapshot, engines, answer_of=None):
                     continue
                 jalv_code = native_form(eng_code, engines) or eng_code
                 slot[proc_id] = "PH/" + jalv_code[3:]
-                moved[proc_id] = ph_native_state if eng_code in NATIVE_FORMS else ph_processor_state
+                moved[proc_id] = carried_state if eng_code in NATIVE_FORMS else ph_processor_state
                 url = engines[jalv_code]["URL"]
                 rows.append((proc_id, eng_code, slot[proc_id], url, not_loaded_text(answer_of(url)) if answer_of else None))
     for zs3 in snapshot.get("zs3", {}).values():
