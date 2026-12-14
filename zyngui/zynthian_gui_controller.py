@@ -827,7 +827,9 @@ class zynthian_gui_controller(tkinter.Canvas):
             return (n - 1 - i if z.range_reversed else i) / (n - 1)
         if z.value_range == 0:
             return 0.0
-        if z.is_logarithmic:
+        if z.position_law:
+            f = position_law.scale_position(z.position_law, z.value)
+        elif z.is_logarithmic:
             f = math.log10(max((9 * z.value - (10 * z.value_min - z.value_max)) / z.value_range, 1e-9))
         else:
             f = (z.value - z.value_min) / z.value_range
@@ -841,6 +843,8 @@ class zynthian_gui_controller(tkinter.Canvas):
             n = len(z.ticks)
             i = round(frac * (n - 1))
             z.set_value(z.ticks[n - 1 - i if z.range_reversed else i])
+        elif z.position_law:
+            z.set_value(position_law.scale_value(z.position_law, frac))
         elif z.is_logarithmic:
             z.set_value((z.value_range * 10 ** frac + 10 * z.value_min - z.value_max) / 9)
         else:

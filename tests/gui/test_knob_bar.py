@@ -212,6 +212,38 @@ def test_a_drag_cancels_the_long_press(tk_root, config):
     assert k.timers[0][1] is None  # cancelled: the bar and the knob's options do not both open
 
 
+class SquareLaw:
+    """A stand-in for zynthian_position_law: position = sqrt of the share of the range, value = its square."""
+
+    def scale_position(self, law, value):
+        return ((value - law["min"]) / (law["max"] - law["min"])) ** 0.5
+
+    def scale_value(self, law, p):
+        return law["min"] + p * p * (law["max"] - law["min"])
+
+
+@pytest.fixture
+def square_law(monkeypatch):
+    import sys
+    monkeypatch.setattr(sys.modules["zyngui.zynthian_gui_controller"], "position_law", SquareLaw())
+
+
+def test_a_control_with_a_position_law_follows_its_law(tk_root, config, square_law):
+    z = control(value_min=0.0, value_max=100.0, value=0.0, position_law={"min": 0.0, "max": 100.0})
+    k = knob(tk_root, config, z)
+    for x, value in ((0, 0.0), (WIDTH // 2, 25.0), (WIDTH, 100.0)):
+        k.drag(150 if x < WIDTH // 2 else 10, x)
+        assert z.value == pytest.approx(value), f"x={x}"
+
+
+def test_the_fill_of_a_position_law_control_stands_at_its_position(tk_root, config, square_law):
+    z = control(value_min=0.0, value_max=100.0, value=25.0, position_law={"min": 0.0, "max": 100.0})
+    k = knob(tk_root, config, z)
+    k.drag(20, WIDTH // 2, release=False)  # the value at half the bar is 25, a position of 0.5
+    track, fill = [k.widget.coords(i) for i in k.bar()]
+    assert (fill[2] - fill[0]) / (track[2] - track[0]) == pytest.approx(0.5)
+
+
 # ---- Knob Bar off
 
 def test_off_draws_nothing_and_the_old_drag_nudges(tk_root, config):
