@@ -101,6 +101,8 @@ class zynthian_gui_controller(tkinter.Canvas):
         self.pixels_per_div = 1
         self.touch_accel = 300
         self.press_id = None
+        self.knob_bar_items = None  # (track, fill) canvas items, made on the first bar shown; never with knob_bar "off"
+        self.knob_bar_start = None  # (x, fraction) where the bar's drag began
 
         # Initialise dimensions here but set to correct values in on_size
         self.title_width = 1
@@ -806,7 +808,79 @@ class zynthian_gui_controller(tkinter.Canvas):
         self.press_id = self.after(int(zynthian_gui_config.zynswitch_long_seconds * 1000), self.cb_long_press)
         #logging.debug(f"CONTROL {self.index} PUSH => {self.canvas_push_event} ({self.canvas_motion_x0},{self.canvas_motion_y0})")
 
+    # Horizontal value bar (setting knob_bar): the sideways drag of a continuous or ticked control, drawn over the knob.
+    KNOB_BAR_FINE = 0.1  # share of the range one widget width covers in fine (alt) mode
+
+    def knob_bar_applies(self):
+        z = self.zctrl
+        return (zynthian_gui_config.knob_bar == "on" and not self.hidden and z is not None and self.preselection is None
+                and not (z.is_toggle or z.is_trigger or z.is_path or z.readonly))
+
+    def knob_bar_fraction(self):
+        # Where the control's value stands along the bar, 0..1 (the right end is the higher value)
+        z = self.zctrl
+        if z.ticks:
+            n = len(z.ticks)
+            if n < 2:
+                return 0.0
+            i = z.get_value2index()
+            return (n - 1 - i if z.range_reversed else i) / (n - 1)
+        if z.value_range == 0:
+            return 0.0
+        if z.is_logarithmic:
+            f = math.log10(max((9 * z.value - (10 * z.value_min - z.value_max)) / z.value_range, 1e-9))
+        else:
+            f = (z.value - z.value_min) / z.value_range
+        return min(1.0, max(0.0, f))
+
+    def knob_bar_set(self, frac):
+        # Set the control to the value at <frac> along the bar (ticked controls: the nearest tick)
+        z = self.zctrl
+        frac = min(1.0, max(0.0, frac))
+        if z.ticks:
+            n = len(z.ticks)
+            i = round(frac * (n - 1))
+            z.set_value(z.ticks[n - 1 - i if z.range_reversed else i])
+        elif z.is_logarithmic:
+            z.set_value((z.value_range * 10 ** frac + 10 * z.value_min - z.value_max) / 9)
+        else:
+            z.set_value(z.value_min + frac * z.value_range)
+
+    def knob_bar_drag(self, event):
+        w = self.winfo_width()
+        if w <= 0:
+            return
+        if self.knob_bar_start is None:
+            self.knob_bar_start = (event.x, self.knob_bar_fraction())
+        x0, f0 = self.knob_bar_start
+        if self.zctrl.ticks or not self.zyngui.get_alt_mode():
+            frac = event.x / w  # the finger's place along the knob is the value
+        else:
+            frac = f0 + (event.x - x0) / w * self.KNOB_BAR_FINE  # fine: from where the value was, no jump
+        self.knob_bar_set(frac)
+        self.knob_bar_draw()
+
+    def knob_bar_draw(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        x0, y0, y1 = 0.08 * w, 0.72 * h, 0.88 * h
+        x1 = x0 + 0.84 * w * self.knob_bar_fraction()
+        if self.knob_bar_items is None:
+            self.knob_bar_items = (
+                self.create_rectangle((0, 0, 0, 0), fill=zynthian_gui_config.color_ctrl_bg_off, width=0, tags='knobbar'),
+                self.create_rectangle((0, 0, 0, 0), fill=self.color_graph, width=0, tags='knobbar'))
+        track, fill = self.knob_bar_items
+        self.coords(track, x0, y0, x0 + 0.84 * w, y1)
+        self.coords(fill, x0, y0, x1, y1)
+        self.itemconfig('knobbar', state=tkinter.NORMAL)
+        self.tag_raise('knobbar')
+
+    def knob_bar_hide(self):
+        self.knob_bar_start = None
+        if self.knob_bar_items is not None:
+            self.itemconfig('knobbar', state=tkinter.HIDDEN)
+
     def cb_canvas_release(self, event):
+        self.knob_bar_hide()
         if self.press_id:
             self.after_cancel(self.press_id)
             self.press_id = None
@@ -866,6 +940,8 @@ class zynthian_gui_controller(tkinter.Canvas):
                             else:
                                 self.nudge(dy // self.pixels_per_div, self.zyngui.get_alt_mode())
                             self.canvas_motion_y0 = event.y + dy % self.pixels_per_div
+                    elif self.active_motion_axis == -1 and self.knob_bar_applies():
+                        self.knob_bar_drag(event)
                     elif self.active_motion_axis == -1:
                         # X-axis drag active
                         if abs(dx) >= self.pixels_per_div:
