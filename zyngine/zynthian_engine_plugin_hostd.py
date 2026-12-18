@@ -1780,11 +1780,18 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     # ---- The drawn view: the bars, curves and meters of the panel, drawn in Tk ----
 
     def set_drawn_view(self):
-        """The panel's own screen (zynthian_widget_omx_panel) for a plugin whose panel has a bar group, a curve or a
-        meter, for CLAP and LV2 alike: what the plain controller screens cannot show. Any other keeps them alone."""
+        """A zyngui:widget declared for the plugin wins (zynthian_lv2.get_engine_widget, the lookup jalv asks too);
+        without one, the panel's own screen (zynthian_widget_omx_panel) for a plugin whose panel has a bar group, a
+        curve or a meter, for CLAP and LV2 alike: what the plain controller screens cannot show. Any other keeps them
+        alone."""
         path = self.descriptor_path()
         self.drawn = panel_drawn(path, self.own_panel()) if path else None
-        if self.drawn and panel_data.drawn_parts(self.drawn[0]):
+        from zyngine import zynthian_lv2
+        self.custom_gui_generation = zynthian_lv2.lv2_generation
+        declared, self.custom_gui_help_fpath = zynthian_lv2.get_engine_widget(self.plugin_uri, self.plugin_name)
+        if declared:
+            self.custom_gui_fpath = declared
+        elif self.drawn and panel_data.drawn_parts(self.drawn[0]):
             self.custom_gui_fpath = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zyngui",
                                                  "zynthian_widget_omx_panel.py")
         else:
