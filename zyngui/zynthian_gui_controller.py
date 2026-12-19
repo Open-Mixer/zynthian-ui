@@ -31,6 +31,7 @@ from tkinter import font as tkFont
 
 # Zynthian specific modules
 from zyncoder.zyncore import lib_zyncore
+from zyngine import zynthian_position_law as position_law
 from zyngui import zynthian_gui_config
 
 # ------------------------------------------------------------------------------
@@ -428,6 +429,8 @@ class zynthian_gui_controller(tkinter.Canvas):
         else:
             if self.zctrl.value_range == 0:
                 self.value_plot = 0
+            elif self.zctrl.position_law:
+                self.value_plot = position_law.scale_position(self.zctrl.position_law, self.zctrl.value)
             elif self.zctrl.is_logarithmic:
                 if self.zctrl.value_min < 0:
                     self.value_plot = math.log10((9 * self.zctrl.value - (10 * self.zctrl.value_min)) / self.zctrl.value_range)
@@ -635,7 +638,9 @@ class zynthian_gui_controller(tkinter.Canvas):
         if self.hidden:
             return
         self.title = title
-        self.set_text(self.label_title, title, self.title_width, self.title_height)
+        # a title of words with a unit symbol (plugin-hostd's "Trim dB") is not split at its case changes ("d B")
+        self.set_text(self.label_title, title, self.title_width, self.title_height,
+                      getattr(self.zctrl, "camel_title", True))
 
     def calculate_value_font_size(self, val_text=None):
         if self.value_width < 10:
@@ -882,3 +887,9 @@ class zynthian_gui_controller(tkinter.Canvas):
                 self.nudge(1)
 
 # ------------------------------------------------------------------------------
+
+# A UI look that draws the controller with Tk and PIL (docs/ui-look-vintage.md) takes the class's name here, so every
+# screen importing zynthian_gui_controller gets the look's; stock leaves the class above as it is.
+if zynthian_gui_config.ui_look != "stock":
+    from zyngui.zynthian_gui_controller_tk import tk_look
+    zynthian_gui_controller = tk_look(zynthian_gui_controller)

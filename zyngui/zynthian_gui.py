@@ -68,6 +68,7 @@ from zyngui.zynthian_gui_engine import zynthian_gui_engine
 from zyngui.zynthian_gui_add_chain import zynthian_gui_add_chain
 from zyngui.zynthian_gui_chain_control import zynthian_gui_chain_control
 from zyngui.zynthian_gui_chain_options import zynthian_gui_chain_options
+from zyngui.zynthian_gui_chain_placement import zynthian_gui_chain_placement
 from zyngui.zynthian_gui_chain_manager import zynthian_gui_chain_manager
 from zyngui.zynthian_gui_processor_options import zynthian_gui_processor_options
 
@@ -590,6 +591,7 @@ class zynthian_gui:
         self.screens['engine'] = zynthian_gui_engine()
         self.screens['chain_control'] = zynthian_gui_chain_control()
         self.screens['chain_options'] = zynthian_gui_chain_options()
+        self.screens['chain_placement'] = zynthian_gui_chain_placement()
         self.screens['chain_manager'] = zynthian_gui_chain_manager()
         self.screens['add_chain'] = zynthian_gui_add_chain()
         self.screens['processor_options'] = zynthian_gui_processor_options()
@@ -1022,7 +1024,7 @@ class zynthian_gui:
         self.screens['loading'].set_error(title)
 
     def set_loading_warning(self, title):
-        self.screens['loading'].set_waning(title)
+        self.screens['loading'].set_warning(title)
 
     def set_loading_success(self, title):
         self.screens['loading'].set_success(title)
@@ -1117,6 +1119,7 @@ class zynthian_gui:
 
         if "engine" in self.modify_chain_status:
             engine = self.modify_chain_status["engine"]
+            eng_config = self.modify_chain_status.get("engine_config")  # the person's choice on the row (Run isolated)
             # We always need an engine for creating or modifying a chain!
             if "chain_id" in self.modify_chain_status:
                 chain_id = self.modify_chain_status["chain_id"]
@@ -1127,7 +1130,9 @@ class zynthian_gui:
                     old_processor = self.modify_chain_status["processor"]
                     if chain and old_processor:
                         self.state_manager.start_busy("modify_chain", "Replacing processor")
-                        processor = self.chain_manager.add_processor(chain_id, engine, chain.get_slot(old_processor))
+                        processor = self.chain_manager.add_processor(chain_id, engine, chain.get_slot(old_processor), eng_config=eng_config)
+                        if not processor and self.chain_manager.add_refusal:
+                            self.show_info(self.chain_manager.add_refusal, 4000)
                         if processor:
                             self.chain_manager.remove_processor(chain_id, old_processor)
                             chain.rebuild_graph()
@@ -1143,14 +1148,14 @@ class zynthian_gui:
                         slot = self.modify_chain_status["slot"]
                     else:
                         slot = None
-                    processor = self.chain_manager.add_processor(chain_id, engine, slot)
+                    processor = self.chain_manager.add_processor(chain_id, engine, slot, eng_config=eng_config)
                     if processor:
                         zynautoconnect.autoconnect()
                         self.chain_control(chain_id, processor, force_bank_preset=True, reset=False)
                     else:
                         #self.show_screen_reset("root")
                         self.chain_control(chain_id)
-                        self.show_info("Failed to create processor", 1500)
+                        self.show_info(self.chain_manager.add_refusal or "Failed to create processor", 4000)
                     self.state_manager.end_busy("modify_chain")
             else:
                 # Creating a new chain
@@ -1186,7 +1191,15 @@ class zynthian_gui:
                         self.show_info("Failed to create chain", 1500)
                         return
                     chain = self.chain_manager.get_chain(chain_id)
-                    processor = self.chain_manager.add_processor(chain_id, self.modify_chain_status["engine"])
+                    processor = self.chain_manager.add_processor(chain_id, self.modify_chain_status["engine"], eng_config=eng_config)
+                    if processor is None and self.chain_manager.add_refusal:
+                        # The engine refused it: the chain made for it goes too, and the refusal is shown
+                        refusal = self.chain_manager.add_refusal
+                        self.chain_manager.remove_chain(chain_id)
+                        self.state_manager.end_busy("modify_chain")
+                        self.show_screen_reset("root")
+                        self.show_info(refusal, 4000)
+                        return
                     if self.chain_manager.chains[chain_id].synth_slots or self.modify_chain_status["audio_thru"]:
                         if self.modify_chain_status["mixbus"]:
                             am_proc = self.chain_manager.add_processor(chain_id, "MR")
@@ -3207,7 +3220,7 @@ class zynthian_gui:
         workflows = {
             "menu": [["main_menu", "grid_sel"], []],
             "add_chain": [["add_chain"], ["engine", "midi_chan"]],
-            "chain_manager": [["chain_manager"], ["chain_options", "midi_chan", "midi_cc", "midi_key_range", "midi_config", "processor_options", "audio_in", "audio_out"]],
+            "chain_manager": [["chain_manager"], ["chain_options", "chain_placement", "midi_chan", "midi_cc", "midi_key_range", "midi_config", "processor_options", "audio_in", "audio_out"]],
             "admin": [["admin"], ["wifi", "bluetooth", "brightness_config", "touchscreen_calibration", "cv_config"]],
             "bank_preset": [["bank", "preset"], []],
             "chain_control": [["chain_control"], ["processor_options", "file_selector", "midi_cc_range", "midi_cc_single"]],
@@ -3566,9 +3579,16 @@ class zynthian_gui:
         if active_chain:
             self.zynswitches_midi_setup(active_chain.midi_chan)
 
-    def cb_show_message(self, message):
+    def cb_show_message(self, message, timeout=1):
+        screen = self.get_current_screen_obj()
         try:
-            self.get_current_screen_obj().set_title(message, None, None, 1)
+            screen.set_title(message, None, None, timeout)
+        except TypeError:
+            # a screen whose set_title takes no timeout (the loading screen at start-up): the message still shows
+            try:
+                screen.set_title(message)
+            except Exception as e:
+                logging.error(f"Can't show GUI message => {e}")
         except Exception as e:
             logging.error(f"Can't show GUI message => {e}")
 

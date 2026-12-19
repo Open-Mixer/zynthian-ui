@@ -22,12 +22,16 @@
 # ******************************************************************************
 
 import logging
+import importlib
 import os
 
 # Zynthian specific modules
 import zynautoconnect
+# The module: zyngine's package exports the engine class under the same name
+plugin_hostd = importlib.import_module("zyngine.zynthian_engine_plugin_hostd")
 from zyngui import zynthian_gui_config
 from zyngui.zynthian_gui_selector_info import zynthian_gui_selector_info
+from zyngui.zynthian_gui_chain_placement import row_chars
 
 # ------------------------------------------------------------------------------
 # Zynthian Chain Options GUI Class
@@ -64,6 +68,12 @@ class zynthian_gui_chain_options(zynthian_gui_selector_info):
         midi_proc_count = self.chain.get_processor_count("MIDI Tool")
         audio_proc_count = max(0, self.chain.get_processor_count("Audio Effect") - 1)
 
+        figures = plugin_hostd.daemon.chain_figures.get(self.chain.chain_id)
+        if figures:
+            self.list_data.append((None, None, figures[3]))
+        workers = plugin_hostd.workers_row(self.chain, row_chars(self.listbox))
+        if workers:  # plugin-hostd's workers for this chain: hidden without plugin-hostd, without place, or with no member
+            self.list_data.append((self.show_placement, None, workers[0], [workers[1], "info.png"]))
         self.list_data.append((None, None, "> PROCESSORS"))
         len_check = len(self.list_data)
         if self.chain.is_midi():
@@ -130,6 +140,10 @@ class zynthian_gui_chain_options(zynthian_gui_selector_info):
             self.parent.refresh_chain()
         else:
             self.zyngui.show_screen_reset('chain_manager')
+
+    def show_placement(self):
+        self.zyngui.screens['chain_placement'].set_chain(self.chain)
+        self.zyngui.show_screen('chain_placement')
 
     def clean_midi_learn(self):
         self.zyngui.show_confirm(f"Do you want to clean MIDI CC bindings (learn) for ALL controls in ALL processors within chain: {self.chain.get_name()}?",

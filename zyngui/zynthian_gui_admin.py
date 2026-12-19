@@ -25,6 +25,7 @@ import os
 import re
 import signal
 import logging
+import importlib
 from time import sleep
 from threading import Thread
 from curses import A_HORIZONTAL
@@ -35,9 +36,13 @@ from subprocess import check_output, run, Popen, PIPE, STDOUT, DEVNULL
 import zynconf
 import zynautoconnect
 from zyncoder.zyncore import lib_zyncore
+from zyngine import zynthian_portable_path
 from zyngui import zynthian_gui_config
+from zyngine import zynthian_plugin_tiers
 from zyngui.zynthian_gui_selector_info import zynthian_gui_selector_info
 from zyngui.zynthian_gui_update_progress import update_running
+# The module: zyngine's package exports the engine class under the same name
+plugin_hostd = importlib.import_module("zyngine.zynthian_engine_plugin_hostd")
 
 # -------------------------------------------------------------------------------
 # Zynthian Admin GUI Class
@@ -173,6 +178,9 @@ class zynthian_gui_admin(zynthian_gui_selector_info):
                 self.list_data.append((self.start_rbpi_headphones, 0, "\u2610 RBPi Headphones",
                                        ["RBPi onboard headphone output (Lo-Fi) is disabled", "headphones.png"]))
 
+        if zynthian_plugin_tiers.BARS:  # with plugin-db's reader installed: without it there is no bar to choose
+            self.list_data.append((self.plugin_bar_menu, 0, "Plugin bar",
+                                   ["What the plugin lists do with a plugin that did not pass qualification.\nQualified only: they are not listed, and a plugin you let in before is refused again.\nWarn on crashes: listed after the others, and one that crashed asks first.\nLoad all: listed after the others, and a refused one is marked with its reason; it asks first and runs only if you choose Run isolated, in a worker of its own.\nA plugin below the bar runs in plugin-hostd in a worker of its own, never in another host. Saved, and applied at once.", "audio_options.png"]))
         self.list_data.append((self.hotplug_audio_menu, 0, "Hotplug USB Audio",
                                ["Configure hotplug USB audio interfaces.\nWhen enabled, USB audio interfaces will be detected and available. The main audio interface, that must always remain connected, is not included, nor the interface used for ZynVoice.", "audio_options.png"]))
 
@@ -182,6 +190,13 @@ class zynthian_gui_admin(zynthian_gui_selector_info):
         else:
             self.list_data.append((self.toggle_snapshot_mixer_settings, 0, "\u2610 Audio Levels on Snapshots",
                                    ["Soundcard parameters are not saved with snapshot", "meter.png"]))
+
+        if zynthian_portable_path.enabled():
+            self.list_data.append((self.toggle_snapshot_portable_paths, 0, "\u2612 Portable Snapshot Paths",
+                                   ["Snapshots name their files by data root (User, System, USB stick), so they still load after the data moves. Older Zynthian versions can't read these paths.", "snapshot.png"]))
+        else:
+            self.list_data.append((self.toggle_snapshot_portable_paths, 0, "\u2610 Portable Snapshot Paths",
+                                   ["Snapshots save the full path of their files", "snapshot.png"]))
 
         if zynthian_gui_config.enable_dpm:
             self.list_data.append((self.toggle_dpm, 0, "\u2612 Mixer Peak Meters",
@@ -215,6 +230,12 @@ class zynthian_gui_admin(zynthian_gui_selector_info):
                                ["Quantity of launchers shown in mixer", "settings.png"]))
         self.list_data.append((self.mixer_toggle, 0, f"Mixer Toggle Control ({zynthian_gui_config.mixer_toggle})",
                                ["The toggle control to show at top of each mixer channel", "settings.png"]))
+        if plugin_hostd.daemon.placement.available:  # hidden without a plugin-hostd that answered worker_list
+            mark = "\u2612" if zynthian_gui_config.mixer_workers else "\u2610"
+            self.list_data.append((self.toggle_workers, 0, f"{mark} Workers",
+                                   ["A band under the mixer strips of chains that run in the same plugin-hostd worker, "
+                                    "one colour per worker; hatched where the plan is not what runs. Long-press the band "
+                                    "for the chain's placement.", "settings.png"]))
         if zynthian_gui_config.preset_preload:
             self.list_data.append((self.toggle_preset_preload, 0, "\u2612 Preset Preload",
                                    ["Pre-load presets while browsing the list", "settings.png"]))
@@ -479,6 +500,21 @@ class zynthian_gui_admin(zynthian_gui_selector_info):
             options[f"\u2610 Hotplug Audio"] = ["enable_hotplug", ["Toggle USB hotplug audio enable.", None]]
         return options
 
+    def get_plugin_bar_menu_options(self):
+        return zynthian_plugin_tiers.bar_menu_options()
+
+    def plugin_bar_menu(self):
+        self.zyngui.screens['option'].config("Plugin bar", self.get_plugin_bar_menu_options(), self.plugin_bar_cb, False)
+        self.zyngui.show_screen('option')
+
+    def plugin_bar_cb(self, option, value):
+        """Save the bar and apply it now: the engine screen takes it at its next list, no restart."""
+        zynthian_plugin_tiers.set_plugin_bar(value)
+        engine = self.zyngui.screens.get('engine')
+        if engine is not None:
+            engine.refresh_bar()
+        self.zyngui.screens['option'].config("Plugin bar", self.get_plugin_bar_menu_options(), self.plugin_bar_cb, False)
+
     def hotplug_audio_menu(self):
         self.zyngui.screens['option'].config("Hotplug Audio", self.get_hotplug_menu_options(), self.hotplug_audio_cb, False)
         self.zyngui.show_screen('option')
@@ -512,6 +548,13 @@ class zynthian_gui_admin(zynthian_gui_selector_info):
         self.zyngui.state_manager.end_busy("hotplug")
         zynautoconnect.resume()
 
+    def toggle_workers(self):
+        value = 0 if zynthian_gui_config.mixer_workers else 1
+        zynconf.save_config({"ZYNTHIAN_UI_MIXER_WORKERS": str(value)})
+        zynthian_gui_config.mixer_workers = value
+        self.zyngui.screens["mixer"].refresh_workers()
+        self.update_list()
+
     def toggle_dpm(self):
         zynthian_gui_config.enable_dpm = not zynthian_gui_config.enable_dpm
         self.update_list()
@@ -542,6 +585,15 @@ class zynthian_gui_admin(zynthian_gui_selector_info):
         # Update Config
         zynconf.save_config({
             "ZYNTHIAN_UI_SNAPSHOT_MIXER_SETTINGS": str(int(zynthian_gui_config.snapshot_mixer_settings))
+        })
+        self.update_list()
+
+    def toggle_snapshot_portable_paths(self):
+        zynthian_portable_path.set_enabled(not zynthian_portable_path.enabled())
+        logging.info(f"Portable Snapshot Paths {'ON' if zynthian_portable_path.enabled() else 'OFF'}")
+        # Update Config
+        zynconf.save_config({
+            zynthian_portable_path.OPTION_ENV: str(int(zynthian_portable_path.enabled()))
         })
         self.update_list()
 

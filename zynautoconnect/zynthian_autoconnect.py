@@ -32,6 +32,7 @@ import logging
 import subprocess
 import alsaaudio
 import traceback
+import subprocess
 from time import sleep
 from threading import Thread
 
@@ -40,6 +41,10 @@ import zynconf
 from zyncoder.zyncore import lib_zyncore
 from zyngui import zynthian_gui_config
 from zyngine.zynthian_mainloop_lock import MainLoopLock
+from zynautoconnect.mod_ui_routes import drop_mod_ui_routes
+from zynautoconnect.hosted_nodes import hosted_instance, client_of_instance
+from zynautoconnect.unrouted_chains import say_unrouted
+from zynautoconnect import ump_input
 
 # -------------------------------------------------------------------------------
 # Configure logging
@@ -167,6 +172,7 @@ exit_flag = False				# True to exit thread
 paused_flag = False				# True id autoconnect task is paused
 state_manager = None			# State Manager object
 chain_manager = None			# Chain Manager object
+unrouted_said = set()			# IDs of the chains named as unroutable (no mixer strip), said once each
 xruns = 0						# Quantity of xruns since startup or last reset
 # True to perform MIDI connect on next port check cycle
 deferred_midi_connect = False
@@ -333,6 +339,24 @@ def set_port_friendly_name(port, friendly_name=None):
 
 def get_ports(name, is_input=None):
     return jclient.get_ports(name, is_input=is_input)
+
+
+def hosted_key():
+    """plugin-hostd's instance key, from plugin-hostd-protocol's table (node_metadata); None from a protocol that
+    declares none."""
+    try:
+        from zyngine import zynthian_plugin_hostd_protocol
+        return zynthian_plugin_hostd_protocol.reply_codes().instance_key()
+    except Exception:
+        return None
+
+
+def hosted_client(instance):
+    """The name of the JACK client that carries plugin-hostd's instance key for `instance`, or None."""
+    key = hosted_key()
+    if key is None or jclient is None:
+        return None
+    return client_of_instance(jclient, instance, key)
 
 def get_a2m_ports():
     """ Returns list of audio to midi (port name, title)"""
@@ -878,6 +902,66 @@ def _update_hw_midi_ports(force):
     return update
 
 
+def reads_ump(processor):
+    """Whether the processor's plugin reads its notes from the ALSA sequencer (plugin-hostd with MIDI 2.0 on)."""
+    try:
+        return bool(processor.engine.note_input_seq())
+    except Exception:
+        return False
+
+
+ump_made = set()  # the (source, destination) sequencer pairs this module subscribed
+ump_unplaced = set()  # devices already reported as no sequencer port
+
+
+def run_aconnect(cmd):
+    """Run an ALSA sequencer command; (exit code, its output)."""
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        return done.returncode, done.stdout + done.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def ump_autoconnect():
+    """Subscribe the devices each chain listens to to the sequencer port of its plugins that read MIDI 2.0, and take
+    back what is no longer wanted. Nothing runs, not even aconnect, while no plugin reads MIDI 2.0."""
+    global ump_made
+    wanted = set()
+    unplaced = []
+    targets = []
+    for chain in chain_manager.chains.values():
+        for proc in chain.get_processors(type="Synth", slot=0):
+            try:
+                dst = proc.engine.note_input_seq()
+            except Exception:
+                dst = None
+            if dst:
+                targets.append((chain, dst))
+    if not targets and not ump_made:
+        return
+    code, listing = run_aconnect(["aconnect", "-l"])
+    if code:
+        logger.warning(f"ZynAutoConnect: no ALSA sequencer listing, MIDI 2.0 devices not connected: {listing.strip()}")
+        return
+    ports = ump_input.parse_listing(listing)
+    for chain, dst in targets:
+        sources = [port.name for idev, port in enumerate(devices_in)
+                   if port and lib_zyncore.zmop_get_route_from(chain.zmop_index, idev)]
+        pairs, left = ump_input.plan(sources, dst, ports)
+        wanted |= pairs
+        unplaced += left
+    for name in unplaced:
+        if name not in ump_unplaced:
+            ump_unplaced.add(name)
+            logger.warning(f"ZynAutoConnect: '{name}' is no port of the ALSA sequencer (a bridge's port is): "
+                           "a plugin that reads MIDI 2.0 does not hear it")
+    failed = ump_input.apply(ump_input.diff(ump_made, wanted), run_aconnect)
+    for pair, out in failed:
+        logger.warning(f"ZynAutoConnect: aconnect {pair[0]} {pair[1]} failed: {out}")
+    ump_made = wanted - {pair for pair, _ in failed}
+
+
 def midi_autoconnect():
     """Connect all expected MIDI routes"""
 
@@ -1172,10 +1256,15 @@ def _midi_autoconnect():
     # if get_port_aliases(port)[0] in zynthian_gui_config.enabled_midi_fb_ports:
     # required_routes[port.name].add("ZynMidiRouter:ctrl_out")
 
-    # Remove mod-ui routes
-    for dst in list(required_routes.keys()):
-        if dst.startswith("effect_"):
-            required_routes.pop(dst)
+    # A plugin that reads MIDI 2.0 from the ALSA sequencer has no JACK route: a device is read on one path only
+    ump_input.drop_jack_routes(
+        required_routes, chain_manager.processors.values(), reads_ump,
+        lambda proc: [port.name for port in jclient.get_ports(proc.get_jackname(True), is_midi=True, is_input=True)])
+
+    # Remove mod-ui routes; plugin-hostd's clients, told by their instance key, keep theirs
+    key = hosted_key()
+    drop_mod_ui_routes(required_routes, chain_manager.processors.values(),
+                       hosted=(lambda client: hosted_instance(jclient, client, key) is not None) if key else None)
     # Workaround for mod-host auto routing
     try:
         port = jclient.get_port_by_name("mod-host:midi_in")
@@ -1211,6 +1300,8 @@ def _midi_autoconnect():
                 zyn_routed_midi[dst].append(src)
             except:
                 pass
+
+    ump_autoconnect()
 
     # Connect clippy
     for port in jclient.get_ports("clippy", is_midi=True, is_input=True):
@@ -1274,7 +1365,8 @@ def _audio_autoconnect():
     for dst in all_audio_dst:
         required_routes[dst.name] = set()
 
-    # Chain audio routing
+    # Chain audio routing: a chain is routed through its mixer strip; one with a sound source and none is named
+    say_unrouted(chain_manager.chains, unrouted_said)
     for chain_id in chain_manager.chains:
         chain = chain_manager.get_chain(chain_id)
         if not chain.is_audio():
