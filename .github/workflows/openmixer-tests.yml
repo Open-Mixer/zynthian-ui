@@ -23,19 +23,25 @@ concurrency:
 # owner ruling 2026-12-07: no per-wave channels, no channel variables), above staging, above the real channel, through
 # the shared add-openmixer action the Open-Mixer repositories use, as tests.yml does. A push (the release line a Zynthian
 # updates from) reads the real channel alone: the production arm, what a device installs.
+# STAGING AND DEVEL COME FROM THE CLUSTER (owner 2026-12-19: the Pages devel trees are dropped): a pull request from this
+# repository runs this job on the cluster's arm64 runner and reads the cluster channel, whose CA the job container is given
+# (the runner trusts it, a debian container does not). A pull request from a fork cannot reach the cluster: it runs on the
+# hosted arm runner and reads production alone.
 jobs:
   tests:
     name: python3 -m pytest tests/ (debian:trixie arm64)
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'arc-openmixer-arm64' || 'ubuntu-24.04-arm' }}
     env:
-      OMX_LEVELS: ${{ github.event_name == 'pull_request' && 'devel' || 'production' }}
-      OMX_DEVEL_CHANNEL: ${{ github.event_name == 'pull_request' && 'rolling' || '' }}
+      OMX_LEVELS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'devel' || 'production' }}
+      OMX_DEVEL_CHANNEL: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'rolling' || '' }}
+      # where staging and devel/rolling are served: the cluster channel for a pull request from this repository
+      OMX_LEVEL_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'https://pkg.0cs.lan' || 'https://www.openmixer.org' }}
     # the suite takes ~2 min here (100 s serial on trixie amd64); a run past this is a hang, never a slow pass
     timeout-minutes: 20
     container:
       image: debian:trixie
       # an init that reaps: the engine tests stop the daemons they start and expect the processes gone
-      options: --init
+      options: --init ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '-v /etc/ssl/certs/0cs-lan-ca.pem:/usr/local/share/ca-certificates/0cs-lan-ca.crt:ro' || '' }}
     steps:
       # the checkout first: the installs read requirements-dev.txt and tools/served_pair.py
       - uses: actions/checkout@v4
@@ -44,6 +50,7 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends python3 python3-pytest python3-yaml python3-numpy python3-pil git ca-certificates
+          update-ca-certificates
           # upstream's suite (tests/conftest.py imports zyngine, which needs pyliblo3, JACK-Client, pyalsaaudio...): its
           # requirements-dev.txt, the pip ones built against the libraries they bind
           apt-get install -y -qq --no-install-recommends python3-pip python3-dev python3-tk python3-pil.imagetk build-essential pkgconf cython3 \
@@ -56,6 +63,7 @@ jobs:
       - name: Add the OpenMixer channel, and on a pull request staging and the devel wave above it
         uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
         with:
+          base-url: ${{ env.OMX_LEVEL_BASE }}
           staging: ${{ env.OMX_LEVELS == 'devel' }}
           devel-channel: ${{ env.OMX_DEVEL_CHANNEL }}
 
@@ -69,8 +77,8 @@ jobs:
           # devel/rolling
           ch=https://www.openmixer.org; levels=(--channel "$ch")
           if [ "$OMX_LEVELS" = devel ]; then
-            levels+=(--channel "$ch/staging")
-            levels+=(--channel "$ch/devel/$OMX_DEVEL_CHANNEL")
+            levels+=(--channel "$OMX_LEVEL_BASE/staging")
+            levels+=(--channel "$OMX_LEVEL_BASE/devel/$OMX_DEVEL_CHANNEL")
           fi
           echo "channel levels ($OMX_LEVELS): ${levels[*]}"
           v=$(python3 tools/served_pair.py "${levels[@]}" plugin-hostd plugin-hostd-contract)
