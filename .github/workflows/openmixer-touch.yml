@@ -4,8 +4,10 @@ name: openmixer touch
 # virtual multi-touch screen made through the runner's /dev/uinput and read by Zynthian's MultiTouch and by the panel's
 # own reader, over the control screens of real omx-eq8 and omx-comp on plugin-hostd. Each arm must pass, and each
 # sabotage must fail on the assertion it breaks: a sabotage that passes means the arm proves nothing.
+# PRODUCTION ONLY, ON PUSH (owner 2026-12-19): the shots image installs its packages from the public channel, and the Pages
+# devel and staging trees it read are dropped; the image build runs a privileged podman and needs the host's uinput, so it
+# cannot run on the cluster's runners either. A pull request therefore does not run it; a push does, against production.
 on:
-  pull_request:
   push:
     branches: [vangelis]
 
@@ -13,8 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.run_id }}
 
 jobs:
   touch:
@@ -22,8 +23,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      # the channel levels of openmixer-tests.yml: on a pull request the one devel channel above staging, else staging
-      CHANNELS: ${{ github.event_name == 'pull_request' && 'staging devel/rolling' || 'staging' }}
+      # the real channel alone, what a device installs (the levels of openmixer-tests.yml are read there, on the cluster)
+      CHANNELS: production
     steps:
       - uses: actions/checkout@v4
 
