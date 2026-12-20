@@ -1780,22 +1780,45 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     # ---- The drawn view: the bars, curves and meters of the panel, drawn in Tk ----
 
     def set_drawn_view(self):
-        """A zyngui:widget declared for the plugin wins (zynthian_lv2.get_engine_widget, the lookup jalv asks too);
-        without one, the panel's own screen (zynthian_widget_omx_panel) for a plugin whose panel has a bar group, a
-        curve or a meter, for CLAP and LV2 alike: what the plain controller screens cannot show. Any other keeps them
-        alone."""
+        """The panel's own screen (zynthian_widget_omx_panel) for a plugin whose panel has a bar group, a curve or a
+        meter, for CLAP and LV2 alike: what the plain controller screens cannot show. Then the screen is chosen
+        (select_custom_gui)."""
         path = self.descriptor_path()
         self.drawn = panel_drawn(path, self.own_panel()) if path else None
+        if self.drawn and panel_data.drawn_parts(self.drawn[0]):
+            self.panel_gui_fpath = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zyngui",
+                                                "zynthian_widget_omx_panel.py")
+        else:
+            self.panel_gui_fpath = None
+        self.select_custom_gui()
+
+    def select_custom_gui(self):
+        """The screen, in the order jalv's widgets set: a zyngui:widget declared for the plugin
+        (zynthian_lv2.get_engine_widget, the lookup jalv asks too), then the panel's own screen, then the plain
+        controller screens. custom_gui_fpath is the first of the two that exists, so the processor options offer the
+        Custom GUI widget switch; with a widget declared, the panel's screen is custom_gui_fallback_fpath, the one the
+        control screen shows while the switch is off."""
         from zyngine import zynthian_lv2
         self.custom_gui_generation = zynthian_lv2.lv2_generation
-        declared, self.custom_gui_help_fpath = zynthian_lv2.get_engine_widget(self.plugin_uri, self.plugin_name)
+        declared, help_fpath = zynthian_lv2.get_engine_widget(self.plugin_uri, self.plugin_name)
+        panel = getattr(self, "panel_gui_fpath", None)
         if declared:
-            self.custom_gui_fpath = declared
-        elif self.drawn and panel_data.drawn_parts(self.drawn[0]):
-            self.custom_gui_fpath = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zyngui",
-                                                 "zynthian_widget_omx_panel.py")
+            self.custom_gui_fpath, self.custom_gui_help_fpath = declared, help_fpath
+            self.custom_gui_fallback_fpath = panel
         else:
-            self.custom_gui_fpath = None
+            self.custom_gui_fpath, self.custom_gui_help_fpath = panel, None
+            self.custom_gui_fallback_fpath = None
+
+    def refresh_custom_gui(self):
+        """Look for the widget again when the LV2 data changed (a widget bundle added, removed or updated), as jalv
+        does."""
+        from zyngine import zynthian_lv2
+        zynthian_lv2.check_lv2_changes()
+        if getattr(self, "custom_gui_generation", None) != zynthian_lv2.lv2_generation:
+            old = self.custom_gui_fpath
+            self.select_custom_gui()
+            if self.custom_gui_fpath != old:
+                logging.info(f"Widget for '{self.plugin_name}' changed: {old} => {self.custom_gui_fpath}")
 
     def curve(self, display):
         """The points of display `display` of the description, as plugin-hostd computes them from the plugin's values

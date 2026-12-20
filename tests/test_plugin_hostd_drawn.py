@@ -207,6 +207,50 @@ class drawn_view(plugin_hostd_case):
             _, proc = self.drawn_plugin()
         self.assertEqual(os.path.basename(proc.engine.custom_gui_fpath), "zynthian_widget_omx_panel.py")
 
+    def shown(self, engine):
+        """The module the control screen shows for `engine`, by the control screen's own choice."""
+        from zyngui.zynthian_gui_control import custom_gui_module_path
+        return custom_gui_module_path(engine)
+
+    def test_jalv_and_ph_show_the_same_declared_widget(self):
+        # parity: the one lookup answers both engines, and on both the widget is the screen shown
+        self.declare_widget("/w/zynthian_widget_declared.py")
+        from zyngine.zynthian_engine_jalv import zynthian_engine_jalv
+        jalv = zynthian_engine_jalv.__new__(zynthian_engine_jalv)
+        jalv.plugin_url, jalv.plugin_name = "urn:test:big", "Big"
+        _, proc = self.drawn_plugin()
+        self.assertEqual(jalv.get_custom_gui_fpath(), "/w/zynthian_widget_declared.py")
+        self.assertEqual(self.shown(proc.engine), jalv.get_custom_gui_fpath())
+
+    def test_the_custom_gui_option_off_shows_the_panel_and_on_the_widget_again(self):
+        # the order: the plugin's own widget, then the panel's screen, then the plain controller pages
+        self.declare_widget("/w/zynthian_widget_declared.py")
+        _, proc = self.drawn_plugin()
+        engine = proc.engine
+        self.assertTrue(engine.custom_gui_fpath, "the processor options offer the Custom GUI widget option")
+        self.assertEqual(self.shown(engine), "/w/zynthian_widget_declared.py")
+        engine.toggle_custom_gui_allow()
+        self.assertFalse(engine.get_custom_gui_allow(), "the option reads off")
+        self.assertEqual(os.path.basename(self.shown(engine)), "zynthian_widget_omx_panel.py")
+        engine.toggle_custom_gui_allow()
+        self.assertEqual(self.shown(engine), "/w/zynthian_widget_declared.py")
+
+    def test_the_option_off_without_a_declared_widget_shows_the_controller_pages(self):
+        lv2 = sys.modules["zyngine.zynthian_lv2"]
+        with mock.patch.object(lv2, "get_engine_widget", return_value=(None, None)):
+            _, proc = self.drawn_plugin()
+            proc.engine.toggle_custom_gui_allow()
+            self.assertIsNone(self.shown(proc.engine), "off: no custom screen, as on jalv")
+
+    def test_a_widget_added_later_is_found_as_jalv_finds_it(self):
+        lv2 = sys.modules["zyngine.zynthian_lv2"]
+        with mock.patch.object(lv2, "get_engine_widget", return_value=(None, None)):
+            _, proc = self.drawn_plugin()
+        self.assertEqual(os.path.basename(self.shown(proc.engine)), "zynthian_widget_omx_panel.py")
+        self.declare_widget("/w/zynthian_widget_declared.py")
+        with mock.patch.object(lv2, "lv2_generation", lv2.lv2_generation + 1):
+            self.assertEqual(self.shown(proc.engine), "/w/zynthian_widget_declared.py")
+
     def test_a_panel_with_none_keeps_the_controller_screens(self):
         _, proc = self.drawn_plugin(layout=False)  # the stub's layout for no record has no bar group, display or meter
         self.assertIsNone(proc.engine.custom_gui_fpath)
