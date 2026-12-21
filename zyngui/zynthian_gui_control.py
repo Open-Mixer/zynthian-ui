@@ -44,6 +44,17 @@ MIDI_LEARNING_CHAIN = 1
 MIDI_LEARNING_GLOBAL = 2
 
 
+def custom_gui_module_path(engine):
+    """The custom GUI the control screen shows for an engine: its widget while the processor's Custom GUI widget
+    option is on; with it off, the screen the engine names in custom_gui_fallback_fpath (only the plugin-hostd
+    engine has one: its panel's screen under a declared widget), else none."""
+    if engine.get_custom_gui_allow():
+        # Widget files can be added, removed or updated while running
+        engine.refresh_custom_gui()
+        return engine.custom_gui_fpath
+    return getattr(engine, "custom_gui_fallback_fpath", None)
+
+
 class zynthian_gui_control(zynthian_gui_selector):
 
     modules = {}
@@ -326,12 +337,7 @@ class zynthian_gui_control(zynthian_gui_selector):
     def show_widget(self, processor):
         self.purge_widgets()
 
-        if processor.engine.get_custom_gui_allow():
-            # Widget files can be added, removed or updated while running
-            processor.engine.refresh_custom_gui()
-            module_path = processor.engine.custom_gui_fpath
-        else:
-            module_path = None
+        module_path = custom_gui_module_path(processor.engine)
         if not module_path:
             if self.screen_type:
                 module_path = f"/zynthian/zynthian-ui/zyngui/zynthian_widget_{self.screen_type}.py"
