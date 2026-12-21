@@ -164,6 +164,10 @@ class FakeControlView:
         self.zcontrollers = list(self.processor.ctrl_screens_dict.get(row[2], []))
 
 
+_FAKED_MODULES = ("tkinter", "tkinter.font", "zyngui", "zyngui.zynthian_gui_config",
+                  "zyngui.zynthian_widget_base", "zyngui.zynthian_widget_touch")
+
+
 def _install_fake_tk_and_base():
     tk_mod = types.ModuleType("tkinter")
     tk_mod.Frame = FakeFrame
@@ -215,7 +219,18 @@ def _install_fake_tk_and_base():
 class WidgetTouchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # The fakes replace real modules in sys.modules: give them back afterwards, or the tests running after
+        # this class (e.g. tests/unit, which import zyngui.zynthian_gui_config inside the test) get the fake ones.
+        cls._saved_modules = {name: sys.modules.get(name) for name in _FAKED_MODULES}
         cls.mod = _install_fake_tk_and_base()
+
+    @classmethod
+    def tearDownClass(cls):
+        for name, module in cls._saved_modules.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
 
     def _make_widget(self):
         cdict = {
@@ -310,6 +325,24 @@ class WidgetTouchTests(unittest.TestCase):
         self.assertEqual(list(proc.ctrl_screens_dict.keys()), w._page_order)
         w.destroy()
         self.assertEqual(list(proc.ctrl_screens_dict.keys()), orig)
+
+    def test_choosing_another_widget_restores_screens(self):
+        """Several widgets for a plugin: the pages of the widget that is no longer chosen must not stay"""
+        proc, ctrl, w = self._make_widget()
+        w.zyngui_module_path = "/widgets/mine.py"
+        orig = list(w._original_screens.keys())
+        proc.engine.custom_gui_fpath = "/widgets/mine.py"
+        w.hide()
+        self.assertEqual(list(proc.ctrl_screens_dict.keys()), w._page_order)  # Still the one in use
+        w.show()
+        proc.engine.custom_gui_fpath = "/widgets/other.py"                    # The user chose another widget
+        w.hide()
+        self.assertEqual(list(proc.ctrl_screens_dict.keys()), orig)
+        w.show()                                                              # Not shown again by the control view...
+        self.assertEqual(list(proc.ctrl_screens_dict.keys()), orig)           # ...but it would not take the pages back
+        proc.engine.custom_gui_fpath = "/widgets/mine.py"                     # Chosen again
+        w.show()
+        self.assertEqual(list(proc.ctrl_screens_dict.keys()), w._page_order)
 
     def test_tab_scrubbing_and_overflow_arrows(self):
         _, _, w = self._make_widget()
