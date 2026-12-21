@@ -89,6 +89,23 @@ Performance (it runs on a Raspberry Pi, at ~30 fps, in the UI thread):
 - No `delete()`/`create_*()` per tick, no images regenerated per tick, no threads, no file I/O.
 - Avoid work when nothing changed (compare with the last drawn value).
 
+## Fullscreen (required)
+
+Every widget **must work fullscreen**. The processor options have a "Fullscreen widget" checkbox, shown under
+"Custom GUI widget" and saved as a global preference of the plugin (`custom_gui_fullscreen` in
+`$ZYNTHIAN_CONFIG_DIR/engine_prefs.json`). When it is on, the control view hides the controllers sidebar while
+the widget is shown (the right column on Z2/V5, both side columns on V4) and the widget gets the whole screen width;
+the sidebar comes back when the widget is hidden (select mode, another processor, widget off).
+
+- Nothing to implement: the widget is just resized, so lay out from `self.width`/`self.height` in `on_size` and don't
+  assume the narrow size (Z2: 590 → 800 px, V4: 434 → 800 px at 800×480). Don't use `self.wide`/`self.rows` to
+  choose a layout.
+- The widget must show everything it needs without the sidebar: the encoders and switches still work (they act on the
+  current page's four controllers), but their values are no longer drawn by the sidebar, so the widget should show
+  them (the control values are already visible in a good widget).
+- `widget_check.py` runs every size also in fullscreen (`z2-…-full`, `v4-…-full`): look at those sizes too
+  (`zyn_device.sh shot` with the option on).
+
 ## Touch ergonomics (soft guidance)
 
 Guidelines, not rules: follow them unless the plugin has a good reason not to, and tell the user when you don't.
@@ -292,7 +309,20 @@ Vocabulary: `http://zynthian.org/ns/lv2/zyngui#` (ontology bundle `zynthian-ui/l
 - Locations (all in `LV2_PATH`): built-in widgets `zynthian-ui/lv2/` (zynthian-ui commits), user widgets
   `/zynthian/zynthian-plugins/lv2-widgets/` (published as zynthian packages, category Widgets), plugins
   `/zynthian/zynthian-plugins/lv2/`.
-- Precedence: highest supported `zyngui:apiVersion`, then user widgets (files outside zynthian-ui) over built-in.
+- **Promoting a user widget to built-in** (it is then shipped with zynthian-ui): copy the bundle to
+  `zynthian-ui/lv2/<symbol>.zyngui.lv2/` (manifest, module, help page), drop `/user/` from the widget UI URI
+  (`http://zynthian.org/plugins/zyngui/<symbol>#<symbol>`), keep the module name unless it clashes with another
+  widget of the same plugin, and remove the user copy from `lv2-widgets` (else it is listed twice).
+  `tests/integration/test_builtin_widget_bundles.py` checks every bundle in `lv2/`.
+- **Several widgets for the same plugin** are fine (LV2 allows any number of UIs per plugin). zynthian lists them
+  sorted by highest supported `zyngui:apiVersion`, then user widgets (files outside zynthian-ui) before built-in ones,
+  then by URI: the first one is the default. With the processor option "Custom GUI widget" enabled, the processor
+  options list them (a `rdfs:label` on the widget UI is the name shown, else it is derived from the end of its URI)
+  and the user checks one, exclusively. The flag and the choice are global preferences of the plugin, saved in
+  `$ZYNTHIAN_CONFIG_DIR/engine_prefs.json` (`zyngine/zynthian_engine_prefs.py`), not in snapshots. Custom widgets are
+  **off by default on V4 layouts and on displays smaller than 800×480** (`zynthian_gui_config.custom_widgets_by_default`):
+  there the user enables them in the processor options. Give your
+  widget a label: `<WIDGET_UI_URI> rdfs:label "native dexed" .`
 - Several plugins sharing one widget: list several `ui:ui` triples to the same UI.
 
 ## Help page
@@ -316,5 +346,6 @@ of controls does, tips.
 
 - `zyngui/zynthian_widget_base.py`, `zyngui/zynthian_gui_control.py` (`show_widget`, `load_widget_module`,
   `plot_zctrls`), `zyngine/zynthian_engine_jalv.py` (`get_custom_gui_fpath`, `refresh_custom_gui`,
-  `get_monitors_dict`), `zyngine/zynthian_lv2.py` (`get_plugin_zyngui_widget`, `check_lv2_changes`,
-  `get_plugin_ports`).
+  `get_monitors_dict`), `zyngine/zynthian_lv2.py` (`get_plugin_zyngui_widgets`, `check_lv2_changes`,
+  `get_plugin_ports`), `zyngine/zynthian_engine.py` (`get_custom_gui_allow/fullscreen/widget`),
+  `zyngine/zynthian_engine_prefs.py` (the saved preferences), `zyngui/zynthian_gui_processor_options.py`.

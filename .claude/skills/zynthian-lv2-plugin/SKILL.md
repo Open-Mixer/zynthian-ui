@@ -113,13 +113,15 @@ then help. Each step ends with a test on the zynthian (`references/testing.md`):
 ```
 $SKILL/scripts/zyn_device.sh build ~/Zynthian/<symbol>      # rsync + make on the device (aarch64)
 $SKILL/scripts/zyn_device.sh install ~/Zynthian/<symbol>    # copy + reload LV2 data (1st time: + engines DB)
-$SKILL/scripts/zyn_device.sh check <URI>                    # ports, UIs, widget resolution
+$SKILL/scripts/zyn_device.sh check <URI>                    # ports, UIs, the plugin's widgets (the one in use marked)
 $SKILL/scripts/zyn_device.sh validate ~/Zynthian/<symbol>   # bundle_check.py: spaces, presets, paths, package lifecycle
 ```
 
 Widget changes: `python3 $SKILL/scripts/widget_check.py <widget.py>` first (headless: leaks, idle redraws, rows,
 gestures, all screen layouts; `references/testing.md`), then on the device.
 Widget-only changes don't need a restart nor a reinstall: copy the files and show the widget again (hot reload).
+If the plugin has **several widgets**, the processor options list them under "Custom GUI widget": check yours there
+before testing (`check` marks the one in use), and also test it with "Fullscreen widget" on and off (`zyn_device.sh shot`).
 DSP/port changes need the processor reloaded: chain options → "Reload <plugin>". See `references/testing.md`.
 
 ## 5. Publish as a zynthian package
@@ -204,6 +206,9 @@ fit, point out the rule and the trade-off once, then follow the user's decision 
   `sampleRateChanged()`; smooth parameter changes that would click.
 - **The plugin must work without any UI**: zynthian runs jalv headless (invalid `DISPLAY`); the native GUI only
   appears on the VNC display. Never rely on the GUI to compute anything.
+- **Widgets must work fullscreen**: the processor options have a "Fullscreen widget" checkbox that hides the controllers
+  sidebar (both sides on V4) and gives the widget the whole width. Lay out from the real size, never assume the
+  narrow one; `widget_check.py` tests the `-full` sizes. See `references/zynthian-widget.md` "Fullscreen".
 - **Widgets with sections navigate them with UP/DOWN: short push = next/previous subsection (carrying on into the adjacent
   section after the last/before the first one, no wrap), bold push = next/previous section.** It is the zynthian way and the default: don't invent other schemes (double tap, hold, timers, extra
   buttons). Implement it with `short_bold_cuias = ("arrow_up", "arrow_down")` and `cuia_arrow_up/down(params)`, where

@@ -2295,5 +2295,27 @@ class test_protocol_03(plugin_hostd_case):
         self.assertEqual(fresh.params[1000]["p4"], 33.0)
 
 
+
+class test_engine_prefs(unittest.TestCase):
+    """The engine preferences (zynthian_engine_prefs) of a PH engine are its plugin's, as jalv's are."""
+
+    def engine(self, uri):
+        engine = ph.zynthian_engine_plugin_hostd.__new__(ph.zynthian_engine_plugin_hostd)
+        engine.plugin_uri = uri
+        return engine
+
+    def test_each_plugin_keeps_its_own_custom_gui_switch(self):
+        from zyngine.zynthian_engine_prefs import zynthian_engine_prefs
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        prefs = zynthian_engine_prefs(os.path.join(tmp.name, "engine_prefs.json"))
+        with mock.patch("zyngine.zynthian_engine.engine_prefs", prefs):
+            amp, big = self.engine("urn:test:amp"), self.engine("clap:test.big")
+            self.assertEqual(amp.get_pref_key(), "urn:test:amp", "an LV2 plugin's key is its URI, as under jalv")
+            amp.set_custom_gui_allow(False)
+            self.assertFalse(amp.get_custom_gui_allow())
+            self.assertTrue(big.get_custom_gui_allow(), "another plugin keeps its own switch")
+
+
 if __name__ == "__main__":
     unittest.main()

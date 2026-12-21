@@ -44,17 +44,6 @@ MIDI_LEARNING_CHAIN = 1
 MIDI_LEARNING_GLOBAL = 2
 
 
-def custom_gui_module_path(engine):
-    """The custom GUI the control screen shows for an engine: its widget while the processor's Custom GUI widget
-    option is on; with it off, the screen the engine names in custom_gui_fallback_fpath (only the plugin-hostd
-    engine has one: its panel's screen under a declared widget), else none."""
-    if engine.get_custom_gui_allow():
-        # Widget files can be added, removed or updated while running
-        engine.refresh_custom_gui()
-        return engine.custom_gui_fpath
-    return getattr(engine, "custom_gui_fallback_fpath", None)
-
-
 class zynthian_gui_control(zynthian_gui_selector):
 
     modules = {}
@@ -69,6 +58,7 @@ class zynthian_gui_control(zynthian_gui_selector):
 
         self.widgets = {}
         self.current_widget = None
+        self.widget_fullscreen = False  # True while a fullscreen widget hides the sidebar
         self.widget_zctrl = None
 
         self.screen_info = None
@@ -337,7 +327,14 @@ class zynthian_gui_control(zynthian_gui_selector):
     def show_widget(self, processor):
         self.purge_widgets()
 
-        module_path = custom_gui_module_path(processor.engine)
+        if processor.engine.get_custom_gui_allow():
+            # Widget files can be added, removed or updated while running
+            processor.engine.refresh_custom_gui()
+            module_path = processor.engine.custom_gui_fpath
+            fullscreen = bool(module_path) and processor.engine.get_custom_gui_fullscreen()
+        else:
+            module_path = None
+            fullscreen = False
         if not module_path:
             if self.screen_type:
                 module_path = f"/zynthian/zynthian-ui/zyngui/zynthian_widget_{self.screen_type}.py"
@@ -347,6 +344,8 @@ class zynthian_gui_control(zynthian_gui_selector):
 
         module_name = Path(module_path).stem
         if module_name.startswith("zynthian_widget_"):
+            if not processor.engine.get_custom_gui_allow() or module_path != processor.engine.custom_gui_fpath:
+                fullscreen = False  # Only custom widgets can be fullscreen
             module = self.load_widget_module(module_path)
             if module is None:
                 self.zyngui.after_idle(self.hide_widgets)
@@ -384,14 +383,15 @@ class zynthian_gui_control(zynthian_gui_selector):
             self.widgets[widget_name].set_processor(processor)
 
             # Display widget
-            self.zyngui.after_idle(self.display_widget, widget_name)
+            self.zyngui.after_idle(self.display_widget, widget_name, fullscreen)
 
         else:
             self.zyngui.after_idle(self.hide_widgets)
 
     # Display widget and hide other ones
-    def display_widget(self, widget_name):
+    def display_widget(self, widget_name, fullscreen=False):
         # Display widget and hide other ones
+        self.set_widget_fullscreen(fullscreen)
         for k, widget in self.widgets.items():
             if k == widget_name:
                 self.listbox.grid_remove()
@@ -408,8 +408,19 @@ class zynthian_gui_control(zynthian_gui_selector):
                 widget.grid_remove()
                 widget.hide()
 
+    def set_widget_fullscreen(self, fullscreen):
+        """Use the whole screen for the widget, hiding the controllers sidebar (both sides on V4), or restore it.
+        Only restores what it hid: a sidebar hidden by the user (CUIA) stays hidden."""
+        if fullscreen and not self.widget_fullscreen:
+            self.widget_fullscreen = True
+            self.show_sidebar(False)
+        elif not fullscreen and self.widget_fullscreen:
+            self.widget_fullscreen = False
+            self.show_sidebar(True)
+
     # Hide all widgets
     def hide_widgets(self):
+        self.set_widget_fullscreen(False)
         for k, widget in self.widgets.items():
             widget.grid_remove()
             widget.hide()
