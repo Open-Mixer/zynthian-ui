@@ -2936,9 +2936,10 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         """The key this engine loads `preset` by: the key given when the engine lists it; else the key of the preset it
         lists under the same name, as a snapshot saved under jalv names an LV2 preset by its URL of the time (the bundle's
         file URL, which moves with the bundle: a `file:///usr/local/lib/lv2/...` one is refused by plugin-hostd today);
-        None when it lists neither. A CLAP key is the worker's own and is taken as it is."""
+        None when it lists neither. A CLAP key, and a file path (a user preset the worker wrote, wherever its data root
+        is: the worker judges the file), are the engine's own and are taken as they are."""
         key = preset[0]
-        if not self.is_lv2() or key.startswith(self.user_dir() + os.sep):
+        if not self.is_lv2() or key.startswith("/"):
             return key
         listed = self.factory_presets() + self.user_presets()
         if any(k == key for k, _ in listed):
