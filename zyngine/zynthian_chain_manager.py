@@ -151,7 +151,9 @@ class zynthian_chain_manager:
         self.zyngine_counter = 0  # Appended to engine names for uniqueness
         self.zyngines = {}  # Map of instantiated engines, indexed by engine code
         self.processors = {}  # Dictionary of processor objects indexed by UID
-        self.active_chain = None  # Active chain object => This should NEVER be None!!!
+        # Active chain object. Once the main chain exists it's NEVER None and always one of self.chains,
+        # except while a chain is being removed. See check_active_chain()
+        self.active_chain = None
         self.active_midi_chain = None # Chain currently receiving active MIDI input
         self._pinned_chains = 1 # Quantity of pinned chains (shown pinned to right edge of mixer in UI)
 
@@ -417,7 +419,8 @@ class zynthian_chain_manager:
         chain_id : ID of chain to remove
         stop_engines : True to stop unused engines
         fast_refresh : False to trigger slow autoconnect (Default: Fast autoconnect)
-        Returns : True on success
+        Returns : True on success. False if chain_id doesn't exist (nothing changes)
+        After : The active chain is one of the remaining chains. The main chain is always there
         """
 
         if chain_id not in self.chains:
@@ -482,6 +485,7 @@ class zynthian_chain_manager:
             if chain_pos + 1 >= len(self.chains):
                 chain_pos -= 1
             self.set_active_chain_by_index(chain_pos)
+        self.check_active_chain()
 
         # Disable launcher sequences if not used by other chain
         if midi_chan is not None:
@@ -591,17 +595,32 @@ class zynthian_chain_manager:
     # --- Chain getter functions ---
 
     def get_active_chain(self):
-        """Get the active chain object or None if no active chain
+        """Get the active chain object
 
-        Returns: Chain object or None on failure
+        Returns: Chain object. It's never None once the main chain exists
         """
 
         return self.active_chain
 
-    def get_active_chain_index(self):
-        """Get the active chain object or None if no active chain
+    def check_active_chain(self):
+        """Check the rule: the active chain is never None and it's one of the existing chains
 
-        Returns: Chain object or None on failure
+        A broken rule is logged as an error. Nothing is changed.
+        Returns : True if the rule holds
+        """
+
+        if any(chain is self.active_chain for chain in self.chains.values()):
+            return True
+        if self.active_chain is None:
+            logging.error("The active chain is None!")
+        else:
+            logging.error(f"The active chain {self.active_chain.chain_id} is not one of the chains {list(self.chains)}!")
+        return False
+
+    def get_active_chain_index(self):
+        """Get the index of the active chain from its displayed order
+
+        Returns: Index of the active chain
         """
 
         return self.get_chain_index(self.active_chain.chain_id)
@@ -1027,7 +1046,9 @@ class zynthian_chain_manager:
         """Select the active chain
 
         chain_id : ID of chain (Default: Reassert current active channel)
-        Returns : ID of active chain
+        Before : There is at least one chain
+        Returns : ID of active chain. If chain_id doesn't exist, it's the first chain
+        After : The active chain is one of the existing chains
         """
 
         if chain_id is None:
@@ -1058,6 +1079,7 @@ class zynthian_chain_manager:
                 except Exception as e:
                     logging.error(e)
 
+        self.check_active_chain()
         return self.active_chain.chain_id
 
     def set_active_chain_by_object(self, chain_object):

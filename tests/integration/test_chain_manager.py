@@ -4,6 +4,8 @@ Chain bookkeeping that the UI relies on: order and navigation, MIDI channels, an
 ("howl-round") detection used before connecting one chain into another.
 """
 
+import random
+
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -73,6 +75,84 @@ def test_next_and_previous_chain_stop_at_the_ends(cm):
     assert cm.next_chain() == 0
     assert cm.next_chain() == 0                          # no wrap-around
     assert cm.previous_chain(5) == 1                     # clamped to the first
+
+
+
+# --- the active chain is never None and always one of the chains ------------------------------------------------
+def test_active_chain_after_removing_the_active_one(cm):
+    for cid in (1, 2, 3):
+        add(cm, cid, cid)
+    cm.set_active_chain_by_id(2)
+    assert cm.remove_chain(2)
+    assert cm.active_chain is cm.chains[3]               # the one that takes its place
+    assert cm.remove_chain(3)
+    assert cm.active_chain is cm.chains[1]               # the last one before main
+    assert cm.remove_chain(1)
+    assert cm.active_chain is cm.chains[0]
+    assert cm.check_active_chain()
+
+
+def test_active_chain_does_not_change_when_other_chain_is_removed(cm):
+    for cid in (1, 2):
+        add(cm, cid, cid)
+    cm.set_active_chain_by_id(2)
+    cm.remove_chain(1)
+    assert cm.active_chain is cm.chains[2]
+
+
+def test_active_chain_after_removing_all_the_chains(cm):
+    for cid in (1, 2):
+        add(cm, cid, cid)
+    cm.remove_all_chains()
+    assert list(cm.chains) == [0]
+    assert cm.active_chain is cm.chains[0]
+
+
+def test_selecting_an_unknown_chain_selects_an_existing_one(cm):
+    add(cm, 1, 1)
+    assert cm.set_active_chain_by_id(42) in cm.chains
+    assert cm.check_active_chain()
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_active_chain_rule_holds_after_any_sequence_of_changes(cm, seed):
+    rnd = random.Random(seed)
+    for _ in range(40):
+        action = rnd.choice(("add", "add", "remove", "move", "select", "next", "previous"))
+        cid = rnd.randrange(8)
+        if action == "add" and cid not in cm.chains:
+            cm.add_chain(cid, midi_chan=cid)
+        elif action == "remove":
+            cm.remove_chain(cid)
+        elif action == "move":
+            cm.move_chain(cid, rnd.randrange(8))
+        elif action == "select":
+            cm.set_active_chain_by_id(cid)
+        elif action == "next":
+            cm.next_chain()
+        elif action == "previous":
+            cm.previous_chain()
+        assert any(chain is cm.active_chain for chain in cm.chains.values()), action
+        assert list(cm.chains)[-1] == 0                  # main is always there, the last one
+
+
+def test_check_active_chain_logs_a_broken_rule(cm, caplog):
+    add(cm, 1, 1)
+    cm.set_active_chain_by_id(1)
+    good = cm.active_chain
+    try:
+        cm.active_chain = None
+        assert not cm.check_active_chain()
+        assert "active chain is None" in caplog.text
+        cm.active_chain = object.__new__(type(good))     # a chain that is not in the list
+        cm.active_chain.chain_id = 99
+        assert not cm.check_active_chain()
+        assert "active chain 99 is not one of the chains" in caplog.text
+    finally:
+        cm.active_chain = good
+    caplog.clear()
+    assert cm.check_active_chain()
+    assert not caplog.text
 
 
 # --- MIDI channels ------------------------------------------------------------------------------------------
