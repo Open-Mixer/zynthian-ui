@@ -493,7 +493,7 @@ class zynthian_controller:
         if self.is_logarithmic and self.value_range:
             log_val = math.log10((9 * self.value - (10 * self.value_min - self.value_max)) / self.value_range)
             log_val = min(1, max(0, log_val + val * factor))
-            self.set_value((math.pow(10, log_val) * self.value_range + (10 * self.value_min - self.value_max)) / 9)
+            self.set_value((math.pow(10, log_val) * self.value_range + (10 * self.value_min - self.value_max)) / 9, send)
         else:
             self.set_value(self.value + val * factor, send)
         return True
@@ -796,7 +796,7 @@ class zynthian_controller:
                 if dval > 0:
                     value = self.value * (1 + dval/10)
                 else:
-                    value = self.value / (1 + dval/10)
+                    value = self.value / (1 - dval/10)
             elif self.is_toggle:
                 if self.midi_cc_momentary_switch:
                     if dval > 0:

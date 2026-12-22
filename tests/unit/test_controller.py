@@ -301,6 +301,27 @@ def test_logarithmic_nudge_moves_monotonically():
     assert c.value < before < mid
 
 
+@pytest.mark.parametrize("steps", [1, 5, 9, 10, 11, 63])
+def test_logarithmic_control_follows_a_relative_knob(steps):
+    """Up raises the value, down lowers it, at any speed; the same turn back returns to the start."""
+    c = make({"value_min": 1.0, "value_max": 100000.0, "value": 1000.0, "is_logarithmic": True})
+    c.midi_cc_mode = 1  # relative: 64 is rest
+    c.midi_control_change(64 - steps)
+    assert c.value < 1000.0
+    c.midi_control_change(64 + steps)
+    assert c.value == pytest.approx(1000.0)
+    c.midi_control_change(64 + steps)
+    assert c.value > 1000.0
+
+
+def test_logarithmic_nudge_does_not_send_when_told_not_to(monkeypatch):
+    c = make({"value_min": 1.0, "value_max": 1000.0, "value": 100.0, "is_logarithmic": True})
+    sent = []
+    monkeypatch.setattr(c, "send_value", lambda send=True: sent.append(send))
+    c.nudge(1, send=False)
+    assert sent == [False]
+
+
 def test_path_controller_nudge_requests_file_selector(monkeypatch):
     mod = module()
     sent = []
