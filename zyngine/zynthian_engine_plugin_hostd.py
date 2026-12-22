@@ -1344,6 +1344,11 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                     # its check refused it: the refused pin's own refusal, as the add of it says from now on
                     raise plugin_hostd_error(BAR_REFUSED, line)
                 raise plugin_hostd_waiting(WAITING_TEXT)
+        if name is None and not zynautoconnect.is_running():
+            # the key is on the worker's client; nothing of ours is connected to read it
+            logging.error("plugin-hostd instance %s: zynautoconnect not running, so its JACK client is not read for the "
+                          "instance key", self.instance)
+            return f"effect_{self.instance}"
         if name is None:
             logging.error("plugin-hostd instance %s: no JACK client carries its instance key; is the worker older than "
                           "the protocol, or the server one that keeps no metadata?", self.instance)
