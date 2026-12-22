@@ -1881,6 +1881,27 @@ class test_snapshot_restore(plugin_hostd_case):
                          "the plugin plays the file's values, not the preset's")
         self.assertEqual({s: again.controllers_dict[s].value for s in self.LOADED}, self.LOADED)
 
+    def test_a_patch_property_at_its_default_is_not_given_back_and_one_that_was_set_is(self):
+        """Surge XT on the Pi, 2026-12-22: its 775 parameters are patch properties, it reports none of them, so each
+        reads as its declared default, 0. A snapshot that held those zeros and was opened played at -240 dBFS where the
+        same preset chosen by hand played at -21.9. A control port's default is a value like any other."""
+        prop = lambda symbol: {"symbol": symbol, "name": symbol, "is_path": False, "uri": "urn:test:noisemaker:" + symbol}
+        with mock.patch.dict(LV2_PORTS, {self.URI: [prop("volume"), prop("osc1tune")]}):
+            fake = self.noisemaker(ledger=True)
+            proc = self.add(self.chain(), "PH/NoiseMaker")
+            controllers = proc.controllers_dict
+            volume, port = controllers["volume"].value_default, controllers["transpose"].value_default
+            fake.played[1000]["volume"] = 0.8  # what the plugin plays and does not say
+            fake.played[1000]["transpose"] = 0.9
+            proc.set_state({"controllers": {"volume": {"value": volume}, "transpose": {"value": port}, "osc1tune": {"value": 0.514}}})
+            self.assertEqual(fake.played[1000]["volume"], 0.8, "the default of a property says nothing: it is not sent")
+            self.assertEqual(fake.played[1000]["osc1tune"], 0.514, "a property the file sets is")
+            self.assertEqual(fake.played[1000]["transpose"], port, "and a control port's default is")
+            for lines in (proc.engine.param_lines(), proc.engine.replay_lines(), proc.engine.replay_lines(bulk=True)):
+                words = " ".join(lines).split()
+                self.assertNotIn("volume", words, "nor is it given to a daemon that is replaced")
+                self.assertIn("transpose", words)
+
     def test_a_jalv_snapshots_preset_url_of_a_moved_bundle_loads_the_entrys_own_and_is_saved_by_it(self):
         """A snapshot saved under jalv names an LV2 preset by the bundle's file URL of the time; the bundle moved
         (/usr/local/lib/lv2 to /zynthian/zynthian-plugins/lv2 on the Pi) and plugin-hostd refuses the URL

@@ -1772,6 +1772,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         self.zctrls = {}
         self.path_zctrls = {}  # symbol => the controller of a plugin's file property (a sample, a kit, an SFZ), see Files below
         self.path_uris = {}  # symbol => the URI of that patch property, from the plugin's TTL
+        self.property_symbols = set()  # the parameters that are patch properties, see unknown_value
         self.labels = {}
         self._ctrls = []
         self._ctrl_screens = []
@@ -1833,6 +1834,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
             self.compare_settled = self.compare_values()
             self.generate_ctrl_screens(self.zctrls)
             self.path_zctrls = self.build_path_controllers()
+            self.property_symbols = self.lv2_property_symbols()
             self.generate_ctrl_screens(self.path_zctrls)
             self.set_drawn_view()
             if self.pending_state:
@@ -2193,15 +2195,34 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         """Every value the instance holds, as the lines that put it in the daemon: the files, the parameters (one
         param_set_many when bulk), the bypass."""
         lines = self.path_lines()
-        params = [z for z in self.zctrls.values() if z is not self.bypass_zctrl]
+        params = [z for z in self.zctrls.values() if z is not self.bypass_zctrl and not self.unknown_value(z)]
         if bulk and params:
             lines.append(command("param_set_many", self.instance, *(word for z in params for word in (z.symbol, z.value))))
             return lines + [self.value_line(z) for z in self.zctrls.values() if z is self.bypass_zctrl]
-        return lines + [self.value_line(zctrl) for zctrl in self.zctrls.values()]
+        return lines + [self.value_line(z) for z in self.zctrls.values() if not self.unknown_value(z)]
 
     def param_lines(self):
         """One param_set per parameter, the way every daemon takes them."""
-        return [self.value_line(z) for z in self.zctrls.values() if z is not self.bypass_zctrl]
+        return [self.value_line(z) for z in self.zctrls.values()
+                if z is not self.bypass_zctrl and not self.unknown_value(z)]
+
+    def unknown_value(self, zctrl):
+        """True when what the controller holds says nothing of what the plugin plays: a patch property at its declared
+        default. The value of a control port is the host's, a patch property's is the plugin's own, and a plugin that does
+        not report it (Surge XT, 775 properties, every one with a default of 0) reads as the default whatever its patch.
+        Given back all together those are not its values: Global Volume 0 and the rest, a silent plugin."""
+        return zctrl.symbol in self.property_symbols and zctrl.value == zctrl.value_default
+
+    def lv2_property_symbols(self):
+        """The symbols of the LV2 plugin's parameters that are patch properties, not control ports (zynthian_lv2 gives
+        those their URI); none for a CLAP plugin."""
+        if not self.is_lv2():
+            return set()
+        try:
+            return {p["symbol"] for p in self.lv2_ports() if p.get("uri") and not p.get("is_path")}
+        except Exception as e:
+            log_once(("properties", self.plugin_uri), "no patch properties read for %s: %s", self.plugin_uri, e)
+            return set()
 
     def assert_values(self):
         """Put every value the controllers hold in the daemon, whatever it answered for them (value_lines)."""
@@ -2221,7 +2242,7 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
 
     def set_state_post(self, processor):
         """After a snapshot or ZS3 restore (zynthian_processor.set_state): the file's values are the truth, and they are
-        asserted on the daemon. A controller sends its value only when it differs from the one it holds, and what it
+        asserted on the daemon (but unknown_value). A controller sends its value only when it differs from the one it holds, and what it
         holds then is the daemon's answer after the preset's load, which need not be what the plugin plays: a state the
         file carried landed the same value before the preset reset the plugin, and the file's value was never sent."""
         self.assert_values()
