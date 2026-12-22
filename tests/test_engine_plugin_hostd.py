@@ -164,7 +164,8 @@ class plugin_hostd_case(unittest.TestCase):
         harness.stand_in(self)
         # The catalogue makes the PH entries the tests add, from jalv's LV2 ones and the CLAP scan
         self.info = {"JV/Amp": lv2_info("Amp", "urn:test:amp"), "JV/NoPin": lv2_info("NoPin", "urn:test:nopin"),
-                     "JV/Big": lv2_info("Big", "urn:test:big")}
+                     "JV/Big": lv2_info("Big", "urn:test:big"),
+                     "JV/NoiseMaker": lv2_info("NoiseMaker", "urn:test:noisemaker", "MIDI Synth")}
         cat.add_catalogue(self.info, clap=cat.scanned_plugins(CLAP_SCAN), binary=FAKE)
         # The graph as a worker leaves it after a chain: a member it runs in the head's client has no port
         sys.modules["zynautoconnect"].get_ports.return_value = []
@@ -226,6 +227,20 @@ class plugin_hostd_case(unittest.TestCase):
                 return f.read().splitlines()
         except FileNotFoundError:
             return []
+
+    def lv2_amp_presets(self, my_data):
+        """The cache Zynthian keeps for the LV2 Amp: two banks of its bundle and one of the user's, saved under jalv."""
+        user = f"file://{my_data}/presets/lv2/Amp.presets.lv2/"
+        LV2_PRESETS["Amp"] = {
+            "Bundle A": {"bank_url": None, "presets": [{"label": "Loud_Lead", "url": "urn:test:amp#loud"}]},
+            "Bundle B": {"bank_url": "urn:test:amp#bank-b", "presets": [{"label": "clean", "url": "urn:test:amp#clean"}]},
+            "Mine": {"bank_url": user + "Mine", "presets": [{"label": "Gig", "url": user + "Gig.ttl"}]},
+        }
+        self.addCleanup(LV2_PRESETS.clear)
+        amp = fake_plugins["urn:test:amp"]
+        self.addCleanup(amp.__setitem__, "presets", amp["presets"])
+        amp["presets"] = [("urn:test:amp#loud", "Loud Lead", {"gain": 6.0}), (user + "Gig.ttl", "Gig", {"gain": -2.0})]
+        return user
 
     def journal(self):
         try:
@@ -658,20 +673,6 @@ class test_processor(plugin_hostd_case):
             logging.warning("end")
         self.assertEqual(len(logs.records), 2, "NO_PRESET_LIST is logged once")
         self.assertIn("reply.plugin-hostd.no-preset-list", logs.output[0])
-
-    def lv2_amp_presets(self, my_data):
-        """The cache Zynthian keeps for the LV2 Amp: two banks of its bundle and one of the user's, saved under jalv."""
-        user = f"file://{my_data}/presets/lv2/Amp.presets.lv2/"
-        LV2_PRESETS["Amp"] = {
-            "Bundle A": {"bank_url": None, "presets": [{"label": "Loud_Lead", "url": "urn:test:amp#loud"}]},
-            "Bundle B": {"bank_url": "urn:test:amp#bank-b", "presets": [{"label": "clean", "url": "urn:test:amp#clean"}]},
-            "Mine": {"bank_url": user + "Mine", "presets": [{"label": "Gig", "url": user + "Gig.ttl"}]},
-        }
-        self.addCleanup(LV2_PRESETS.clear)
-        amp = fake_plugins["urn:test:amp"]
-        self.addCleanup(amp.__setitem__, "presets", amp["presets"])
-        amp["presets"] = [("urn:test:amp#loud", "Loud Lead", {"gain": 6.0}), (user + "Gig.ttl", "Gig", {"gain": -2.0})]
-        return user
 
     def test_an_lv2_and_a_clap_plugin_show_the_same_banks_and_menu_shape(self):
         self.serve()
@@ -1830,6 +1831,79 @@ class test_snapshot(plugin_hostd_case):
         self.assertEqual(len(logs.output), 2)
         self.assertIn("parameters and presets only", logs.output[0])
         self.assertEqual(proc.get_state()["controllers"]["gain"]["value"], 0.0)
+
+
+class test_snapshot_restore(plugin_hostd_case):
+    """A snapshot saved under PH comes back with the values it was saved with. The numbers are zss_compare.py's on the
+    Pi bench, 2026-12-21: the snapshot loaded gave TAL NoiseMaker (processor 2) volume 0.15 and these four choices; the
+    UI's save of it read 0 for the four, and its reload sounded at the preset's level, not at volume 0.15."""
+
+    URI = "urn:test:noisemaker"
+    PRESET = ["urn:test:noisemaker#preset001", None, "Startup Juno", "None"]
+    LOADED = {"volume": 0.15, "filtertype": 0.18110236220472442, "osc1tune": 0.514, "osc2waveform": 0.5, "transpose": 0.54}
+
+    def noisemaker(self, **kw):
+        """The fake serving NoiseMaker as omx-panel describes TAL NoiseMaker: four choices of fractional values."""
+        LV2_PRESETS["NoiseMaker"] = {"Bundle": {"bank_url": None, "presets": [{"label": self.PRESET[2], "url": self.PRESET[0]}]}}
+        self.addCleanup(LV2_PRESETS.clear)
+        return self.serve(descriptors={**self.auto, self.URI: os.path.join(FIXTURES, "noisemaker.descriptor.json")}, **kw)
+
+    def loaded_state(self):
+        return {"preset_info": list(self.PRESET), "controllers": {s: {"value": v} for s, v in self.LOADED.items()}}
+
+    def test_a_snapshot_saves_the_controller_values_it_loaded_fractions_of_a_choice_included(self):
+        fake = self.noisemaker()
+        proc = self.add(self.chain(), "PH/NoiseMaker")
+        proc.set_state(self.loaded_state())
+        saved = proc.get_state()["controllers"]
+        self.assertEqual({s: saved[s]["value"] for s in self.LOADED}, self.LOADED,
+                         "what the save holds is what was loaded (zss_compare.py: differing 0)")
+        self.assertEqual({s: fake.params[1000][s] for s in self.LOADED}, self.LOADED, "and the plugin was given them")
+        self.assertEqual(proc.controllers_dict["filtertype"].get_value2label(), "LP 12dB", "a fraction shows its nearest choice")
+
+    def test_a_saved_snapshot_restores_its_values_whatever_the_daemon_answers_after_the_preset(self):
+        """The file is restored as zynthian_state_manager restores it: the engine's extended config (the plugin's state)
+        before the add, then the processor's state (the preset, then the controllers). The daemon of the Pi answers a
+        param_get after a preset_load with its ledger, not with the preset's values (ledger=True): the controllers then
+        hold the file's values already, send nothing, and the plugin stays at the preset."""
+        fake = self.noisemaker(ledger=True)
+        chain = self.chain()
+        proc = self.add(chain, "PH/NoiseMaker")
+        proc.set_state(self.loaded_state())
+        state = json.loads(json.dumps(proc.get_state()))
+        xconfig = json.loads(json.dumps(proc.engine.get_extended_config()))
+        self.assertEqual({s: state["controllers"][s]["value"] for s in self.LOADED}, self.LOADED)
+        again = self.add(chain, "PH/NoiseMaker", xconfig=xconfig)
+        self.assertEqual(again.jackname, "effect_1001")
+        again.set_state(state)
+        self.assertIn("preset_load 1001 urn:test:noisemaker#preset001", fake.lines)
+        self.assertEqual({s: fake.played[1001][s] for s in self.LOADED}, self.LOADED,
+                         "the plugin plays the file's values, not the preset's")
+        self.assertEqual({s: again.controllers_dict[s].value for s in self.LOADED}, self.LOADED)
+
+    def test_a_jalv_snapshots_preset_url_of_a_moved_bundle_loads_the_entrys_own_and_is_saved_by_it(self):
+        """A snapshot saved under jalv names an LV2 preset by the bundle's file URL of the time; the bundle moved
+        (/usr/local/lib/lv2 to /zynthian/zynthian-plugins/lv2 on the Pi) and plugin-hostd refuses the URL
+        (preset-uri-invalid). The PH entry loads the preset it lists under that name, by its own key, and saves that."""
+        fake = self.serve()
+        with tempfile.TemporaryDirectory() as my_data:
+            self.lv2_amp_presets(my_data)
+            proc = self.add(self.chain(), "PH/Amp")
+            proc.engine.my_data_dir = my_data
+            stale = "file:///usr/local/lib/lv2/Amp.lv2/Loud_Lead"
+            proc.set_state({"preset_info": [stale, None, "Loud Lead", "None"], "controllers": {}})
+            self.assertNotIn(f"preset_load 1000 {stale}", fake.lines, "a URL the entry does not list never reaches the daemon")
+            self.assertIn("preset_load 1000 urn:test:amp#loud", fake.lines, "the preset of that name, by the entry's own key")
+            self.assertEqual(proc.get_state()["preset_info"][0], "urn:test:amp#loud", "saved by its own identity")
+            self.assertEqual(proc.controllers_dict["gain"].value, 6.0)
+            gone = ["file:///usr/local/lib/lv2/Amp.lv2/Gone", None, "Gone", "None"]
+            with self.assertLogs(level=logging.WARNING) as logs:
+                proc.set_state({"preset_info": list(gone), "controllers": {}})
+                proc.set_state({"preset_info": list(gone), "controllers": {}})
+                logging.warning("end")
+            self.assertEqual(len([line for line in logs.output if "lists no preset" in line]), 1, "said once")
+            self.assertEqual([line for line in fake.lines if line.startswith("preset_load")], ["preset_load 1000 urn:test:amp#loud"],
+                             "a preset listed by neither key nor name is not sent")
 
 
 class test_below_bar(plugin_hostd_case):
