@@ -1044,10 +1044,19 @@ def watch_workers():
             follow_daemon()
 
 
+def connect_again():
+    """Connect the graph now, on a thread of its own: the feedback reader must go on reading meanwhile."""
+    zynautoconnect.request_midi_connect(True)
+    zynautoconnect.request_audio_connect(True)
+
+
 def placement_event(event, fields):
     """A feedback event that says the placement changed, on the feedback reader's thread: the map is stale, the watch
-    follows the daemon, and what shows the placement is told. Nothing is asked of the daemon here."""
+    follows the daemon, and what shows the placement is told. Nothing is asked of the daemon here. A respawned worker
+    is a new JACK client with no connection, whether or not its plugin is in a run, so it is wired again."""
     logging.debug("plugin-hostd %s %s", event, " ".join(fields))
+    if event == "worker_respawned":
+        threading.Thread(target=connect_again, name="plugin-hostd reconnect", daemon=True).start()
     daemon.placement.invalidate()
     daemon.moved.set()
     zynsigman.send_queued(zynsigman.S_PLUGIN_HOSTD, zynsigman.SS_PLUGIN_HOSTD_PLACEMENT, event=event, fields=fields)

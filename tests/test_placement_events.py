@@ -97,6 +97,34 @@ class test_events(events_case):
         self.assertTrue(m.differs(1), "the plan still says grouped, the daemon runs the member alone")
 
 
+class test_a_worker_that_came_back_is_wired_again(events_case):
+    """A respawned worker is a new JACK client under the old name: its ports carry no connection until autoconnect runs.
+    A plugin in a worker of its own is in no run, so follow_daemon never sees it."""
+
+    def setUp(self):
+        super().setUp()
+        self.ac = sys.modules["zynautoconnect"]
+        self.fake = self.serve(feedback=True)
+        self.engine = self.add(self.chain(), CLAP)
+        self.assertFalse(ph.daemon.runs, "one plugin alone: no run, so no watch")
+        wait_for(lambda: self.fake.feedback is not None, "the feedback port taken")
+        self.ac.request_audio_connect.reset_mock()
+        self.ac.request_midi_connect.reset_mock()
+
+    def test_its_audio_and_midi_are_connected_at_once(self):
+        self.fake.emit("worker_died w1000 4242 signal:9 1000")
+        self.fake.emit("worker_respawned w1000 4243 1 20")
+        wait_for(lambda: self.ac.request_audio_connect.called and self.ac.request_midi_connect.called, "the connect")
+        self.ac.request_audio_connect.assert_called_once_with(True)
+        self.ac.request_midi_connect.assert_called_once_with(True)
+
+    def test_a_death_alone_connects_nothing(self):
+        self.fake.emit("worker_died w1000 4242 signal:9 1000")
+        wait_for(lambda: ph.daemon.placement.stale, "the event")
+        time.sleep(0.2)
+        self.ac.request_audio_connect.assert_not_called()
+
+
 class test_no_poll_where_there_are_events(events_case):
 
     def test_with_the_feedback_port_taken_nothing_is_asked_without_an_event(self):
