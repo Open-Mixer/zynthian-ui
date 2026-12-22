@@ -455,6 +455,15 @@ class zynthian_controller:
             return False
 
     def nudge(self, val, send=True, fine=False):
+        """Move the value some steps
+
+        val : Number of steps. Positive to raise the value, negative to lower it
+        send : False to change the value without sending it to the engine
+        fine : True to use the fine step
+        Returns : True if handled. False if there is nothing to do
+        After : The value is between value_min and value_max
+        """
+
         if self.is_nudge_trigger():
             # One firing per step, up or down (capped, so a fast spin does not queue a long burst)
             if not val:
@@ -550,7 +559,32 @@ class zynthian_controller:
         else:
             self.value = val
 
+    def check_value(self):
+        """Check the rule: the value of a control is a number between value_min and value_max
+
+        A broken rule is logged as an error. Nothing is changed.
+        Paths and controls without range are not checked.
+        Returns : True if the rule holds
+        """
+
+        if self.is_path or self.value_min is None or self.value_max is None:
+            return True
+        try:
+            if self.value_min <= self.value <= self.value_max:  # It's False for NaN too
+                return True
+        except TypeError:
+            pass
+        logging.error(f"Controller '{self.symbol}': value {self.value} is not between {self.value_min} and {self.value_max}!")
+        return False
+
     def set_value(self, val, send=True):
+        """Set the value, limited to the control's range
+
+        val : New value. It can be a label too
+        send : False to change the value without sending it to the engine
+        After : The value is between value_min and value_max. See check_value()
+        """
+
         if self.readonly:
             return
         if self.is_trigger:
@@ -566,6 +600,7 @@ class zynthian_controller:
         self._set_value(val)
         if old_val == self.value:
             return
+        self.check_value()
         self.send_value(send)
         self.is_dirty = True
 

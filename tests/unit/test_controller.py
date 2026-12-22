@@ -1,5 +1,7 @@
 """zyngine.zynthian_controller: value model, scaling, toggles, labels, MIDI output."""
 
+import random
+
 import pytest
 
 import sys
@@ -312,6 +314,51 @@ def test_logarithmic_control_follows_a_relative_knob(steps):
     assert c.value == pytest.approx(1000.0)
     c.midi_control_change(64 + steps)
     assert c.value > 1000.0
+
+
+KINDS = {
+    "integer": {"value_min": 0, "value_max": 127, "value": 64},
+    "float": {"value_min": -1.0, "value_max": 1.0, "value": 0.0},
+    "logarithmic": {"value_min": 20.0, "value_max": 20000.0, "value": 1000.0, "is_logarithmic": True},
+    "toggle": {"value_min": 0, "value_max": 1, "value": 0, "is_toggle": True},
+    "ticks": {"labels": ["a", "b", "c"], "ticks": [0, 5, 10], "value": 5},
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("seed", range(5))
+def test_value_is_always_in_its_range(kind, seed):
+    """Any sequence of moves, from the screen or from a relative knob, leaves the value in the control's range"""
+    rnd = random.Random(seed)
+    c = make(dict(KINDS[kind]))
+    for _ in range(200):
+        match rnd.randrange(3):
+            case 0:
+                c.nudge(rnd.randint(-70, 70), fine=rnd.random() < 0.5)
+            case 1:
+                c.midi_cc_mode = 1  # relative: 64 is rest
+                c.midi_control_change(rnd.randrange(128))
+            case 2:
+                c.set_value(rnd.uniform(-30000, 30000))
+        assert c.value_min <= c.value <= c.value_max
+        assert c.check_value()
+
+
+@pytest.mark.parametrize("bad", [float("nan"), 101, -1, None])
+def test_check_value_logs_a_broken_rule_and_changes_nothing(bad, caplog):
+    c = make({"value_min": 0, "value_max": 100, "value": 25, "name": "x"})
+    assert c.check_value()
+    assert not caplog.text
+    c.value = bad
+    assert not c.check_value()
+    assert c.value is bad
+    assert "is not between 0 and 100" in caplog.text
+
+
+def test_set_value_logs_a_value_that_is_not_a_number(caplog):
+    c = make({"value_min": 0.0, "value_max": 1.0, "value": 0.5})
+    c.set_value(float("nan"))
+    assert "is not between" in caplog.text
 
 
 def test_logarithmic_nudge_does_not_send_when_told_not_to(monkeypatch):
