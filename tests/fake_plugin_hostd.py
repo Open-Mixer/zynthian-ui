@@ -52,6 +52,14 @@ PLUGINS = {
                        "patch": ("http://sfztools.github.io/sfizz:sfzfile",)},
     "urn:test:big": {"params": {f"p{i}": ("Hz", "linear", 0.0, 100.0, 10.0) for i in range(10)},
                      "info": False, "presets": None},
+    # a synth whose descriptor (tests/fixtures/plugin_hostd/noisemaker.descriptor.json) calls four of its controls choices
+    # with values that are fractions of the travel, as omx-panel describes TAL NoiseMaker's; the preset is its first
+    "urn:test:noisemaker": {"params": {"volume": ("-", "linear", 0.0, 1.0, 0.408), "filtertype": ("-", "linear", 0.0, 0.865, 0.0),
+                                       "osc1tune": ("-", "linear", 0.0, 1.0, 0.5), "osc2waveform": ("-", "linear", 0.0, 0.875, 0.0),
+                                       "transpose": ("-", "linear", 0.0, 1.0, 0.335)},
+                            "info": False,
+                            "presets": [("urn:test:noisemaker#preset001", "Startup Juno",
+                                         {"volume": 0.504, "filtertype": 0.14, "osc1tune": 0.5, "osc2waveform": 0.375, "transpose": 0.335})]},
 }
 
 
@@ -59,7 +67,7 @@ class fake_plugin_hostd:
 
     def __init__(self, port, journal=None, descriptors=None, mod_host=False, planner=False, grouping=False,
                  group_max=8, verdicts=None, estimator=False, hello=False, bulk=False, stale_tags=False,
-                 hello_reply="resp -902", panels=None, placement=True, feedback=False, ump=False):
+                 hello_reply="resp -902", panels=None, placement=True, feedback=False, ump=False, ledger=False):
         self.port = port
         self.ump = ump  # started with OMX_CLAP_UMP_INPUT=alsa: note_input names a sequencer port, not midi_in
         self.journal = journal
@@ -69,7 +77,12 @@ class fake_plugin_hostd:
         self.instances = {}  # instance => uri
         self.curves = {}  # (instance, display) => the terms of its curve_bind, see verb_curve_bind
         self.monitors = []  # (instance, output) of each monitor_output
-        self.params = {}  # instance => {symbol: value}
+        self.params = {}  # instance => {symbol: value}, what param_get answers
+        # instance => {symbol: value} the plugin plays. The same as params, unless ledger: then a preset_load changes
+        # what the plugin plays and not what param_get answers, which is the daemon's own ledger of the values the
+        # protocol set or loaded as state (the plugin-hostd the Pi runs answers so after a preset, 2026-12-21)
+        self.played = {}
+        self.ledger = ledger
         self.patches = {}  # instance => {property uri: the file the plugin was given}
         self.bypass = {}
         self.bypassed = set()  # instances held with no worker (UNQUALIFIED plugins until accepted)
@@ -245,7 +258,7 @@ class fake_plugin_hostd:
             except ValueError:
                 return f"resp -902 {position}"
         for symbol, value in zip(pairs[::2], pairs[1::2]):
-            self.params[n][symbol] = float(value)
+            self.params[n][symbol] = self.played[n][symbol] = float(value)
         return "resp 0"
 
     def handle(self, line):
@@ -451,6 +464,7 @@ class fake_plugin_hostd:
             return placed[1]
         self.instances[n] = uri
         self.params[n] = {s: p[4] for s, p in PLUGINS[uri]["params"].items()}
+        self.played[n] = dict(self.params[n])
         self.patches[n] = {}
         if uri in self.UNQUALIFIED and uri not in getattr(self, "accepted", set()):
             self.bypassed.add(n)
@@ -503,7 +517,7 @@ class fake_plugin_hostd:
         n = int(instance)
         if n not in self.instances:
             return "resp -3"
-        del self.instances[n], self.params[n], self.patches[n]
+        del self.instances[n], self.params[n], self.played[n], self.patches[n]
         self.bypassed.discard(n)
         for chain, members in list(self.chains.items()):
             if n in members:
@@ -568,7 +582,7 @@ class fake_plugin_hostd:
         n = int(instance)
         if symbol not in self.params[n]:
             return "resp -103"
-        self.params[n][symbol] = float(value)
+        self.params[n][symbol] = self.played[n][symbol] = float(value)
         return "resp 0"
 
     def verb_param_get(self, instance, symbol):
@@ -632,13 +646,18 @@ class fake_plugin_hostd:
                 doc = json.load(f)
             if doc["plugin"]["id"] != self.instances[int(instance)]:
                 return "resp -104 PRESET_PLUGIN_CHANGED"
-            self.params[int(instance)].update({p["symbol"]: p["value"] for p in doc["params"]})
-            return "resp 0"
+            return self.preset_values(int(instance), {p["symbol"]: p["value"] for p in doc["params"]})
         for k, _, values in self.plugin(instance)["presets"] or []:
             if k == key:
-                self.params[int(instance)].update(values)
-                return "resp 0"
+                return self.preset_values(int(instance), values)
         return "resp -523"
+
+    def preset_values(self, n, values):
+        """A preset's values reach the plugin; the daemon's answers follow unless it keeps a ledger (see played)."""
+        self.played[n].update(values)
+        if not self.ledger:
+            self.params[n].update(values)
+        return "resp 0"
 
     NOTES = ("clap:/usr/lib/clap/test.clap#org.test.synth",)  # the plugins that take notes
 
@@ -729,7 +748,9 @@ class fake_plugin_hostd:
             n = int(name.split("_", 1)[1].split(".", 1)[0])
             if n in self.params:
                 with open(os.path.join(directory, name)) as f:
-                    self.params[n].update(json.load(f))
+                    values = json.load(f)
+                self.params[n].update(values)
+                self.played[n].update(values)
         return "resp 0"
 
     def verb_quit(self):

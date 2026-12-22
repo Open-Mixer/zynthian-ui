@@ -1552,6 +1552,15 @@ def symbol_of(param):
     return param if isinstance(param, str) else f"p{param}"
 
 
+def integral(*numbers):
+    """True when every number given is a whole one (None is no number). Only such a travel makes an integer
+    controller: zynthian_controller keeps an integer controller's value with int(), which makes 0.514 into 0."""
+    try:
+        return all(float(n).is_integer() for n in numbers if n is not None)
+    except (TypeError, ValueError):
+        return False
+
+
 def declared_family(panel):
     """The family the plugin's own panel (own_panel's file) declares, None when it declares none."""
     try:
@@ -2164,7 +2173,12 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         lines = [command("add", uri_word(self.plugin_uri), self.instance, *self.add_words())]
         if self.preset_key:
             lines.append(command("preset_load", self.instance, self.preset_key))
-        lines += self.path_lines()
+        return lines + self.value_lines(bulk)
+
+    def value_lines(self, bulk=False):
+        """Every value the instance holds, as the lines that put it in the daemon: the files, the parameters (one
+        param_set_many when bulk), the bypass."""
+        lines = self.path_lines()
         params = [z for z in self.zctrls.values() if z is not self.bypass_zctrl]
         if bulk and params:
             lines.append(command("param_set_many", self.instance, *(word for z in params for word in (z.symbol, z.value))))
@@ -2174,6 +2188,29 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
     def param_lines(self):
         """One param_set per parameter, the way every daemon takes them."""
         return [self.value_line(z) for z in self.zctrls.values() if z is not self.bypass_zctrl]
+
+    def assert_values(self):
+        """Put every value the controllers hold in the daemon, whatever it answered for them (value_lines)."""
+        if self.instance is None:
+            return
+        for line in self.value_lines(daemon.bulk_ok()):
+            try:
+                daemon.call(line, SLOW_TIMEOUT)
+            except plugin_hostd_error as e:
+                if line.startswith("param_set_many "):
+                    daemon.bulk_refused(e)
+                    daemon.replay_each(self.instance)
+                    continue
+                logging.error(f"plugin-hostd {e}")
+            except FAILURES as e:
+                logging.error(f"plugin-hostd {e}")
+
+    def set_state_post(self, processor):
+        """After a snapshot or ZS3 restore (zynthian_processor.set_state): the file's values are the truth, and they are
+        asserted on the daemon. A controller sends its value only when it differs from the one it holds, and what it
+        holds then is the daemon's answer after the preset's load, which need not be what the plugin plays: a state the
+        file carried landed the same value before the preset reset the plugin, and the file's value was never sent."""
+        self.assert_values()
 
     def read_values(self, symbols):
         """{symbol: the daemon's text of its value, or None where it has none}: one param_get_many for a daemon of
@@ -2389,7 +2426,9 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                          "group_symbol": f"page{k}", "group_name": page_name, "display_priority": priority,
                          "value_min": o["min"], "value_max": o["max"], "value_default": o["default"],
                          "is_logarithmic": o["scale"] == "log",
-                         "is_integer": o["scale"] == "stepped"}
+                         # a stepped travel over whole numbers only: zynthian_controller truncates an integer
+                         # controller's value (int(0.514) is 0), and a plugin's steps may be fractions of its travel
+                         "is_integer": o["scale"] == "stepped" and integral(o["min"], o["max"], o["default"], travel.get("step"))}
                 kind = "trigger" if symbol in triggers else meta.get("kind")
                 if o["scale"] in ("linear", "log") and kind not in ("toggle", "choice", "trigger"):
                     # the position law is the contract's; only these controllers follow it
@@ -2403,7 +2442,10 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
                     zopts.update(is_toggle=True, is_integer=True, value_min=0, value_max=1, labels=["off", "on"],
                                  ticks=[0, 1], value_default=int(bool(meta.get("default"))))
                 elif meta.get("kind") == "choice" and meta.get("values"):
-                    zopts.update(labels=meta.get("labels") or meta["ids"], ticks=meta["values"], is_integer=True,
+                    # a choice whose values are fractions of the travel (TAL NoiseMaker's filter types are 0, 0.05,
+                    # 0.14 ...) keeps them as they are: only whole-numbered values make an integer controller
+                    zopts.update(labels=meta.get("labels") or meta["ids"], ticks=meta["values"],
+                                 is_integer=integral(*meta["values"]),
                                  value_min=meta["values"][0], value_max=meta["values"][-1])
                     if meta.get("default") in meta.get("ids", []):
                         zopts["value_default"] = meta["values"][meta["ids"].index(meta["default"])]
@@ -2885,6 +2927,20 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         if preset and isinstance(preset[0], str) and preset[0].startswith(self.user_dir() + os.sep):
             self.edit_preset_file(preset[0], name=new_preset_name.strip())
 
+    def own_preset_key(self, preset):
+        """The key this engine loads `preset` by: the key given when the engine lists it; else the key of the preset it
+        lists under the same name, as a snapshot saved under jalv names an LV2 preset by its URL of the time (the bundle's
+        file URL, which moves with the bundle: a `file:///usr/local/lib/lv2/...` one is refused by plugin-hostd today);
+        None when it lists neither. A CLAP key is the worker's own and is taken as it is."""
+        key = preset[0]
+        if not self.is_lv2() or key.startswith(self.user_dir() + os.sep):
+            return key
+        listed = self.factory_presets() + self.user_presets()
+        if any(k == key for k, _ in listed):
+            return key
+        name = preset[2] if len(preset) > 2 else None
+        return next((k for k, n in listed if name and n == name), None)
+
     def set_file_preset(self, preset):
         """A file preset is the file: the property's controller takes it and the plugin is given it. None when the
         preset is no file of a browsed type."""
@@ -2900,10 +2956,20 @@ class zynthian_engine_plugin_hostd(zynthian_engine):
         done = self.set_file_preset(preset) if preset and isinstance(preset[0], str) else None
         if done is not None:
             return done
-        if not preset or not preset[0] or self.send(command("preset_load", self.instance, preset[0])) is None:
+        if not preset or not preset[0]:
             return False
-        self.preset_key = preset[0]
-        self.load_preset_files(preset[0])
+        key = self.own_preset_key(preset)
+        if key is None:
+            log_once(("preset-unlisted", self.nickname, preset[0]), "%s lists no preset %s (%s): not loaded",
+                     self.plugin_name, preset[0], preset[2] if len(preset) > 2 else "")
+            return False
+        if key != preset[0]:
+            # the entry is saved by its own identity from now on (processor.preset_info is this list)
+            preset[0] = key
+        if self.send(command("preset_load", self.instance, key)) is None:
+            return False
+        self.preset_key = key
+        self.load_preset_files(key)
         self.refresh_values()
         return True
 
