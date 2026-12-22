@@ -2027,6 +2027,20 @@ class test_a_plugin_waiting_for_its_check(plugin_hostd_case):
         self.assertEqual(proc.engine.jackname, "effect_1000", "a worker with no client keeps the old name")
         self.assertNotIn("remove", self.wire(), "it is a worker with no client, not a plugin waiting")
 
+    def test_no_client_while_zynautoconnect_is_not_running_says_so_not_that_the_key_is_missing(self):
+        """hosted_client answers None with no JACK client of its own (zynautoconnect not running): the worker's client
+        does carry the key, so the message names what is not running, not a key that is there."""
+        self.fake.UNQUALIFIED = set()
+        sys.modules["zynautoconnect"].hosted_client.side_effect = lambda instance: None
+        sys.modules["zynautoconnect"].is_running.return_value = False
+        with self.assertLogs(level=logging.ERROR) as logs:
+            proc = self.add(self.chain(), "PH/Amp")
+        said = [line for line in logs.output if "instance 1000" in line]
+        self.assertEqual(len(said), 1)
+        self.assertIn("zynautoconnect not running", said[0])
+        self.assertNotIn("no JACK client carries its instance key", said[0])
+        self.assertEqual(proc.engine.jackname, "effect_1000")
+
     def test_the_held_state_is_read_from_instance_info_not_inferred_from_worker_list(self):
         with mock.patch.dict(os.environ, {"ZYNTHIAN_PLUGIN_BAR": "qualified-only"}):
             with self.assertRaises(ph.plugin_hostd_waiting):
