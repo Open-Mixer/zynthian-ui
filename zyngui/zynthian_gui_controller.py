@@ -635,10 +635,16 @@ class zynthian_gui_controller(tkinter.Canvas):
         return
 
     def set_title(self, title):
+        """Show the controller's title
+
+        title : Text to show. It's split at case changes, except if the zctrl's camel_title is False
+        """
+
         if self.hidden:
             return
         self.title = title
-        self.set_text(self.label_title, title, self.title_width, self.title_height)
+        camel = getattr(self.zctrl, "camel_title", True)
+        self.set_text(self.label_title, title, self.title_width, self.title_height, camel)
 
     def calculate_value_font_size(self, val_text=None):
         if self.value_width < 10:

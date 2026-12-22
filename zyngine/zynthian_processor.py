@@ -678,13 +678,19 @@ class zynthian_processor:
     def build_ctrl_screen(self, ctrl_keys):
         """Build array of zynthian_controllers from list of keys
 
-        ctrl_keys : List of controller keys (symbols)
+        ctrl_keys : List of controller keys (symbols). None is an empty slot
+        Returns : List of zynthian_controller objects, in the order of ctrl_keys
+            An empty slot is None if the engine sets blank_slots. Otherwise it's skipped
+            An unknown key is logged and skipped
         TODO: This should be in UI
         """
 
         zctrls = []
+        blank_slots = getattr(self.engine, "blank_slots", False)
         for k in ctrl_keys:
-            if k:
+            if k is None and blank_slots:
+                zctrls.append(None)
+            elif k:
                 try:
                     zctrls.append(self.controllers_dict[k])
                 except:

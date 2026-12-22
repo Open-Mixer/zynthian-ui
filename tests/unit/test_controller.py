@@ -425,3 +425,21 @@ def test_get_state_reports_custom_midi_cc_range():
     c = make({"value_min": 0, "value_max": 100})
     c.midi_cc_val1 = 10
     assert c.get_state()["midi_cc_val1"] == 10
+
+
+# ---------------------------------------------------------------------------
+# camel_title: does the GUI split the title at case changes?
+# ---------------------------------------------------------------------------
+
+def test_camel_title_is_true_by_default():
+    assert make().camel_title is True
+    assert make({"name": "CutoffFreq"}).camel_title is True
+
+
+def test_camel_title_can_be_disabled_and_keeps_its_value():
+    c = make({"name": "Trim dB", "camel_title": False})
+    assert c.camel_title is False
+    c.set_options({"value": 3})                          # other options don't change it
+    assert c.camel_title is False
+    c.set_options({"camel_title": True})
+    assert c.camel_title is True

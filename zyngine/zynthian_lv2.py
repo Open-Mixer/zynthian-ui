@@ -1181,6 +1181,12 @@ def get_node_value(node):
 
 
 def get_plugin_ports(plugin_url):
+    """Get the controls of a plugin: its input control ports first, then its patch properties
+
+    plugin_url : URI of an installed plugin
+    Returns : List of dictionaries, one per control. Only patch properties have 'uri'
+    """
+
     wplugins = world.get_all_plugins()
     plugin = wplugins[plugin_url]
 
@@ -1474,6 +1480,7 @@ def get_plugin_ports(plugin_url):
             'is_integer': is_integer,
             'is_enumeration': is_enumeration,
             'is_logarithmic': is_logarithmic,
+            'uri': str(control),  # URI of the patch property. Ports don't have one
             'is_path': is_path,
             'path_file_types': path_file_types,
             'path_preload': path_preload,
