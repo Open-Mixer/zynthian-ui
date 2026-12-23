@@ -841,6 +841,7 @@ void setInterpolateCCDefaults();
 /** @brief  Select a scene
     @param  scene Index of scene
     @retval bool True if new scene created
+    @note   Precondition: not called from the JACK process callback, which already holds the lock that this waits for
 */
 bool setScene(uint8_t scene);
 

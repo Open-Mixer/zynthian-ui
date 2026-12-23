@@ -520,8 +520,12 @@ int onJackProcess(jack_nframes_t nFrames, void* /*pArgs*/) {
                 // MIDI song selection will change selected sequencer scene
                 uint8_t nSong = midiEvent.buffer[1];
                 DPRINTF("StepJackClient Select song %u\n", nSong);
-                if (nSong < g_seqMan.getNumScenes())
-                    setScene(nSong); //!@todo Restricted to existing scenes but may want to allow creating new scene
+                if (nSong < g_seqMan.getNumScenes()) {
+                    //!@todo Restricted to existing scenes but may want to allow creating new scene
+                    // The lock is already held here, so don't call setScene(), which would wait for it for ever
+                    g_seqMan.setScene(nSong);
+                    g_nScene = nSong;
+                }
                 break;
             }
             default:
