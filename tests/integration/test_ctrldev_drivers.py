@@ -143,11 +143,6 @@ KNOWN_BROKEN = {
         "pitch bend on a MIDI channel above 8 indexes fader_touch_active out of range (IndexError)"),
     "zynthian_ctrldev_korg_nanokontrol2": (IndexError,
         "a SysEx message that is not a nanoKONTROL2 dump makes the 7-bit decoder read past the end (IndexError)"),
-    "zynthian_ctrldev_akai_apc_key25_mk2_sooperlooper": (AssertionError,
-        "end() leaves the SooperLooper reconnection loop running: _try_connect_to_sooperlooper() keeps re-scheduling "
-        "itself with non-daemon threading.Timer objects (every 1-2 s, forever), which also stops the process exiting"),
-    "zynthian_ctrldev_akai_apc_key25_sooperlooper": (AssertionError,
-        "inherits the mk2 SooperLooper driver: end() leaves its non-daemon reconnection Timers running"),
 }
 
 
@@ -188,3 +183,24 @@ def test_driver_lifecycle(driver_env, zyncore, module_name):
     assert not leaked, f"end() left threads running: {sorted(t.name for t in leaked)}"
     targets = {args[0] for name, args in zyncore.log if name.startswith("dev_send")}
     assert targets <= {IDEV_OUT}, f"sent device feedback to {targets - {IDEV_OUT}}"
+
+
+@pytest.mark.parametrize("module_name", ["zynthian_ctrldev_akai_apc_key25_mk2_sooperlooper",
+                                         "zynthian_ctrldev_akai_apc_key25_sooperlooper"])
+def test_sooperlooper_driver_schedules_nothing_after_end(driver_env, module_name):
+    """An answer from SooperLooper can still be on its way when the driver ends: it must not start a timer again."""
+    state_manager, _ = driver_env
+    threads_before = live_foreground_threads()
+    driver = load_class(module_name)(state_manager, IDEV_IN, IDEV_OUT)
+    looper = driver._sooperlooper_handler
+    try:
+        driver.init()
+        looper.register_update(0)                               # what the driver does when SooperLooper answers
+        assert live_foreground_threads() - threads_before, "no timer was started: nothing to test"
+        driver.end()
+        looper.register_update(0)
+        looper._try_connect_to_sooperlooper()
+    finally:
+        leaked = live_foreground_threads() - threads_before
+        stop_leaked(driver, leaked)
+    assert not leaked, f"threads running after end(): {sorted(t.name for t in leaked)}"

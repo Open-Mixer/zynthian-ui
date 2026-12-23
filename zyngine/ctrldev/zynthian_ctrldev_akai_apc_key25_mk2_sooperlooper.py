@@ -29,7 +29,7 @@ import functools
 from os import listdir, mkdir
 from os.path import isdir, isfile, join
 from dataclasses import dataclass, field
-from threading import Timer
+from threading import Lock, Timer
 from typing import Dict, Any, Callable, List
 from itertools import chain, islice
 
@@ -848,6 +848,8 @@ class looper_handler(
         self.activateSubmode(self.MODE_DEFAULT)
         self._init_complete = False
         self._shutting_down = False
+        self._timers = []
+        self._timers_lock = Lock()
         self.osc_server = None
         self.osc_target = None
         self._loop_states = {}
@@ -1723,7 +1725,7 @@ class looper_handler(
             self.request_feedback("/register_update", "/glob", ctrl)
 
         # Ensure to get initial state after a delay
-        Timer(2.0, self.get_initial_state, args=(range,)).start()
+        self._call_later(2.0, self.get_initial_state, range)
 
     def unregister_updates(self):
         for ctrl in self.ctrls:
@@ -1771,6 +1773,27 @@ class looper_handler(
         self.request_feedback("/ping", "/pong")
         # self._try_connect_to_sooperlooper()
 
+    def _call_later(self, delay, func, *args):
+        """Call a function once after a delay, unless stop_timers() comes first"""
+        with self._timers_lock:
+            if self._shutting_down:
+                return
+            self._timers = [timer for timer in self._timers if timer.is_alive()]
+            timer = Timer(delay, func, args=args)
+            timer.start()
+            self._timers.append(timer)
+
+    def stop_timers(self):
+        """Cancel the pending calls and wait for a running one. No call is made or scheduled afterwards"""
+        with self._timers_lock:
+            self._shutting_down = True
+            timers = self._timers
+            self._timers = []
+        for timer in timers:
+            timer.cancel()
+        for timer in timers:
+            timer.join()
+
     def _try_connect_to_sooperlooper(self):
         """Attempt to connect to SooperLooper via OSC after initial delay"""
         if self._init_complete:
@@ -1781,7 +1804,7 @@ class looper_handler(
         if elapsed < 10:
             logging.debug(f"Waiting for sooperlooper to start... ({elapsed:.1f}s)")
             # Schedule next attempt
-            Timer(1.0, self._try_connect_to_sooperlooper).start()
+            self._call_later(1.0, self._try_connect_to_sooperlooper)
             return False
 
         if self.osc_server is None:
@@ -1799,7 +1822,7 @@ class looper_handler(
             )
             self.request_feedback("/ping", "/pong")
             # self._init_complete = True
-            Timer(2.0, self._try_connect_to_sooperlooper).start()
+            self._call_later(2.0, self._try_connect_to_sooperlooper)
             return True
 
         except Exception as e:
@@ -1808,7 +1831,7 @@ class looper_handler(
             # if elapsed < 300:  # Try for up to 300 seconds
             #     logging.debug("Scheduling retry...")
             # Just keep on trying
-            Timer(2.0, self._try_connect_to_sooperlooper).start()
+            self._call_later(2.0, self._try_connect_to_sooperlooper)
             return False
 
 
@@ -2515,6 +2538,7 @@ class zynthian_ctrldev_akai_apc_key25_mk2_sooperlooper(zynthian_ctrldev_akai_apc
         return super()._on_midi_event(ev)
 
     def end(self):
+        self._sooperlooper_handler.stop_timers()
         self._sooperlooper_handler.unregister_updates()
         self._sooperlooper_handler.osc_server.stop()
         self._sooperlooper_handler.osc_server.free()
