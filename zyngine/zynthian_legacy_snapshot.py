@@ -360,6 +360,9 @@ class zynthian_legacy_snapshot:
 
     def version_0(self):
         # Convert legacy snapshots from before we started to use schema versioning
+        # After : every layer with a MIDI channel is a processor in that channel's chain; one without a channel
+        #         (MOD-UI in the oldest files) is left out with a warning; without note_range the chains keep
+        #         the full range and no transpose
         self.convert_old_legacy()
         self.jackname_counters = {}
         self.aeolus_count = 0
@@ -440,6 +443,11 @@ class zynthian_legacy_snapshot:
                 continue
 
             midi_chan = layer["midi_chan"]
+            if midi_chan is None:
+                # The oldest snapshots have MOD-UI layers without a MIDI channel. There is no chain to put one in,
+                # so it is left out with a line in the log and the rest of the snapshot loads.
+                logging.warning(f"Legacy snapshot: layer {proc_id} ({layer['engine_name']}) has no MIDI channel, left out")
+                continue
             chain_id = midi_chan + 1
             if chain_id > 16:
                 chain_id = 0
@@ -460,10 +468,11 @@ class zynthian_legacy_snapshot:
                 }
                 if midi_chan < 16:
                     chains[chain_id]["midi_chan"] = midi_chan
-                    chain_state["note_low"] = note_range_state[midi_chan]["note_low"]
-                    chain_state["note_high"] = note_range_state[midi_chan]["note_high"]
-                    chain_state["transpose_octave"] = note_range_state[midi_chan]["octave_trans"]
-                    chain_state["transpose_semitone"] = note_range_state[midi_chan]["halftone_trans"]
+                    if midi_chan < len(note_range_state):  # the oldest snapshots have no note_range: full range, no transpose
+                        chain_state["note_low"] = note_range_state[midi_chan]["note_low"]
+                        chain_state["note_high"] = note_range_state[midi_chan]["note_high"]
+                        chain_state["transpose_octave"] = note_range_state[midi_chan]["octave_trans"]
+                        chain_state["transpose_semitone"] = note_range_state[midi_chan]["halftone_trans"]
                 else:
                     chain_id = 0
                 chain_state["midi_cc"] = {}

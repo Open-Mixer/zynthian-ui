@@ -237,16 +237,17 @@ def test_v0_note_range_goes_to_the_chain_state(convert):
         (36, 60, -1, 2)
 
 
-@pytest.mark.xfail(strict=True, reason="version_0 indexes note_range[midi_chan] unconditionally; the oldest "
-                                       "snapshots have no 'note_range' (they have 'transpose') -> IndexError, "
-                                       "zynthian_legacy_snapshot.py:452")
 def test_v0_snapshot_without_note_range_converts(convert):
+    """The oldest snapshots have no 'note_range': the chain keeps the full range and no transpose."""
     snap = v0_snapshot(layer("ZY", "ZynAddSubFX", 0))
     del snap["note_range"]
-    assert convert(snap)["chains"][1]["midi_chan"] == 0
+    state = convert(snap)
+    assert state["chains"][1]["midi_chan"] == 0
+    assert "note_low" not in state["zs3"]["zs3-0"]["chains"][1]
 
 
-@pytest.mark.xfail(strict=True, reason="version_0 computes `midi_chan + 1` for every layer; MOD-UI layers in old "
-                                       "snapshots have midi_chan None -> TypeError, zynthian_legacy_snapshot.py:432")
-def test_v0_mod_ui_layer_without_midi_channel_converts(convert):
-    assert convert(v0_snapshot(layer("MD", "MOD-UI", None), layer("ZY", "ZynAddSubFX", 0))) is not None
+def test_v0_mod_ui_layer_without_midi_channel_converts(convert, caplog):
+    """A MOD-UI layer without a MIDI channel has no chain to go to: it is left out, said in the log."""
+    state = convert(v0_snapshot(layer("MD", "MOD-UI", None), layer("ZY", "ZynAddSubFX", 0)))
+    assert [list(s.values())[0] for s in state["chains"][1]["slots"]] == ["ZY", "MI"]
+    assert "MOD-UI" in caplog.text and "no MIDI channel" in caplog.text

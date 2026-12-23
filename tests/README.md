@@ -186,7 +186,7 @@ Python:
     duplicates, the duopiano keep-alive keeps running after `end()`.~~ **Fixed** in 7ed6003b; the tests now guard it.
 13. `will_midi_howl()` / `will_audio_howl()`: one visited list across branches, so converging paths (no loop) are
     reported as a howl-round and the connection is refused.
-14. Legacy snapshots V0: crash without `note_range` (oldest files have `transpose`), and on MOD-UI layers with
+14. (fixed) Legacy snapshots V0: crash without `note_range` (oldest files have `transpose`), and on MOD-UI layers with
     `midi_chan: null` (`zynthian_legacy_snapshot.py:432/452`); 15 such files in a local corpus fail to convert.
 15. `convert_state()` leaves `schema_version` unchanged (characterization; harmless for the state manager).
 16. Controller drivers (11, `KNOWN_BROKEN` in `test_ctrldev_drivers.py`): launchkey_mini_mk4_37 cannot load
