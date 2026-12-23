@@ -213,8 +213,9 @@ class zynthian_ctrldev_launchkey_mini_mk3(zynthian_ctrldev_zynpad, zynthian_ctrl
                         self.state_manager.send_cuia("show_screen", ["mixer"])
                     self.mixer_toggle = not self.mixer_toggle
         elif evtype == 0xC:
-            val1 = ev[1] & 0x7F
-            self.zynseq.select_bank(val1 + 1)
+            # A Program Change used to select a sequencer bank. Banks are gone (zynseq.select_bank() no longer
+            # exists), so it does nothing now, like the other call that was switched off when they went.
+            pass
 
         return True
 

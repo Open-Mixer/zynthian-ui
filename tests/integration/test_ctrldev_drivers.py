@@ -5,8 +5,10 @@ change, pitch bend, pressure, SysEx), refresh(), state save/restore, light_off()
 must only send device feedback to its own output device, and must leave no signal handler registered behind.
 """
 
+import contextlib
 import copy
 import importlib
+import inspect
 import threading
 
 import pytest
@@ -122,16 +124,9 @@ def test_driver_declares_what_it_drives(state_manager, module_name):
 # Drivers with a known defect: module -> (exception the lifecycle test fails with, why). The xfail is strict and
 # pinned to that exception, so fixing the bug - or breaking the driver in a new way - makes the test fail.
 KNOWN_BROKEN = {
-    "zynthian_ctrldev_launchkey_mini_mk4_37": (AttributeError,
-        "init() registers zynsigman.SS_ZCTRL_SET_VALUE, which does not exist (any more): the driver cannot load"),
-    "zynthian_ctrldev_launchkey_mk4_37": (TypeError,
-        "update_seq_state(bank, seq, state, mode, group) overrides the zynpad base method, which refresh() and the "
-        "SS_SEQ_PLAY_STATE signal call with (phrase, chan): every refresh raises TypeError"),
     "zynthian_ctrldev_riband": (TypeError,
         "update_seq_state(phrase, chan, state, mode) overrides the zynpad base method, which refresh() and the "
         "SS_SEQ_PLAY_STATE signal call with (phrase, chan): every refresh raises TypeError"),
-    "zynthian_ctrldev_launchkey_mini_mk3": (AttributeError,
-        "a Program Change calls self.zynseq.select_bank(), which zynseq no longer has (AttributeError)"),
     "zynthian_ctrldev_fostex_mixtab": (TypeError,
         "CC#49 (parameter dump request) calls self.get_param(val) without its midi_chan argument (TypeError)"),
     "zynthian_ctrldev_launchpad_pro_mk2": (UnboundLocalError,
@@ -188,3 +183,60 @@ def test_driver_lifecycle(driver_env, zyncore, module_name):
     assert not leaked, f"end() left threads running: {sorted(t.name for t in leaked)}"
     targets = {args[0] for name, args in zyncore.log if name.startswith("dev_send")}
     assert targets <= {IDEV_OUT}, f"sent device feedback to {targets - {IDEV_OUT}}"
+
+
+# What the program sends with each signal the drivers register for. The signal manager calls a handler with these
+# keyword arguments and only logs the TypeError of one that does not take them, so nothing else would notice.
+SIGNAL_ARGS = {
+    ("S_CHAIN_MAN", "SS_ADD_CHAIN"): (),
+    ("S_CHAIN_MAN", "SS_REMOVE_CHAIN"): (),
+    ("S_CHAIN_MAN", "SS_REMOVE_ALL_CHAINS"): (),
+    ("S_CHAIN_MAN", "SS_MOVE_CHAIN"): (),
+    ("S_CHAIN_MAN", "SS_SET_ACTIVE_CHAIN"): ("active_chain_id",),
+    ("S_STATE_MAN", "SS_LOAD_SNAPSHOT"): (),
+    ("S_GUI", "SS_GUI_SHOW_SCREEN"): ("screen",),
+    ("S_GUI", "SS_GUI_VIEW_POS"): ("left_chain", "top_phrase"),
+    ("S_STEPSEQ", "SS_SEQ_PLAY_STATE"): ("phrase", "chan"),
+    ("S_STEPSEQ", "SS_SEQ_STATE"): (),
+    ("S_STEPSEQ", "SS_SEQ_SELECT_PHRASE"): ("phrase",),
+    ("S_MIXER", "SS_ZYNMIXER_SET_VALUE"): ("chan", "symbol", "value", "mixbus"),
+}
+
+# Drivers with a handler that refuses its signal's arguments: module -> why
+HANDLER_MISMATCH = {
+    "zynthian_ctrldev_riband": "update_seq_state() also wants state and mode",
+    "zynthian_ctrldev_akai_mpk_mini_mk3": "update_mixer_strip() does not take mixbus",
+}
+
+
+@pytest.mark.parametrize("module_name", [
+    pytest.param(m, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=HANDLER_MISMATCH[m]))
+    if m in HANDLER_MISMATCH else m for m in MODULES])
+def test_driver_handlers_take_what_their_signals_send(driver_env, module_name):
+    state_manager, zynsigman = driver_env
+    threads_before = live_foreground_threads()
+    driver = load_class(module_name)(state_manager, IDEV_IN, IDEV_OUT)
+    checked, refused, init_error = 0, [], None
+    try:
+        try:
+            driver.init()
+        except Exception as e:      # for the lifecycle test to tell; check here what was registered before it
+            init_error = e
+        for (sig, subsig), names in SIGNAL_ARGS.items():
+            for callback, _queued in zynsigman.signal_register[getattr(zynsigman, sig)][getattr(zynsigman, subsig)]:
+                if getattr(callback, "__self__", None) is not driver:
+                    continue
+                checked += 1
+                try:
+                    inspect.signature(callback).bind(**dict.fromkeys(names))
+                except TypeError as e:
+                    refused.append(f"{callback.__name__}() for {subsig}: {e}")
+    finally:
+        with contextlib.suppress(Exception):
+            driver.end()
+        for sig in zynsigman.signal_register:
+            sig[:] = [[sub for sub in subs if getattr(sub[0], "__self__", None) is not driver] for subs in sig]
+        stop_leaked(driver, live_foreground_threads() - threads_before)
+    if init_error and not checked:
+        pytest.xfail(f"init() fails before it registers any handler: {init_error}")
+    assert not refused, "; ".join(refused)

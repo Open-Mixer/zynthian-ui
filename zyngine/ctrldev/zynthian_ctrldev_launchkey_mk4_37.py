@@ -73,36 +73,33 @@ class zynthian_ctrldev_launchkey_mk4_37(zynthian_ctrldev_zynpad, zynthian_ctrlde
         # Disable DAW mode on launchkey
         lib_zyncore.dev_send_note_on(self.idev_out, 15, 12, 0)
 
-    def update_seq_state(self, bank, seq, state, mode, group):
-        if self.idev_out is None or bank != self.zynseq.bank:
-            return
-        col, row = self.zynseq.get_xy_from_pad(seq)
-        if row > 1:
+    def update_pad(self, row, col, pad_info):
+        """Light the pad at row, col (two rows of eight) for the sequence in pad_info; off when there is none
+
+        Called by the zynpad base class for each pad, from refresh() and from the sequencer's state signals.
+        """
+        if self.idev_out is None or row > 1 or col > 7:
             return
         note = 96 + row * 16 + col
+        chan = 0
+        vel = 0
         try:
+            state, mode, group = pad_info["state"], pad_info["mode"], pad_info["group"]
             if mode == 0 or group > 16:
-                chan = 0
-                vel = 0
+                pass
             elif state == zynseq.SEQ_STOPPED:
-                chan = 0
                 vel = self.PAD_COLOURS[group]
             elif state == zynseq.SEQ_PLAYING:
                 chan = 2
                 vel = self.PAD_COLOURS[group]
-            elif state in [zynseq.SEQ_STOPPING, zynseq.SEQ_STOPPINGSYNC]:
+            elif state in [zynseq.SEQ_STOPPING, zynseq.SEQ_STOPPING_SYNC]:
                 chan = 1
                 vel = self.STOPPING_COLOUR
             elif state == zynseq.SEQ_STARTING:
                 chan = 1
                 vel = self.STARTING_COLOUR
-            else:
-                chan = 0
-                vel = 0
-        except Exception as e:
-            chan = 0
-            vel = 0
-            # logging.warning(e)
+        except Exception:
+            pass  # No sequence on this pad, or a state this driver does not show: off
 
         lib_zyncore.dev_send_note_on(self.idev_out, chan, note, vel)
 
@@ -217,8 +214,9 @@ class zynthian_ctrldev_launchkey_mk4_37(zynthian_ctrldev_zynpad, zynthian_ctrlde
                 return True
 
         elif evtype == 0xC:
-            val1 = ev[1] & 0x7F
-            self.zynseq.select_bank(val1 + 1)
+            # A Program Change used to select a sequencer bank. Banks are gone (zynseq.select_bank() no longer
+            # exists), so it does nothing now.
+            pass
 
         return True
 # ------------------------------------------------------------------------------------------------------------------

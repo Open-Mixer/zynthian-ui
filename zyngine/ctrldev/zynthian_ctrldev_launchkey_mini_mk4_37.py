@@ -85,7 +85,7 @@ class zynthian_ctrldev_launchkey_mini_mk4_37(zynthian_ctrldev_zynpad, zynthian_c
         # Register callbacks for real-time updates using zynsigman
         zynsigman.register_queued(zynsigman.S_CHAIN_MAN, zynsigman.SS_SET_ACTIVE_CHAIN, self.update_pad_leds)
         zynsigman.register_queued(zynsigman.S_CHAIN_MAN, zynsigman.SS_MOVE_CHAIN, self.update_pad_leds)
-        zynsigman.register_queued(zynsigman.S_MIXER, zynsigman.SS_ZCTRL_SET_VALUE, self.update_mixer_strip)
+        zynsigman.register_queued(zynsigman.S_MIXER, zynsigman.SS_ZYNMIXER_SET_VALUE, self.update_mixer_strip)
         zynsigman.register_queued(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_SCREEN, self.on_screen_change)
 
     def refresh(self):
@@ -111,13 +111,13 @@ class zynthian_ctrldev_launchkey_mini_mk4_37(zynthian_ctrldev_zynpad, zynthian_c
         # Unregister signal callbacks
         zynsigman.unregister(zynsigman.S_CHAIN_MAN, zynsigman.SS_SET_ACTIVE_CHAIN, self.update_pad_leds)
         zynsigman.unregister(zynsigman.S_CHAIN_MAN, zynsigman.SS_MOVE_CHAIN, self.update_pad_leds)
-        zynsigman.unregister(zynsigman.S_MIXER, zynsigman.SS_ZCTRL_SET_VALUE, self.update_mixer_strip)
+        zynsigman.unregister(zynsigman.S_MIXER, zynsigman.SS_ZYNMIXER_SET_VALUE, self.update_mixer_strip)
         zynsigman.unregister(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_SCREEN, self.on_screen_change)
         super().end()
         # Disable DAW mode on launchkey
         lib_zyncore.dev_send_note_on(self.idev_out, 15, 12, 0)
 
-    def update_mixer_strip(self, chan, symbol, value):
+    def update_mixer_strip(self, chan, symbol, value, mixbus=False):
         """Update pad LEDs when mixer values change (mute/solo)"""
         # Only update if it's a mute or solo change
         if symbol in ['mute', 'solo']:
@@ -128,8 +128,11 @@ class zynthian_ctrldev_launchkey_mini_mk4_37(zynthian_ctrldev_zynpad, zynthian_c
         # Update LEDs when any screen is shown, as chains may have changed
         self.update_pad_leds()
 
-    def update_pad_leds(self):
-        """Update pad LEDs based on mixer mute/solo state"""
+    def update_pad_leds(self, active_chain_id=None):
+        """Update pad LEDs based on mixer mute/solo state
+
+        active_chain_id - Sent by the SS_SET_ACTIVE_CHAIN signal, not used: the LEDs show every chain
+        """
         if self.idev_out is None:
             return
 
@@ -384,8 +387,8 @@ class zynthian_ctrldev_launchkey_mini_mk4_37(zynthian_ctrldev_zynpad, zynthian_c
                 return True
 
         elif evtype == 0xC:
-            val1 = ev[1] & 0x7F
-            self.zynseq.select_bank(val1 + 1)
+            # A Program Change used to select a sequencer bank. Banks are gone (zynseq.select_bank() no longer
+            # exists), so it does nothing now.
             return True
 
         # Let unhandled MIDI events pass through

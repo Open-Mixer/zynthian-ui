@@ -189,13 +189,16 @@ Python:
 14. Legacy snapshots V0: crash without `note_range` (oldest files have `transpose`), and on MOD-UI layers with
     `midi_chan: null` (`zynthian_legacy_snapshot.py:432/452`); 15 such files in a local corpus fail to convert.
 15. `convert_state()` leaves `schema_version` unchanged (characterization; harmless for the state manager).
-16. Controller drivers (11, `KNOWN_BROKEN` in `test_ctrldev_drivers.py`): launchkey_mini_mk4_37 cannot load
-    (`SS_ZCTRL_SET_VALUE` does not exist); riband and launchkey_mk4_37 override `update_seq_state()` with an
-    incompatible signature (every refresh raises); launchkey_mini_mk3 calls the removed `zynseq.select_bank()`;
+16. Controller drivers (11, `KNOWN_BROKEN` in `test_ctrldev_drivers.py`): (fixed) launchkey_mini_mk4_37 cannot load
+    (`SS_ZCTRL_SET_VALUE` does not exist); riband and (fixed) launchkey_mk4_37 override `update_seq_state()` with an
+    incompatible signature (every refresh raises); (fixed) launchkey_mini_mk3 calls the removed `zynseq.select_bank()`;
     fostex_mixtab calls `get_param()` without `midi_chan`; launchpad_pro_mk2 leaves `vel` unbound for disabled
     sequences; apc_40_mk2 crashes on a pad over a column without chain; mackiecontrol (pitch bend above channel 8)
     and nanokontrol2 (foreign SysEx) crash on unexpected input; both APC Key25 SooperLooper drivers leave
     self-rescheduling non-daemon `Timer`s running after `end()` (which also blocks process exit).
+    Handlers that refuse what their signal sends (`HANDLER_MISMATCH`, the error is only logged): riband (above) and
+    akai_mpk_mini_mk3 (`update_mixer_strip()` without `mixbus`). Not covered: the pads of launchkey_mk4_37 start
+    nothing, `midi_event()` uses the removed `zynseq.col_in_bank` inside a bare `except`.
 17. `zynseq.py` appears to call `addPattern` with 6 arguments where the library takes 7 (not verified at runtime).
 
 zyncoder / zynlibs (C/C++):
