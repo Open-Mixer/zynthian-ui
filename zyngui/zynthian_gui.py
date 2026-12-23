@@ -3888,6 +3888,7 @@ class zynthian_gui:
         """Thread task to handle CUIA events
 
         Events are passed via cuia_queue and may be a space separated list:'cuia, param, param...' or list: [cuia, [params]]
+        A CUIA that fails shows its error. The next one only waits for that if a loading screen is open.
         """
 
         zynswitch_cuia_ts = [None] * zynthian_gui_config.num_zynswitches
@@ -4048,9 +4049,12 @@ class zynthian_gui:
 
             except Exception as e:
                 logging.error(f"CUIA '{cuia}' failed with params: {params}\n{traceback.format_exc()}")
-                self.state_manager.set_busy_error(f"ERROR CUIA {cuia}: {params}", e)
-                sleep(3)
-                self.state_manager.clear_busy()
+                if self.state_manager.is_busy():
+                    self.state_manager.set_busy_error(f"ERROR CUIA {cuia}: {params}", e)
+                    sleep(3)
+                    self.state_manager.clear_busy()
+                else:
+                    zynsigman.send_queued(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_MESSAGE, message=f"ERROR {cuia}: {e}")
 
     # ------------------------------------------------------------------
     # Websocket Management
