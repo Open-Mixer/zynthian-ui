@@ -207,7 +207,7 @@ zyncoder / zynlibs (C/C++):
 20. zynsmf tempo lookup returns the next tempo change, so `getTempo()`/`getDuration()` are wrong for non-120 BPM files.
 21. zynsmf `load()` returns true for garbage.
 22. zynsmf `addTempo()` does not update the tempo map.
-23. zynsmf recorder: `case MIDI_NOTE_OFF` falls through into `MIDI_NOTE_ON`; spurious note-offs at stop.
+23. (fixed) zynsmf recorder: `case MIDI_NOTE_OFF` falls through into `MIDI_NOTE_ON`; spurious note-offs at stop.
 24. zynseq `setStepsPerBeat` never rescales events (shadowed `fScale`).
 25. `zynseq.h` declares `load`/`save` that the library does not export. Not tested.
 26. zynseq `addNote` accepts notes longer than the pattern (check commented out; characterization).

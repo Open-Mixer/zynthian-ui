@@ -181,7 +181,7 @@ def test_playback_emits_the_song_on_time(player, rig):
 
 
 # --- recorder -------------------------------------------------------------------------------------------------
-def record(smf, rig, bpm=120.0):
+def record(smf, rig, bpm=120.0, release=bytes([0x82, 64, 0])):
     """Record 3 MIDI events (note on ch3, note off ch3 one beat later, note on ch4 two beats later); return the events.
 
     zynsmf takes the recording tempo from the JACK transport (zynseq is the timebase master in a running Zynthian).
@@ -196,7 +196,7 @@ def record(smf, rig, bpm=120.0):
     smf.lib.startRecording()
     assert smf.lib.isRecording()
     start = rig.runner.frame_time + 2048
-    rig.src.schedule([(start, bytes([0x92, 64, 100])), (start + BEAT, bytes([0x82, 64, 0])),
+    rig.src.schedule([(start, bytes([0x92, 64, 100])), (start + BEAT, release),
                       (start + 2 * BEAT, bytes([0x93, 67, 80]))])
     rig.run(2.0)
     smf.lib.stopRecording()
@@ -224,12 +224,13 @@ def test_recorder_releases_notes_still_held_when_it_stops(smf, rig):
     assert any(e["status"] == 0x80 and e["v1"] == 67 and e["track"] == 3 for e in ev)
 
 
-@pytest.mark.xfail(strict=True, reason="zynsmf.cpp onJackProcess: `case MIDI_NOTE_OFF:` has no break and falls "
-                                       "through into `case MIDI_NOTE_ON:`, which marks the note as held again, so "
-                                       "stopRecording() appends a spurious note-off for every note ever released")
 def test_recorder_adds_no_note_off_for_notes_already_released(smf, rig):
     ev = record(smf, rig)
     assert [e for e in ev if e["status"] in (0x82, 0x80) and e["v1"] == 64 and e["track"] == 2] == [
         e for e in ev if e["status"] == 0x82 and e["v1"] == 64]            # only the recorded 0x82, no extra 0x80
 
 
+def test_recorder_takes_a_note_on_with_velocity_zero_as_a_release(smf, rig):
+    """Many keyboards release a note with a note-on at velocity 0. JACK gives it to the recorder as a note-off."""
+    ev = record(smf, rig, release=bytes([0x92, 64, 0]))
+    assert [(e["status"], e["v2"]) for e in ev if e["v1"] == 64 and e["track"] == 2] == [(0x92, 100), (0x82, 0)]

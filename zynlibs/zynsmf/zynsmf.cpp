@@ -350,9 +350,11 @@ static int onJackProcess(jack_nframes_t nFrames, void* notused) {
                 jack_midi_event_get(&midiEvent, pMidiBuffer, i);
                 switch (midiEvent.buffer[0] & 0xF0) {
                 case MIDI_NOTE_OFF:
-                    g_aRecNotes[midiEvent.buffer[0] & 0x0f][midiEvent.buffer[1]] = false;
                 case MIDI_NOTE_ON:
-                    g_aRecNotes[midiEvent.buffer[0] & 0x0f][midiEvent.buffer[1]] = true;
+                    // Invariant: g_aRecNotes is true only for the notes held now. A note-on with velocity 0 is a release.
+                    g_aRecNotes[midiEvent.buffer[0] & 0x0f][midiEvent.buffer[1]] =
+                        (midiEvent.buffer[0] & 0xF0) == MIDI_NOTE_ON && midiEvent.buffer[2] > 0;
+                    // fall through
                 case MIDI_POLY_PRESSURE:
                 case MIDI_CONTROLLER:
                 case MIDI_PITCH_BEND:
