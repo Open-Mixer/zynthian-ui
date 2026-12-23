@@ -29,6 +29,7 @@ import os
 import re
 import glob
 import time
+import shutil
 import struct
 import threading
 import subprocess
@@ -94,6 +95,33 @@ def reclaim_dead_test_servers(prefix="zyntest", registry=JACK_SHM_REGISTRY, shm_
     return reclaimed
 
 
+def clear_leftover_database(shm_dir=JACK_SHM_DIR, proc_dir="/proc"):
+    """Remove this user's JACK database left by an earlier client, unless a JACK server is running.
+
+    Every JACK2 client creates or joins the Berkeley DB environment jack_db-<uid> before it looks for
+    a server, and only a server that ends removes it. A half made one left behind makes the next jackd
+    hang or fail with "BDB1546 unable to join the environment" (seen on aarch64).
+
+    Pre: called before this process starts its own server.
+    Post: no database is left, or a server of this user is running and its database is untouched.
+
+    Returns True if a database was removed.
+    """
+    uid = os.getuid()
+    for comm in glob.glob(f"{proc_dir}/[0-9]*/comm"):
+        try:
+            with open(comm) as f:
+                if f.read().strip() in ("jackd", "jackdbus") and os.stat(comm).st_uid == uid:
+                    return False
+        except OSError:
+            continue  # The process ended meanwhile
+    path = f"{shm_dir}/jack_db-{uid}"
+    if not os.path.isdir(path):
+        return False
+    shutil.rmtree(path, ignore_errors=True)
+    return True
+
+
 def _terminate_with_parent():
     """In the jackd child (Linux): ask the kernel to send SIGTERM when the parent process dies."""
     import ctypes
@@ -120,6 +148,7 @@ class JackTestServer:
         if self.proc:
             return
         reclaim_dead_test_servers()
+        clear_leftover_database()
         self.proc = subprocess.Popen(["jackd", "--no-realtime", "-n", self.name, "-d", "dummy",
                                       "-r", str(self.rate), "-p", str(self.period)],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -129,6 +158,10 @@ class JackTestServer:
         jack.set_error_function(lambda msg: None)
         try:
             tend = time.monotonic() + timeout
+            # A client that opens while the server is still creating the database can spoil it
+            sem = f"{JACK_SHM_DIR}/jack_sem.{os.getuid()}_{self.name}_system"
+            while not os.path.exists(sem) and self.proc.poll() is None and time.monotonic() < tend:
+                time.sleep(0.05)
             while True:
                 try:
                     jack.Client("zyntest_probe", servername=self.name, no_start_server=True).close()
