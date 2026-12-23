@@ -544,6 +544,8 @@ class zynthian_ctrldev_akai_apc_40_mk2(zynthian_ctrldev_zynpad, zynthian_ctrldev
                 pos = self.scroll_h + note % 8
                 row = note // 8
                 chain = self.get_filtered_chain_by_index(pos)
+                if chain is None:
+                    return  # A pad over a column without a chain
                 midi_chan = chain.midi_chan # self.get_filtered_midi_chan_by_index(pos)
                 if midi_chan is None:
                     return
