@@ -265,6 +265,8 @@ class zynthian_engine_audio_mixer(zynthian_engine):
         if processor.zynmixer == self.state_manager.zynmixer_bus:
             send = processor.mixer_chan
             self.state_manager.zynmixer_chan.remove_send(send)
+        # Main is in solo only while one of the strips that are left is
+        self.state_manager.zynmixer_bus.set_solo(0, self.state_manager.zynmixer_chan.get_global_solo())
 
     def send_controller_value(self, zctrl):
         try:

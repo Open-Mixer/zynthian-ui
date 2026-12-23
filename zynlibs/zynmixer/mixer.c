@@ -1204,6 +1204,10 @@ int8_t removeStrip(uint8_t chan) {
     if (chan >= MAX_CHANNELS || g_channelStrips[chan] == NULL)
         return -1;
 
+    // A strip that goes away must not stay in the solo and PFL counts
+    setSolo(chan, 0);
+    setPfl(chan, 0);
+
     pthread_mutex_lock(&lock);
 
     struct channel_strip* pstrip = g_channelStrips[chan];

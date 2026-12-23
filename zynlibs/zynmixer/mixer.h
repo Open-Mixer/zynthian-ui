@@ -318,6 +318,7 @@ int8_t addStrip();
 /** @brief  Remove a channel strip
  *  @param  chan Index of channel strip to remove
  *  @retval int8_t Index of strip removed or -1 on failure
+ *  @post   getGlobalSolo() and getGlobalPfl() count only the strips that are left
  */
 int8_t removeStrip(uint8_t chan);
 
