@@ -6,6 +6,7 @@ Input is DC: 0.5 on leg A, 0.25 on leg B unless stated. ``mix.out()`` returns th
 import math
 
 import jack
+import numpy as np
 import pytest
 
 from tests.native.zynmixer.conftest import CLIENT, FADER_UNITY
@@ -196,6 +197,21 @@ def test_level_changes_are_ramped_over_one_period(mix):
     assert len(set(periods[ramp].round(6))) > 200                   # a smooth ramp, not a step
 
 
+def assert_one_period_ramp(signal, start, end, period=256):
+    """The signal goes from `start` to `end` in equal steps over exactly one period."""
+    steps = np.diff(signal)
+    assert signal[0] == pytest.approx(start, abs=TOL) and signal[-1] == pytest.approx(end, abs=TOL)
+    assert np.abs(steps).max() == pytest.approx(abs(end - start) / period, rel=0.02)
+    assert np.count_nonzero(np.abs(steps) > abs(end - start) / period / 2) == period
+
+
+@pytest.mark.parametrize("gain", [0.0, 2.0])
+def test_input_gain_changes_are_ramped_over_one_period(mix, gain):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    assert_one_period_ramp(mix.record(lambda: mix.lib.setGain(chan, gain)), 0.5, 0.5 * gain)
+
+
 # --- solo and PFL -------------------------------------------------------------------------------------------
 def test_solo_sends_the_strip_to_the_solo_trunk(mix):
     chan = mix.strip()
@@ -319,6 +335,18 @@ def test_pre_fader_send_ignores_the_fader(mix, send):
     mix.lib.setSendMode(chan, index, 1)
     assert mix.lib.getSendMode(chan, index) == 1
     assert (mix.tap("send_a"), mix.tap("send_b")) == pytest.approx((0.25, 0.125), abs=TOL)
+
+
+@pytest.mark.parametrize("mode", [0, 1])
+@pytest.mark.parametrize("start,end", [(0.0, 1.0), (1.0, 0.25)])
+def test_send_level_changes_are_ramped_over_one_period(mix, send, mode, start, end):
+    _, index, _ = send
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.lib.setSendMode(chan, index, mode)
+    mix.lib.setSend(chan, index, start)
+    signal = mix.record(lambda: mix.lib.setSend(chan, index, end), tap="send_a")
+    assert_one_period_ramp(signal, 0.5 * start, 0.5 * end)
 
 
 def test_send_count_and_removal(mix):

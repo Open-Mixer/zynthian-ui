@@ -97,13 +97,14 @@ class AudioProbe(TestClient):
         super().__init__(server, name)
         self.ports = {n: self.client.inports.register(n) for n in names}
         self.last = {n: np.zeros(1) for n in names}
-        self.history = None          # set to [] to keep every period of tap "a"
+        self.history = None          # set to [] to keep every period of tap `history_tap`
+        self.history_tap = "a"
 
     def process(self, frame, nframes):
         for n, port in self.ports.items():
             self.last[n] = np.frombuffer(port.get_buffer(), dtype=np.float32).copy()
         if self.history is not None:
-            self.history.append(self.last["a"])
+            self.history.append(self.last[self.history_tap])
 
     def level(self, name):
         """Value of a constant signal over the last period (asserts it really is constant)."""
@@ -159,6 +160,16 @@ class Rig:
     def out(self):
         self.settle()
         return self.probe.level("a"), self.probe.level("b")
+
+    def record(self, change, tap="a"):
+        """Every sample of `tap`, joined, from a settled mixer through `change()` until it is settled again."""
+        self.settle()
+        self.probe.history, self.probe.history_tap = [], tap
+        self.settle(1)
+        change()
+        self.settle()
+        periods, self.probe.history = self.probe.history, None
+        return np.concatenate(periods)
 
     def tap(self, name):
         self.settle()

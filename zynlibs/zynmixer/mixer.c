@@ -89,11 +89,13 @@ struct channel_strip {
     jack_port_t* outPortA; // Jack output port A
     jack_port_t* outPortB; // Jack output port B
     float gain;            // Current gain 0..10
+    float reqgain;         // Requested gain 0..10
     float level;           // Current fader level 0..1
     float reqlevel;        // Requested fader level 0..1
     float balance;         // Current balance -1..+1
     float reqbalance;      // Requested balance -1..+1
     float send[MAX_CHANNELS]; // Current fx send levels
+    float reqsend[MAX_CHANNELS]; // Requested fx send levels
     float dpmA;            // Current peak programme A-leg
     float dpmB;            // Current peak programme B-leg
     float holdA;           // Current peak hold level A-leg
@@ -183,12 +185,20 @@ static inline float logCurve(float x)
     return 1.0f - fmaxf(0.0f, fminf(1.0f, pos));
 }
 
+/** @brief  Process one period of audio (jack process callback)
+    @param  frames Quantity of frames in the period
+    @param  args Unused
+    @retval int Always 0
+    @note   Precondition: frames is the jack buffer size, which the solo and normalise buffers are allocated for.
+    @note   Postcondition: the fader, balance, input gain and send levels of each processed strip have moved, in equal
+            steps over this period, from the values the last period ended with to the values requested when it started.
+*/
 static int onJackProcess(jack_nframes_t frames, void* args) {
     if (!g_running)
         return 0;
     jack_default_audio_sample_t *pPflInA, *pPflInB, *pPflOutA, *pPflOutB, *pSoloA, *pSoloB, *pInA, *pInB, *pChanOutA, *pChanOutB;
     unsigned int frame;
-    float curLevelA, curLevelB, reqLevelA, reqLevelB, fDeltaA, fDeltaB, fSampleA, fSampleB, fSampleM, fpreFaderSampleA, fpreFaderSampleB;
+    float curLevelA, curLevelB, reqLevelA, reqLevelB, fDeltaA, fDeltaB, curGain, reqGain, fDeltaGain, fSampleA, fSampleB, fSampleM, fpreFaderSampleA, fpreFaderSampleB;
 
 /*  Solo / PFL
     The chain mixer has a pair of buffers (A/B) that are cleared at start of period, then populated with samples of any inputs that are solo.
@@ -265,7 +275,6 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 curLevelB = strip->level;
 
             // Calculate mute and target level and balance (that we will fade to over this cycle period to avoid abrupt change clicks)
-            //!@todo Crossfade send levels
             if (strip->mute) {
                 strip->level = 0; // We can set this here because we have the data and will iterate towards 0 over this frame
                 reqLevelA             = 0.0;
@@ -303,6 +312,24 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
             // Calculate the step change for each leg to apply on each sample in buffer for fade between last and this period's level
             fDeltaA = (reqLevelA - curLevelA) / frames;
             fDeltaB = (reqLevelB - curLevelB) / frames;
+
+            // Same fade for the input gain
+            curGain     = strip->gain;
+            reqGain     = strip->reqgain;
+            fDeltaGain  = (reqGain - curGain) / frames;
+            strip->gain = reqGain;
+
+#ifndef MIXBUS
+            // Same fade for the send levels. Keep the last send so that one added meanwhile waits for the next period.
+            uint8_t lastSend = g_lastSend;
+            float curSend[MAX_CHANNELS], fDeltaSend[MAX_CHANNELS];
+            for (uint8_t send = 0; send < lastSend; send++) {
+                float reqSend    = strip->reqsend[send];
+                curSend[send]    = strip->send[send];
+                fDeltaSend[send] = (reqSend - curSend[send]) / frames;
+                strip->send[send] = reqSend;
+            }
+#endif
 
             // **Apply processing to audio samples**
             pInA = jack_port_get_buffer(strip->inPortA, frames);
@@ -353,8 +380,8 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 fSampleB = pInB[frame];
 #endif
                 // Handle gain
-                fSampleA *= strip->gain;
-                fSampleB *= strip->gain;
+                fSampleA *= curGain;
+                fSampleB *= curGain;
 
                 // Handle channel phase reverse
                 if (strip->phase)
@@ -415,24 +442,26 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 }
 #else
                 // Add fx send output frames only for input channels
-                for (uint8_t send = 0; send < g_lastSend; send++) {
+                for (uint8_t send = 0; send < lastSend; send++) {
                     if (g_fxSends[send]) {
                         if (strip->sendMode[send] == 0) {
-                            g_fxSends[send]->bufferA[frame] += fSampleA * strip->send[send] * g_fxSends[send]->level;
-                            g_fxSends[send]->bufferB[frame] += fSampleB * strip->send[send] * g_fxSends[send]->level;
+                            g_fxSends[send]->bufferA[frame] += fSampleA * curSend[send] * g_fxSends[send]->level;
+                            g_fxSends[send]->bufferB[frame] += fSampleB * curSend[send] * g_fxSends[send]->level;
                         } else if (strip->sendMode[send] == 1) {
-                            g_fxSends[send]->bufferA[frame] += fpreFaderSampleA * strip->send[send] * g_fxSends[send]->level;
-                            g_fxSends[send]->bufferB[frame] += fpreFaderSampleB * strip->send[send] * g_fxSends[send]->level;
+                            g_fxSends[send]->bufferA[frame] += fpreFaderSampleA * curSend[send] * g_fxSends[send]->level;
+                            g_fxSends[send]->bufferB[frame] += fpreFaderSampleB * curSend[send] * g_fxSends[send]->level;
                         }
                         if(isinf(g_fxSends[send]->bufferA[frame]))
                             g_fxSends[send]->bufferA[frame] = 1.0;
                         if(isinf(g_fxSends[send]->bufferB[frame]))
                             g_fxSends[send]->bufferB[frame] = 1.0;
                     }
+                    curSend[send] += fDeltaSend[send];
                 }
 #endif
                 curLevelA += fDeltaA;
                 curLevelB += fDeltaB;
+                curGain += fDeltaGain;
 
                 // Process DPM
                 if (strip->enable_dpm) {
@@ -723,13 +752,13 @@ fprintf(stderr, "%s mixbuses ended\n", g_jackname);
 void setGain(uint8_t channel, float gain) {
     if (channel >= MAX_CHANNELS || g_channelStrips[channel] == NULL || gain < 0.0f)
         return;
-    g_channelStrips[channel]->gain = gain;
+    g_channelStrips[channel]->reqgain = gain;
 }
 
 float getGain(uint8_t channel) {
     if (channel >= MAX_CHANNELS || g_channelStrips[channel] == NULL)
         return 0.0f;
-    return g_channelStrips[channel]->gain;
+    return g_channelStrips[channel]->reqgain;
 }
 
 void setLevel(uint8_t channel, float level) {
@@ -959,13 +988,13 @@ void togglePhase(uint8_t channel) {
 void setSend(uint8_t channel, uint8_t send, float level) {
     if (channel >= MAX_CHANNELS || g_channelStrips[channel] == NULL || send >= MAX_CHANNELS)
         return;
-    g_channelStrips[channel]->send[send] = level;
+    g_channelStrips[channel]->reqsend[send] = level;
 }
 
 float getSend(uint8_t channel, uint8_t send) {
     if (channel >= MAX_CHANNELS || g_channelStrips[channel] == NULL || send >= MAX_CHANNELS)
         return 0.0f;
-    return g_channelStrips[channel]->send[send];
+    return g_channelStrips[channel]->reqsend[send];
 }
 
 void setNormalise(uint8_t channel, uint8_t enable) {
@@ -1157,6 +1186,7 @@ int8_t addStrip() {
             return -1;
         }
         strip->gain       = 1.0;
+        strip->reqgain    = 1.0;
         strip->level      = 0.0;
         strip->reqlevel   = dbToLevel(0.0f);
         strip->balance    = 0.0;
@@ -1176,6 +1206,7 @@ int8_t addStrip() {
         strip->enable_dpm = 1;
         for (uint8_t send = 0; send < MAX_CHANNELS; ++send) {
             strip->send[send] = 0.0;
+            strip->reqsend[send] = 0.0;
             strip->sendMode[send] = 0;
         }
         strip->dpmA = strip->holdA = 0.0f;
