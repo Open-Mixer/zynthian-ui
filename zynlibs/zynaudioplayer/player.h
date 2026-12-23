@@ -86,6 +86,7 @@ uint8_t load(uint8_t id, const char* filename);
     @param  filename Full path and name of file to create or overwrite
     @retval uint8_t 1 on success
     @note   Crops file by crop markers
+    @post   On failure, a file that already has this name is not changed
 */
 uint8_t save(uint8_t id, const char* filename);
 

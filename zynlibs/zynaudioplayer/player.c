@@ -820,15 +820,21 @@ uint8_t save(uint8_t id, const char* filename) {
     float buffer[1024 * sfinfo.channels];
     sf_seek(infile, cropStart, SEEK_SET);
     sf_count_t remaining = cropEnd - cropStart;
-    while (remaining > 0) {
+    uint8_t failed       = 0;
+    while (remaining > 0 && !failed) {
         sf_count_t frames = sf_readf_float(infile, buffer, MIN(remaining, 1024));
         if (frames <= 0)
             break;
-        sf_writef_float(outfile, buffer, frames);
+        failed = sf_writef_float(outfile, buffer, frames) != frames;
         remaining -= frames;
     }
     sf_close(infile);
-    sf_close(outfile);
+    if (sf_close(outfile) || failed) {
+        // For example a full card => Keep the original file
+        fprintf(stderr, "libaudioplayer error: failed to write %s\n", tmpFilename);
+        remove(tmpFilename);
+        return 0;
+    }
 
     uint8_t overwrite[MAX_PLAYERS];
     for (uint8_t i = 0; i < MAX_PLAYERS; ++i) {
