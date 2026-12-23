@@ -123,7 +123,7 @@ class zynthian_engine_sfizz(zynthian_engine_sfz):
         preset_dpath = bank[0]
         if os.path.isdir(preset_dpath):
             exclude_sfz = re.compile(r"[MOPRSTV][1-9]?l?\.sfz")
-            for sd in glob.iglob(preset_dpath + "/*"):
+            for sd in glob.iglob(glob.escape(preset_dpath) + "/*"):
                 if os.path.isdir(sd):
                     flist = cls.find_all_preset_files(sd, cls.preset_fexts, recursion=0)
                     for f in flist:
@@ -288,7 +288,7 @@ class zynthian_engine_sfizz(zynthian_engine_sfz):
                 logging.debug(f"Shallower SFZ => {head} / {tail}")
                 # Move SFZ stuff to the top level
                 if head and head != dpath:
-                    for f in glob.glob(head + "/*"):
+                    for f in glob.glob(glob.escape(head) + "/*"):
                         shutil.move(f, dpath)
                     shutil.rmtree(head)
             except Exception as e:

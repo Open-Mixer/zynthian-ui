@@ -23,7 +23,7 @@
 
 import os
 import logging
-from glob import glob
+from glob import escape, glob
 from threading import Timer
 from time import sleep, monotonic
 from subprocess import Popen, DEVNULL
@@ -549,7 +549,7 @@ class zynthian_engine_sooperlooper(zynthian_engine):
     def delete_preset(self, bank, preset):
         try:
             os.remove(preset[0])
-            wavs = glob(f"{preset[0]}_loop*.wav")
+            wavs = glob(f"{escape(preset[0])}_loop*.wav")
             for file in wavs:
                 os.remove(file)
         except Exception as e:

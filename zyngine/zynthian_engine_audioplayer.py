@@ -25,7 +25,7 @@ import os
 import copy
 import shutil
 import logging
-from glob import glob
+from glob import escape, glob
 import json
 from subprocess import check_output, STDOUT
 
@@ -217,7 +217,7 @@ class zynthian_engine_audioplayer(zynthian_engine):
         else:
             dpath = bank_info[0]
         fpath = f"{dpath}/{preset_name}.wav"
-        return glob(fpath) != []
+        return os.path.exists(fpath)
 
     def set_preset(self, processor, preset, preload=False):
         if os.path.isdir(preset[0]):
@@ -389,7 +389,7 @@ class zynthian_engine_audioplayer(zynthian_engine):
         bank_dirs += zynconf.get_external_storage_dirs(zynthian_engine.ex_data_dir)
         wav_fpaths = []
         for bank_dir in bank_dirs:
-            wav_fpaths += glob(f"{bank_dir}/*.wav")
+            wav_fpaths += glob(f"{escape(bank_dir)}/*.wav")
         if len(wav_fpaths) > 0:
             latest_fpath = max(wav_fpaths, key=os.path.getctime)
             bank_fpath = os.path.dirname(latest_fpath)

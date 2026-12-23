@@ -239,7 +239,7 @@ class zynthian_engine_linuxsampler(zynthian_engine_sfz):
         preset_dpath = bank[0]
         if os.path.isdir(preset_dpath):
             exclude_sfz = re.compile(r"[MOPRSTV][1-9]?l?\.sfz")
-            for sd in glob.glob(preset_dpath + "/*"):
+            for sd in glob.glob(glob.escape(preset_dpath) + "/*"):
                 if os.path.isdir(sd):
                     if "sfz" not in cls.preset_fexts:
                         continue

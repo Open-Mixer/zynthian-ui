@@ -343,11 +343,11 @@ class zynthian_engine(zynthian_basic_engine):
         rerule = re.compile("(" + "|".join(rules) + ")", re.IGNORECASE)
         # TODO: Support levels of recrsions instead boolean
         if recursion:
-            for item in glob.iglob(os.path.join(path, "**"), recursive=True):
+            for item in glob.iglob(os.path.join(glob.escape(path), "**"), recursive=True):
                 if rerule.match(item):
                     return True
         else:
-            for item in glob.iglob(os.path.join(path, "*"), recursive=False):
+            for item in glob.iglob(os.path.join(glob.escape(path), "*"), recursive=False):
                 if rerule.match(item):
                     return True
         return False
@@ -361,11 +361,11 @@ class zynthian_engine(zynthian_basic_engine):
         res = []
         # TODO: Support levels of recrsions instead boolean
         if recursion:
-            for item in glob.iglob(os.path.join(path, "**"), recursive=True):
+            for item in glob.iglob(os.path.join(glob.escape(path), "**"), recursive=True):
                 if rerule.match(item):
                     res.append(item)
         else:
-            for item in glob.iglob(os.path.join(path, "*"), recursive=False):
+            for item in glob.iglob(os.path.join(glob.escape(path), "*"), recursive=False):
                 if rerule.match(item):
                     res.append(item)
         return sorted(res, key=str.casefold)
