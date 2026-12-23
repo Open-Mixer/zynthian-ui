@@ -616,6 +616,9 @@ class Pattern {
     /** @brief  Set quantity of steps per beat (grid line separation)
         @param  value Quantity of steps per beat constrained to [1|2|3|4|6|8|12|24]
         @retval bool True on success
+        @post   Every event keeps its musical time: its step and its duration are scaled by value / the previous
+                steps per beat (a start that lands between two steps moves to the earlier one)
+        @note   An unsupported value changes nothing
     */
     bool setStepsPerBeat(uint32_t value);
 
