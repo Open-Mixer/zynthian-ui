@@ -156,19 +156,20 @@ class zynthian_engine_clippy(zynthian_engine):
         """ Inserts a new empty phrase immediately before the indexed phrase
 
         phrase: Index of phrase to insert new phrase before
+        Before: The phrase is in the sequencer, but zynseq.phrases doesn't count it yet
         """
 
         for processor in self.processors:
             self.libclippy.insertClip(processor.midi_chan - 16, phrase)
-            for idx in range(self.zynseq.phrases, phrase, -1):
+            for idx in range(self.zynseq.phrases + 1, phrase + 1, -1):
                 try:
                     for symbol in zctrl_symbols:
                         processor.controllers_dict[f"{symbol} {idx}"] = processor.controllers_dict[f"{symbol} {idx - 1}"]
                         processor.controllers_dict[f"{symbol} {idx}"].symbol = f"{symbol} {idx}"
                 except:
                     pass # Ignore unpopulated phrases
-                self.set_file(processor, phrase)
             self.add_controllers(processor, phrase + 1)
+            self.set_file(processor, phrase)
 
     def remove_phrase(self, phrase):
         """ Remove a phrase
