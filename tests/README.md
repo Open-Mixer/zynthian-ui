@@ -175,7 +175,7 @@ Structural (refactoring targets):
 5. The state manager shells out (~28 call sites; `powersave_control.sh` during construction).
 6. Constants computed at import from the C library (`NUM_MIDI_DEVS_IN`, `ZMIP_*_INDEX`).
 7. Absolute paths (`/zynthian/zynthian-ui/zynlibs/zynmixer/build/*.so`, `/zynthian/...`).
-8. `zynthian_headless.py` imports `autoconnect` (should be `zynautoconnect`). Not tested.
+8. (fixed) `zynthian_headless.py` imports `autoconnect` (should be `zynautoconnect`). Tested statically.
 9. Runtime packages missing from `requirements.txt` (OS-provided on a Zynthian). Not tested.
 10. Python 3.12 `SyntaxWarning: invalid escape sequence` in several modules (hidden in `pyproject.toml`).
 

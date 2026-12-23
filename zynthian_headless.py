@@ -24,7 +24,7 @@
 from zyncoder.zyncore import lib_zyncore_init
 from zyngui import zynthian_gui_config
 from zyngine import zynthian_state_manager
-import autoconnect
+import zynautoconnect
 
 import logging
 from time import sleep
@@ -59,7 +59,7 @@ class zyn_headless:
 
         self.state_manager.init_midi()
         self.state_manager.init_midi_services()
-        autoconnect.autoconnect()
+        zynautoconnect.autoconnect()
 
         while True:
             # TODO: There should be an exit option from this program loop
