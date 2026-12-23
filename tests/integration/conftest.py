@@ -11,6 +11,7 @@ the core has no abstraction for them yet - both are refactoring targets (see tes
   touch the host system.
 """
 
+import json
 import subprocess
 import sys
 import types
@@ -132,3 +133,39 @@ def state_manager(zyncore, native_libs, fake_autoconnect, fake_subprocess, zynth
                 t.join(timeout=5)
     finally:
         sm.exit_flag = True
+
+
+class ClipLauncher:
+    """The real clip launcher engine in a chain, on the faked libraries: 48 kHz, 120 BPM, 4/4, four phrases."""
+
+    def __init__(self, state_manager, native_libs):
+        self.lib, self.libseq = native_libs["libzynclippy.so"], native_libs["libzynseq.so"]
+        self.zynseq = state_manager.zynseq
+        for name, value in (("addPlayer", 0), ("getJackname", b"clippy"), ("getClipPath", None),
+                            ("getFileSamplerate", 48000), ("getFileFrames", 96000)):  # A file of one bar
+            self.lib.set_return(name, value)
+        self.set_phrases(4)
+        self.zynseq.refresh_state()
+        state_manager.chain_manager.add_chain(5)
+        self.processor = state_manager.chain_manager.add_processor(5, "CL")
+        self.engine = self.processor.engine
+
+    def set_phrases(self, count):
+        """The number of phrases in the state of the sequencer library."""
+        phrase = {"tempo": 0, "bpb": 4, "followAction": 1, "followParam": 1, "followRepeat": 0, "sequences": [{}] * 32}
+        state = {"tempo": 120.0, "bpb": 4, "scenes": [{"phrases": [phrase] * count}]}
+        self.libseq.set_return("getState", json.dumps(state).encode())
+
+    def control(self, symbol, phrase):
+        return self.processor.controllers_dict[f"{symbol} {phrase + 1}"]
+
+    def load(self, *names):
+        """Load a file into each phrase from the first one on, as the screen does."""
+        for phrase, name in enumerate(names):
+            self.control("file", phrase).value = f"/clips/{name}.wav"
+            self.engine.set_file(self.processor, phrase)
+
+
+@pytest.fixture
+def launcher(state_manager, native_libs):
+    return ClipLauncher(state_manager, native_libs)
