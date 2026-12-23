@@ -972,8 +972,11 @@ class zynthian_chain_manager:
 
         src_id : Chain ID of the source chain
         dst_id : Chain ID of the destination chain
-        node_list : Do not use - internal function parameter
+        node_list : Do not use - internal function parameter (the path walked so far)
         Returns : True if adding the route will cause howl-round feedback loop
+        Before : src_id and dst_id are chain IDs. An unknown one gives False
+        After : True exactly when dst_id already reaches src_id through midi_out. Two paths that meet
+                again without going back are not a loop. Nothing is changed
         """
 
         if dst_id not in self.chains:
@@ -990,7 +993,7 @@ class zynthian_chain_manager:
             if chain_id in self.chains:
                 if self.will_midi_howl(None, chain_id, node_list):
                     return True
-                node_list.append(chain_id)
+        node_list.pop()  # dst_id leaves the path: only the chains on the way back to src_id count as a loop
         return False
 
     def will_audio_howl(self, src_id, dst_id, node_list=None):
@@ -998,8 +1001,11 @@ class zynthian_chain_manager:
 
         src_id : Chain ID of the source chain
         dst_id : Chain ID of the destination chain
-        node_list : Do not use - internal function parameter
+        node_list : Do not use - internal function parameter (the path walked so far)
         Returns : True if adding the route will cause howl-round feedback loop
+        Before : src_id and dst_id are chain IDs. An unknown one gives False
+        After : True exactly when dst_id already reaches src_id through audio_out. Two paths that meet
+                again without going back are not a loop. Nothing is changed
         """
 
         if dst_id not in self.chains:
@@ -1016,7 +1022,7 @@ class zynthian_chain_manager:
             if chain_id in self.chains:
                 if self.will_audio_howl(None, chain_id, node_list):
                     return True
-                node_list.append(chain_id)
+        node_list.pop()  # dst_id leaves the path: only the chains on the way back to src_id count as a loop
         return False
 
     # ------------------------------------------------------------------------

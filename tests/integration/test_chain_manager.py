@@ -140,9 +140,6 @@ def test_open_chain_is_not_a_loop(cm, kind):
     assert not getattr(cm, f"will_{kind}_howl")(1, 99)   # unknown destination
 
 
-@pytest.mark.xfail(strict=True, reason="will_midi_howl()/will_audio_howl() keep one visited list across all branches, "
-                                       "so two paths that meet again (a diamond, not a loop) are reported as a "
-                                       "howl-round and the connection is refused")
 @pytest.mark.parametrize("kind", ["midi", "audio"])
 def test_converging_paths_are_not_a_loop(cm, kind):
     for cid in (1, 2, 3, 4):
@@ -150,3 +147,13 @@ def test_converging_paths_are_not_a_loop(cm, kind):
     route(cm, 2, 3, 4)
     route(cm, 3, 4)                                      # 2 -> 3 -> 4 and 2 -> 4: no cycle
     assert not getattr(cm, f"will_{kind}_howl")(1, 2)
+
+
+@pytest.mark.parametrize("kind", ["midi", "audio"])
+def test_a_loop_behind_converging_paths_is_still_detected(cm, kind):
+    for cid in (1, 2, 3, 4):
+        add(cm, cid, cid)
+    route(cm, 2, 3, 4)
+    route(cm, 3, 4)
+    route(cm, 4, 1)                                      # 2 -> 3 -> 4 -> 1 and 2 -> 4 -> 1; adding 1 -> 2 closes it
+    assert getattr(cm, f"will_{kind}_howl")(1, 2)
