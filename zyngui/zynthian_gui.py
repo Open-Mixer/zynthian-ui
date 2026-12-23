@@ -3791,9 +3791,9 @@ class zynthian_gui:
                 busy_details = self.state_manager.get_busy_details()
                 # Show loading screen if busy and busy message
                 if self.current_screen != "loading":
-                    if busy_message:
-                        self.show_loading(busy_message, busy_details)
-                    return
+                    if not busy_message:
+                        return
+                    self.show_loading(busy_message)
                 busy_error = self.state_manager.get_busy_error()
                 if busy_error:
                     self.screens['loading'].set_error(busy_error)

@@ -454,12 +454,13 @@ class zynthian_state_manager:
     def set_busy_message(self, message, details=None):
         """Set busy message
         message : message text
+        details : text shown below the message (Default: leave it as it is)
         """
 
         if len(self.busy) > 0:
             self.busy_message = message
             if details:
-                self.details = details
+                self.busy_details = details
 
     def get_busy_message(self):
         """Returns busy message and clean it
@@ -473,12 +474,13 @@ class zynthian_state_manager:
     def set_busy_error(self, message, details=None):
         """Set busy error message
         message : message text
+        details : text shown below the message (Default: leave it as it is)
         """
 
         if len(self.busy) > 0:
             self.busy_error = message
             if details:
-                self.details = details
+                self.busy_details = details
 
     def get_busy_error(self):
         """Returns busy error message and clean it
@@ -492,12 +494,13 @@ class zynthian_state_manager:
     def set_busy_warning(self, message, details=None):
         """Set busy warning message
         message : message text
+        details : text shown below the message (Default: leave it as it is)
         """
 
         if len(self.busy) > 0:
             self.busy_warning = message
             if details:
-                self.details = details
+                self.busy_details = details
 
     def get_busy_warning(self):
         """Returns busy warning message and clean it
@@ -509,14 +512,15 @@ class zynthian_state_manager:
         return res
 
     def set_busy_success(self, message, details=None):
-        """Set busy success message text
-        details : details text
+        """Set busy success message
+        message : message text
+        details : text shown below the message (Default: leave it as it is)
         """
 
         if len(self.busy) > 0:
             self.busy_success = message
             if details:
-                self.details = details
+                self.busy_details = details
 
     def get_busy_success(self):
         """Returns busy success message and clean it
