@@ -211,6 +211,7 @@ class zynthian_engine_clippy(zynthian_engine):
             scene: Index of scene
             phrase: Index of phrase
             forward: True to move forward, else move backwards
+        After: The symbol of each controller has the number of the phrase it is in
         """
 
         for processor in self.processors:
@@ -221,8 +222,8 @@ class zynthian_engine_clippy(zynthian_engine):
                     a = processor.controllers_dict[f"{symbol} {phrase + 1}"]
                     processor.controllers_dict[f"{symbol} {phrase + 1}"] = processor.controllers_dict[f"{symbol} {phrase2 + 1}"]
                     processor.controllers_dict[f"{symbol} {phrase2 + 1}"] = a
-                    processor.controllers_dict[f"{symbol} {phrase + 1}"].symbol = f"{symbol} {phrase2 + 1}"
-                    processor.controllers_dict[f"{symbol} {phrase + 2}"].symbol = f"{symbol} {phrase2 + 1}"
+                    processor.controllers_dict[f"{symbol} {phrase + 1}"].symbol = f"{symbol} {phrase + 1}"
+                    processor.controllers_dict[f"{symbol} {phrase2 + 1}"].symbol = f"{symbol} {phrase2 + 1}"
             except:
                 pass # Ignore unpopulated phrases
 
