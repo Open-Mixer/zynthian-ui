@@ -819,7 +819,7 @@ void toggleSolo(uint8_t channel) {
     if (channel >= MAX_CHANNELS || g_channelStrips[channel] == NULL)
         return;
     uint8_t solo;
-    solo = g_channelStrips[channel]->mute;
+    solo = g_channelStrips[channel]->solo;
     if (solo)
         setSolo(channel, 0);
     else
@@ -861,7 +861,7 @@ void togglePFL(uint8_t channel) {
     if (channel >= MAX_CHANNELS || g_channelStrips[channel] == NULL)
         return;
     uint8_t pfl;
-    pfl = g_channelStrips[channel]->mute;
+    pfl = g_channelStrips[channel]->pfl;
     if (pfl)
         setPfl(channel, 0);
     else

@@ -217,17 +217,12 @@ def test_solo_counts_soloed_strips(mix):
     assert mix.lib.getGlobalSolo() == 1
 
 
-TOGGLE_BUG = "mixer.c toggleSolo()/togglePFL() read the strip's `mute` flag instead of `solo`/`pfl`, so on an " \
-             "unmuted strip they always switch it ON (and on a muted one always OFF)"
-
-
 def test_toggle_solo_switches_it_on(mix):
     chan = mix.strip()
     mix.lib.toggleSolo(chan)
     assert mix.lib.getSolo(chan) == 1
 
 
-@pytest.mark.xfail(strict=True, reason=TOGGLE_BUG)
 def test_toggle_solo_switches_it_off_again(mix):
     chan = mix.strip()
     mix.lib.setSolo(chan, 1)
@@ -235,12 +230,24 @@ def test_toggle_solo_switches_it_off_again(mix):
     assert mix.lib.getSolo(chan) == 0
 
 
-@pytest.mark.xfail(strict=True, reason=TOGGLE_BUG)
 def test_toggle_pfl_switches_it_off_again(mix):
     chan = mix.strip()
     mix.lib.setPfl(chan, 1)
     mix.lib.togglePFL(chan)
     assert mix.lib.getPfl(chan) == 0
+
+
+@pytest.mark.parametrize("muted", [0, 1])
+@pytest.mark.parametrize("toggle,flag,others", [("toggleSolo", "getSolo", ("getMute", "getPfl")),
+                                                ("togglePFL", "getPfl", ("getMute", "getSolo"))])
+def test_solo_and_pfl_toggles_change_only_their_own_flag(mix, toggle, flag, others, muted):
+    chan = mix.strip()
+    mix.lib.setMute(chan, muted)
+    before = [getattr(mix.lib, name)(chan) for name in others]
+    for expected in (1, 0, 1):
+        getattr(mix.lib, toggle)(chan)
+        assert getattr(mix.lib, flag)(chan) == expected
+        assert [getattr(mix.lib, name)(chan) for name in others] == before
 
 
 @pytest.mark.parametrize("toggle,getter", [("toggleMute", "getMute"), ("toggleMono", "getMono"),

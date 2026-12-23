@@ -215,7 +215,7 @@ zyncoder / zynlibs (C/C++):
     file (characterization; intent unclear).
 28. zynaudioplayer cannot be loaded when built without optimisation (C99 `inline get_player`); the build uses Release.
 29. zynmixer: a new strip starts at 0.75 gain (-2.5 dB): `addStrip()` stores a fader position where a gain is expected.
-30. zynmixer: `toggleSolo()` / `togglePFL()` read `mute` instead of `solo` / `pfl`.
+30. (fixed) zynmixer: `toggleSolo()` / `togglePFL()` read `mute` instead of `solo` / `pfl`.
 31. zynmixer: after any solo, `end()` (atexit) `free()`s JACK port buffers → the process crashes on exit. Proven in a
     child process (`test_exit.py`); the session fixture neutralises it so the suite itself exits cleanly.
 

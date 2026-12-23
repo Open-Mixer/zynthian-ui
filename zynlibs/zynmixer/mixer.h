@@ -130,6 +130,8 @@ uint8_t getSolo(uint8_t channel);
 
 /** @brief  Toggles channel solo
    @param  channel Index of channel
+   @post   getSolo(channel) is the opposite of what it was; mute and PFL do not change
+   @note   An index without a strip changes nothing
  */
 void toggleSolo(uint8_t channel);
 
