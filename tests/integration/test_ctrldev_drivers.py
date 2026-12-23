@@ -10,6 +10,7 @@ import copy
 import importlib
 import inspect
 import threading
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -124,9 +125,6 @@ def test_driver_declares_what_it_drives(state_manager, module_name):
 # Drivers with a known defect: module -> (exception the lifecycle test fails with, why). The xfail is strict and
 # pinned to that exception, so fixing the bug - or breaking the driver in a new way - makes the test fail.
 KNOWN_BROKEN = {
-    "zynthian_ctrldev_riband": (TypeError,
-        "update_seq_state(phrase, chan, state, mode) overrides the zynpad base method, which refresh() and the "
-        "SS_SEQ_PLAY_STATE signal call with (phrase, chan): every refresh raises TypeError"),
     "zynthian_ctrldev_fostex_mixtab": (TypeError,
         "CC#49 (parameter dump request) calls self.get_param(val) without its midi_chan argument (TypeError)"),
     "zynthian_ctrldev_launchpad_pro_mk2": (UnboundLocalError,
@@ -204,7 +202,6 @@ SIGNAL_ARGS = {
 
 # Drivers with a handler that refuses its signal's arguments: module -> why
 HANDLER_MISMATCH = {
-    "zynthian_ctrldev_riband": "update_seq_state() also wants state and mode",
     "zynthian_ctrldev_akai_mpk_mini_mk3": "update_mixer_strip() does not take mixbus",
 }
 
@@ -240,3 +237,35 @@ def test_driver_handlers_take_what_their_signals_send(driver_env, module_name):
     if init_error and not checked:
         pytest.xfail(f"init() fails before it registers any handler: {init_error}")
     assert not refused, "; ".join(refused)
+
+
+def test_riband_pads_show_and_launch_the_sequences(driver_env, zyncore, monkeypatch):
+    """16 pads, one column per chain from the scroll position, one row per phrase: note = column * 4 + row."""
+    from zynlibs.zynseq import zynseq
+    state_manager, _ = driver_env
+    driver = load_class("zynthian_ctrldev_riband")(state_manager, IDEV_IN, IDEV_OUT)
+    pad = {"repeat": 1, "mode": 1, "group": 2, "state": zynseq.SEQ_PLAYING, "empty": False}
+
+    def lit(row, col, pad_info):
+        zyncore.log.clear()
+        driver.update_pad(row, col, pad_info)
+        return [args for name, args in zyncore.log if name == "dev_send_note_on"]
+
+    assert lit(3, 1, pad) == [(IDEV_OUT, 0, 7, 66)]
+    assert lit(3, 1, {**pad, "state": zynseq.SEQ_STOPPED}) == [(IDEV_OUT, 0, 7, 6)]
+    assert lit(3, 1, {**pad, "state": zynseq.SEQ_STARTING}) == [(IDEV_OUT, 0, 7, 31)]
+    assert lit(3, 1, {**pad, "state": zynseq.SEQ_STOPPING}) == [(IDEV_OUT, 0, 7, 33)]
+    for dark in (None, {**pad, "repeat": 0}, {**pad, "mode": 0}, {**pad, "group": 16}):
+        assert lit(3, 1, dark) == [(IDEV_OUT, 0, 7, 0)]
+    assert lit(3, driver.phrase_launcher_col, pad) == []
+
+    libseq = MagicMock()
+    monkeypatch.setattr(driver.zynseq, "libseq", libseq)
+    monkeypatch.setattr(driver, "get_filtered_midi_chan_by_index", {3: 9}.get)
+    driver.scroll_h, driver.scroll_v = 2, 5
+    assert driver.midi_event(bytes([0x90, 7, 100]))             # column 1, row 3
+    libseq.togglePlayState.assert_called_once_with(driver.zynseq.scene, 8, 9)
+    assert driver.midi_event(bytes([0x90, 0, 100]))             # a column without a chain
+    driver.midi_event(bytes([0x90, 7, 0]))                      # released
+    driver.midi_event(bytes([0x90, 16, 100]))                   # not a pad
+    libseq.togglePlayState.assert_called_once()
