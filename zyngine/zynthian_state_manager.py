@@ -1104,6 +1104,7 @@ class zynthian_state_manager:
         load_chains : True to load chains
         load_sequences : True to load sequences into step sequencer
         Returns : State dictionary or None on failure
+        After : Autoconnect runs and nothing stays busy, also on failure
         """
 
         self.start_busy("load snapshot", "loading snapshot")
@@ -1252,6 +1253,9 @@ class zynthian_state_manager:
         except Exception as e:
             state = None
             logging.exception("Invalid snapshot: %s" % e)
+            # The loading may have stopped half way, with autoconnect paused and the chain manager busy
+            zynautoconnect.resume()
+            self.end_busy("set_chain_state")
             self.set_busy_error("ERROR: Invalid snapshot", e)
             sleep(2)
 

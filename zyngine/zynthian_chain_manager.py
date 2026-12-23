@@ -1137,6 +1137,7 @@ class zynthian_chain_manager:
         eng_config: Extended configuration for the engine (optional)
         midi_autolearn: True to auto-learn MIDI-CC based controllers (i.e. False when creating from state)
         Returns : processor object or None on failure
+        After : On failure, the engine's own errors included, no part of the processor is left and nothing stays busy
         """
 
         if chain_id is not None and chain_id not in self.chains:
@@ -1173,9 +1174,15 @@ class zynthian_chain_manager:
                 self.remove_processor(chain_id, chain.synth_slots[0][0])   # Cannot have multiple synth engines
             chain.insert_processor(processor, slot)
 
-        engine = self.start_engine(processor, eng_code, eng_config)
+        try:
+            engine = self.start_engine(processor, eng_code, eng_config)
+        except Exception as e:
+            logging.exception(f"Can't start engine '{eng_code}' => {e}")
+            engine = None
         if not engine:
-            # Failed!! => Remove processor from list
+            # Failed!! => Remove processor from chain and list
+            if chain_id is not None:
+                chain.remove_processor(processor)
             del self.processors[proc_id]
             self.state_manager.end_busy("add_processor")
             return None
