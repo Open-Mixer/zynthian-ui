@@ -260,9 +260,10 @@ void* file_thread_fn(void* param) {
         jack_ringbuffer_mlock(pPlayer->ringbuffer_out_b);
 
         // Initialise samplerate converter
-        float pBufferIn[pPlayer->input_buffer_size * pPlayer->sf_info.channels];   // Buffer used to read sample data from file
-        float pBufferOut[pPlayer->output_buffer_size * pPlayer->sf_info.channels]; // Buffer used to write converted sample data to
-        float pBufferRev[pPlayer->input_buffer_size * pPlayer->sf_info.channels]; // Buffer used to write reverse playback sample data to
+        // The buffers grow with the number of channels, so they may not fit in the thread's stack
+        float* pBufferIn  = malloc(pPlayer->input_buffer_size * pPlayer->sf_info.channels * sizeof(float));  // Buffer used to read sample data from file
+        float* pBufferOut = malloc(pPlayer->output_buffer_size * pPlayer->sf_info.channels * sizeof(float)); // Buffer used to write converted sample data to
+        float* pBufferRev = malloc(pPlayer->input_buffer_size * pPlayer->sf_info.channels * sizeof(float));  // Buffer used to write reverse playback sample data to
 
         // Local buffers for the time-stretch stage (formerly declared in on_jack_process).
         float pInA[STRETCH_BUF_SIZE];
@@ -572,6 +573,9 @@ void* file_thread_fn(void* param) {
         jack_ringbuffer_free(pPlayer->ringbuffer_out_b);
         pPlayer->rb_state = NULL;
         src_delete(pSrcState);
+        free(pBufferIn);
+        free(pBufferOut);
+        free(pBufferRev);
     }
     if (pFile) {
         int nError = sf_close(pFile);
