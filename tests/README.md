@@ -192,7 +192,7 @@ Python:
 16. Controller drivers (11, `KNOWN_BROKEN` in `test_ctrldev_drivers.py`): launchkey_mini_mk4_37 cannot load
     (`SS_ZCTRL_SET_VALUE` does not exist); riband and launchkey_mk4_37 override `update_seq_state()` with an
     incompatible signature (every refresh raises); launchkey_mini_mk3 calls the removed `zynseq.select_bank()`;
-    fostex_mixtab calls `get_param()` without `midi_chan`; launchpad_pro_mk2 leaves `vel` unbound for disabled
+    fostex_mixtab calls `get_param()` without `midi_chan`; (fixed) launchpad_pro_mk2 leaves `vel` unbound for disabled
     sequences; apc_40_mk2 crashes on a pad over a column without chain; mackiecontrol (pitch bend above channel 8)
     and nanokontrol2 (foreign SysEx) crash on unexpected input; both APC Key25 SooperLooper drivers leave
     self-rescheduling non-daemon `Timer`s running after `end()` (which also blocks process exit).

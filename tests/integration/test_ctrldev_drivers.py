@@ -8,6 +8,8 @@ must only send device feedback to its own output device, and must leave no signa
 import copy
 import importlib
 import threading
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -93,6 +95,11 @@ def driver_env(state_manager, monkeypatch, zyncore):
     from zyngine.ctrldev import zynthian_ctrldev_akai_apc_key25_mk2 as apc_mk2
     from zyngine.ctrldev import zynthian_ctrldev_base as base
     from zyngine.zynthian_signal_manager import zynsigman
+    from zyngui import zynthian_gui_config
+    # The running GUI: some drivers ask it which screen is shown
+    monkeypatch.setattr(zynthian_gui_config, "zyngui", SimpleNamespace(
+        current_screen="mixer", wsleds=None,
+        screens={"mixer": MagicMock(launcher_mode=False), "pattern_editor": MagicMock()}))
     monkeypatch.setattr(base, "mp", type("mp", (), {"Process": FakeProcess}))
     monkeypatch.setattr(base, "sleep", lambda s: None, raising=False)
     monkeypatch.setattr(apc_mk2, "StepSyncProvider", FakeStepSync)
@@ -134,9 +141,6 @@ KNOWN_BROKEN = {
         "a Program Change calls self.zynseq.select_bank(), which zynseq no longer has (AttributeError)"),
     "zynthian_ctrldev_fostex_mixtab": (TypeError,
         "CC#49 (parameter dump request) calls self.get_param(val) without its midi_chan argument (TypeError)"),
-    "zynthian_ctrldev_launchpad_pro_mk2": (UnboundLocalError,
-        "update_pad(): for a disabled sequence (repeat 0 / mode 0) no colour is chosen, so `vel` is unbound when "
-        "the LED is sent (UnboundLocalError)"),
     "zynthian_ctrldev_akai_apc_40_mk2": (AttributeError,
         "pressing a launcher pad over a column without a chain dereferences None (`chain.midi_chan`)"),
     "zynthian_ctrldev_mackiecontrol": (IndexError,
