@@ -83,6 +83,11 @@ class zynthian_gui_option(zynthian_gui_selector_info):
             self.index = index
 
     def config_file_list(self, title, dpaths, fpat, cb_select, close_on_select=True, click_type=False):
+        """ List the files of one or more folders
+
+        fpat: Search pattern for the file names, with glob.escape() around any name in it
+        """
+
         self.help_fpath = None
         self.title = title
         self.options = {}
@@ -97,7 +102,7 @@ class zynthian_gui_option(zynthian_gui_selector_info):
         if isinstance(dpaths, (list, tuple)):
             for dpath in dpaths:
                 try:
-                    for fpath in sorted(glob.iglob("{}/{}".format(dpath, fpat))):
+                    for fpath in sorted(glob.iglob("{}/{}".format(glob.escape(dpath), fpat))):
                         fname = basename(fpath)
                         if fpat != "*":
                             fbase, fext = splitext(fname)

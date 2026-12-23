@@ -25,7 +25,7 @@ import os
 import shutil
 import logging
 from time import sleep
-from glob import glob
+from glob import escape, glob
 from os.path import isfile, isdir, join, basename, dirname, splitext
 
 # Zynthian specific modules
@@ -187,7 +187,7 @@ class zynthian_gui_snapshot(zynthian_gui_selector_info):
                 self.list_data.append((self.sm.last_state_snapshot_fpath, i, "Last State", ["Last state snapshot", "snapshot_default.png"]))
                 i += 1
         self.change_index_offset(i)
-        for fpath in sorted(glob(f"{self.sm.snapshot_dir}/{self.sm.snapshot_bank}/*.zss")):
+        for fpath in sorted(glob(f"{self.sm.snapshot_dir}/{escape(self.sm.snapshot_bank)}/*.zss")):
             if isfile(fpath):
                 title = basename(fpath)[:-4].replace(';', '>', 1).replace(';', '/')
                 self.list_data.append((fpath, i, title))
@@ -255,7 +255,7 @@ class zynthian_gui_snapshot(zynthian_gui_selector_info):
 
     def bank_options_cb(self, option, param):
         if option == "Delete Bank":
-            snapshots = glob(f"{self.sm.snapshot_dir}/{param}/*.zss")
+            snapshots = glob(f"{self.sm.snapshot_dir}/{escape(param)}/*.zss")
             self.zyngui.show_confirm(f"Do you really want to delete bank {param} with {len(snapshots)} snapshots",
                                      self.delete_bank, param)
         elif option == "Rename Bank":
@@ -336,7 +336,7 @@ class zynthian_gui_snapshot(zynthian_gui_selector_info):
         elif option == "Restore Backup":
             budir = dirname(fpath) + "/.backup"
             fbase, fext = splitext(parts[2])
-            fpat = "{}.*.zss".format(fbase)
+            fpat = "{}.*.zss".format(escape(fbase))
             self.zyngui.screens['option'].config_file_list(f"Restore backup: {fname}", budir, fpat, self.restore_backup_cb)
             self.zyngui.show_screen('option')
         elif option == "Rename":

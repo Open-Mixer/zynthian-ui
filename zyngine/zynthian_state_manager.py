@@ -28,7 +28,7 @@ import ctypes
 import logging
 import traceback
 from copy import deepcopy
-from glob import glob
+from glob import escape, glob
 from threading import Thread
 from queue import SimpleQueue
 from datetime import datetime
@@ -1303,7 +1303,7 @@ class zynthian_state_manager:
             return  # Don't load snapshot if invalid bank selected
         if 0 <= program <= 127:
             logging.debug(f"Searching snapshot by program number ({program}) => {self.snapshot_dir}/{bank}/{program:03d}-*.zss")
-            files = glob(f"{self.snapshot_dir}/{bank}/{program:03d}-*.zss")
+            files = glob(f"{self.snapshot_dir}/{escape(bank)}/{program:03d}-*.zss")
             if files:
                 self.load_snapshot(files[0])
                 return True
@@ -2488,7 +2488,7 @@ class zynthian_state_manager:
                 # Get latest file
                 latest_mtime = 0
                 for dir in [capture_dir_sdc] + zynthian_gui_config.get_external_storage_dirs(ex_data_dir):
-                    for fn in glob(f"{dir}//*.mid"):
+                    for fn in glob(f"{escape(dir)}//*.mid"):
                         mtime = os.path.getmtime(fn)
                         if mtime > latest_mtime:
                             fpath = fn
