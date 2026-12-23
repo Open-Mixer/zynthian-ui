@@ -90,6 +90,9 @@ float dbToLevel(float db);
 /** @brief  Set channel balance
  *   @param  channel Index of channel
  *   @param  pan Channel pan (Normalised: -1.0=full left, 1.0=full right)
+ *   @note   A stereo channel is balanced: the opposite leg is attenuated.
+ *           A mono channel (mono enabled or both inputs fed by the same source) is panned with constant power:
+ *           0dB in each leg in the centre, +3dB in one leg at the side.
  */
 void setBalance(uint8_t channel, float pan);
 

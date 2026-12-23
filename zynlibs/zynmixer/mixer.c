@@ -23,7 +23,7 @@
  * ******************************************************************
  */
 
-#include <math.h>    //provides fabs isinf
+#include <math.h>    //provides fabs isinf sqrtf
 #include <stdio.h>   //provides printf
 #include <stdlib.h>  //provides exit
 #include <string.h>  // provides memset
@@ -116,6 +116,8 @@ struct channel_strip {
     uint8_t sendMode[MAX_CHANNELS]; // 0: post-fader send, 1: pre-fader send
     uint8_t normalise;     // 1 if channel normalised to main output
     uint8_t inRouted;      // 1 if source routed to channel
+    uint8_t inMono;        // 1 if both legs are fed by the same source ports
+    uint8_t panMono;       // 1 if current balance was applied as the pan of a mono signal
     uint8_t outRouted;     // 1 if output routed
     uint8_t enable_dpm;    // 1 to enable calculation of peak meter
 };
@@ -183,6 +185,34 @@ static inline float logCurve(float x)
     return 1.0f - fmaxf(0.0f, fminf(1.0f, pos));
 }
 
+/** @brief  Get the gain of each leg for a balance value
+    @param  balance Balance, -1 (left) to +1 (right)
+    @param  mono 1 if both legs hold the same signal, 0 if they differ
+    @param  gainA Pointer to store the gain of leg A
+    @param  gainB Pointer to store the gain of leg B
+    @note   Precondition: balance is in the range -1..+1.
+    @note   Postcondition: both gains are 1 with the balance in the centre, for mono and stereo.
+            Stereo: the opposite leg is attenuated, no gain is above 1.
+            Mono: the sum of the squares of the gains is 2 at any balance (constant power), +3dB in one leg at the side.
+*/
+static inline void getBalanceGains(float balance, uint8_t mono, float* gainA, float* gainB) {
+    if (mono) {
+        *gainA = sqrtf(1.0f - balance);
+        *gainB = sqrtf(1.0f + balance);
+    } else {
+        *gainA = balance > 0.0f ? 1.0f - balance : 1.0f;
+        *gainB = balance < 0.0f ? 1.0f + balance : 1.0f;
+    }
+}
+
+/** @brief  Process one period of audio (jack process callback)
+    @param  frames Quantity of frames in the period
+    @param  args Unused
+    @retval int Always 0
+    @note   Precondition: frames is the jack buffer size, which the solo and normalise buffers are allocated for.
+    @note   Postcondition: the level of each leg of each processed strip has moved, in equal steps over this period, to
+            the one requested when it started. That includes a change between the balance of stereo and the pan of mono.
+*/
 static int onJackProcess(jack_nframes_t frames, void* args) {
     if (!g_running)
         return 0;
@@ -255,14 +285,9 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
 #endif
         ) {
             // Calculate current (last set) balance
-            if (strip->balance > 0.0)
-                curLevelA = strip->level * (1 - strip->balance);
-            else
-                curLevelA = strip->level;
-            if (strip->balance < 0.0)
-                curLevelB = strip->level * (1 + strip->balance);
-            else
-                curLevelB = strip->level;
+            getBalanceGains(strip->balance, strip->panMono, &curLevelA, &curLevelB);
+            curLevelA *= strip->level;
+            curLevelB *= strip->level;
 
             // Calculate mute and target level and balance (that we will fade to over this cycle period to avoid abrupt change clicks)
             //!@todo Crossfade send levels
@@ -271,14 +296,15 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 reqLevelA             = 0.0;
                 reqLevelB             = 0.0;
             } else {
-                if (strip->reqbalance > 0.0)
-                    reqLevelA = strip->reqlevel * (1.0f - strip->reqbalance);
-                else
-                    reqLevelA = strip->reqlevel;
-                if (strip->reqbalance < 0.0)
-                    reqLevelB = strip->reqlevel * (1.0f + strip->reqbalance);
-                else
-                    reqLevelB = strip->reqlevel;
+                // M+S makes two different legs of one source. The main mixbus also adds the normalised buses to its inputs.
+                strip->panMono = strip->mono || (strip->inMono && !strip->ms);
+#ifdef MIXBUS
+                if (chan == 0)
+                    strip->panMono = strip->mono;
+#endif
+                getBalanceGains(strip->reqbalance, strip->panMono, &reqLevelA, &reqLevelB);
+                reqLevelA *= strip->reqlevel;
+                reqLevelB *= strip->reqlevel;
                 strip->level   = strip->reqlevel;
                 strip->balance = strip->reqbalance;
  
@@ -521,6 +547,36 @@ void print_dpm_info(uint8_t chan) {
         );
 }
 
+/** @brief  Check if two input ports are fed by the same sources
+    @param  portA Pointer to the first port
+    @param  portB Pointer to the second port
+    @retval uint8_t 1 if every source of one port is also a source of the other
+    @note   Precondition: not called from the process thread (the lists of connections are allocated).
+    @note   Postcondition: 0 if either port has no source.
+*/
+static uint8_t hasSameSources(jack_port_t* portA, jack_port_t* portB) {
+    const char** sourcesA = jack_port_get_all_connections(g_jackClient, portA);
+    const char** sourcesB = jack_port_get_all_connections(g_jackClient, portB);
+    uint8_t same = sourcesA && sourcesB && jack_port_connected(portA) == jack_port_connected(portB);
+    for (int a = 0; same && sourcesA[a]; a++) {
+        int b = 0;
+        while (sourcesB[b] && strcmp(sourcesA[a], sourcesB[b]))
+            b++;
+        same = sourcesB[b] != NULL;
+    }
+    jack_free(sourcesA);
+    jack_free(sourcesB);
+    return same;
+}
+
+/** @brief  Handle a change of the jack graph (jack port connect callback)
+    @param  source Id of the source port
+    @param  dest Id of the destination port
+    @param  connect 1 if connected, 0 if disconnected
+    @param  args Unused
+    @note   Precondition: none, any port of the graph may have changed.
+    @note   Postcondition: inRouted, inMono and outRouted of every strip describe its current connections.
+*/
 void onJackConnect(jack_port_id_t source, jack_port_id_t dest, int connect, void* args) {
     if (!g_running)
         return;
@@ -532,6 +588,7 @@ void onJackConnect(jack_port_id_t source, jack_port_id_t dest, int connect, void
             g_channelStrips[chan]->inRouted = 1;
         else
             g_channelStrips[chan]->inRouted = 0;
+        g_channelStrips[chan]->inMono = hasSameSources(g_channelStrips[chan]->inPortA, g_channelStrips[chan]->inPortB);
         if (jack_port_connected(g_channelStrips[chan]->outPortA) > 0 || (jack_port_connected(g_channelStrips[chan]->outPortB) > 0))
             g_channelStrips[chan]->outRouted = 1;
         else
@@ -1172,6 +1229,8 @@ int8_t addStrip() {
         #endif
         strip->normalise  = 0;
         strip->inRouted   = 0;
+        strip->inMono     = 0;
+        strip->panMono    = 0;
         strip->outRouted  = 0;
         strip->enable_dpm = 1;
         for (uint8_t send = 0; send < MAX_CHANNELS; ++send) {

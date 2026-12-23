@@ -4,8 +4,10 @@ Input is DC: 0.5 on leg A, 0.25 on leg B unless stated. ``mix.out()`` returns th
 """
 
 import math
+import time
 
 import jack
+import numpy as np
 import pytest
 
 from tests.native.zynmixer.conftest import CLIENT, FADER_UNITY
@@ -129,6 +131,75 @@ def test_balance_attenuates_the_opposite_leg(mix, balance, expected):
     mix.lib.setBalance(chan, balance)
     assert mix.lib.getBalance(chan) == balance
     assert mix.out() == pytest.approx(expected, abs=TOL)
+
+
+PANS = [-1.0, -0.5, 0.0, 0.25, 0.5, 1.0]
+
+
+def panned(balance):
+    """Gains of the pan of a mono signal: 1 in the centre, the same power at any position."""
+    return math.sqrt(1 - balance), math.sqrt(1 + balance)
+
+
+def one_source(mix, inputs=("a", "b")):
+    """A strip with both legs fed by source port `a`, like a mono engine or a single audio input."""
+    chan = mix.strip(0.5, 0.25, inputs=inputs)
+    mix.lib.reset(chan)
+    mix.src.client.disconnect(mix.src.ports["b"], f"{CLIENT}:input_{chan:02d}b")
+    mix.src.client.connect(mix.src.ports["a"], f"{CLIENT}:input_{chan:02d}b")
+    time.sleep(0.2)                                                  # the mixer sees it in an asynchronous callback
+    return chan
+
+
+@pytest.mark.parametrize("balance", PANS)
+def test_pan_of_one_source_port_keeps_its_power(mix, balance):
+    chan = one_source(mix)
+    mix.lib.setBalance(chan, balance)
+    left, right = mix.out()
+    assert (left, right) == pytest.approx([0.5 * g for g in panned(balance)], abs=TOL)
+    assert left ** 2 + right ** 2 == pytest.approx(2 * 0.5 ** 2, abs=TOL)
+
+
+@pytest.mark.parametrize("balance", PANS)
+def test_pan_of_the_mono_button_keeps_its_power(mix, balance):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.lib.setMono(chan, 1)
+    mix.lib.setBalance(chan, balance)
+    assert mix.out() == pytest.approx([0.375 * g for g in panned(balance)], abs=TOL)
+
+
+def test_more_sources_are_mono_only_if_each_feeds_both_legs(mix):
+    chan = one_source(mix)
+    mix.lib.setBalance(chan, 1.0)
+    mix.src.levels["a2"] = 0.25
+    mix.src.client.connect(mix.src.ports["a2"], f"{CLIENT}:input_{chan:02d}b")
+    time.sleep(0.2)
+    assert mix.out() == pytest.approx((0.0, 0.75), abs=TOL)         # two different legs: balance
+    mix.src.client.connect(mix.src.ports["a2"], f"{CLIENT}:input_{chan:02d}a")
+    time.sleep(0.2)
+    assert mix.out() == pytest.approx((0.0, 0.75 * math.sqrt(2)), abs=TOL)
+
+
+def test_mid_side_of_one_source_port_is_not_mono(mix):
+    chan = one_source(mix)
+    mix.lib.setMS(chan, 1)                                           # L = M + S, R = M - S = 0
+    mix.lib.setBalance(chan, -1.0)
+    assert mix.out() == pytest.approx((1.0, 0.0), abs=TOL)
+
+
+def test_mono_toggle_changes_the_pan_gain_without_a_jump(mix):
+    chan = mix.strip(0.5, 0.5)                                       # mono leaves the signal itself as it is
+    mix.lib.reset(chan)
+    mix.lib.setBalance(chan, -1.0)
+    mix.settle()
+    mix.probe.history = []
+    mix.lib.setMono(chan, 1)
+    mix.settle(8)
+    periods, mix.probe.history = mix.probe.history, None
+    left = np.concatenate(periods)
+    assert (left[0], left[-1]) == pytest.approx((0.5, 0.5 * math.sqrt(2)), abs=TOL)
+    assert np.abs(np.diff(left)).max() < 0.001                       # 0.2 in one period of 256 frames
 
 
 def test_balance_out_of_range_is_ignored(mix):
