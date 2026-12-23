@@ -124,6 +124,20 @@ class zynthian_audio_recorder:
 
         return False
 
+    def check_recording(self):
+        """Switch the recording status off if jack_capture ended by itself, e.g. because it can't create the file
+
+        Called several times a second by the state manager
+        """
+
+        proc = self.rec_proc
+        if proc and proc.poll() is not None and proc is self.rec_proc:
+            logging.error(f"AUDIO RECORD '{self.filename}' ENDED BY ITSELF (exit code {proc.returncode})")
+            self.rec_proc = None
+            self.status = False
+            zynsigman.send(zynsigman.S_AUDIO_RECORDER, zynsigman.SS_AUDIO_RECORDER_STATE, state=False)
+            zynsigman.send_queued(zynsigman.S_GUI, zynsigman.SS_GUI_SHOW_MESSAGE, message="Audio recording stopped!")
+
     def toggle_recording(self, player=None):
         logging.info("TOGGLING AUDIO RECORDING ...")
         if self.status:

@@ -643,6 +643,9 @@ class zynthian_state_manager:
                     self.status_midi_recorder = status_midi_recorder
                     zynsigman.send(zynsigman.S_STATE_MAN, zynsigman.SS_MIDI_RECORDER_STATE, state=status_midi_recorder)
 
+                # Audio Recorder
+                self.audio_recorder.check_recording()
+
                 # Sequencer Status => It must be improved using callbacks
                 self.zynseq.update_state()
 
