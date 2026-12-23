@@ -78,9 +78,6 @@ def test_reset_strip_passes_audio_at_unity(mix):
     assert mix.out() == pytest.approx((0.5, 0.25), abs=TOL)
 
 
-@pytest.mark.xfail(strict=True, reason="mixer.c addStrip(): `strip->reqlevel = dbToLevel(0.0f)` stores a fader "
-                                       "position (0.75) where a gain is expected (setLevel stores levelToGain()), so "
-                                       "a new strip plays at 0.75 (-2.5 dB) until reset()/setLevel() is called")
 def test_new_strip_starts_at_unity(mix):
     mix.strip()
     assert mix.out() == pytest.approx((0.5, 0.25), abs=TOL)

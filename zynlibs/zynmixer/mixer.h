@@ -312,6 +312,7 @@ void enableDpm(uint8_t enable);
 
 /** Add a channel strip
  *  @retval int8_t Index of channel strip or -1 on failure
+ *  @post   The new strip passes its input at unity gain (fader at 0dB) until setLevel() moves it
  */
 int8_t addStrip();
 

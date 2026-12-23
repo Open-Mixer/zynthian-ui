@@ -1158,7 +1158,7 @@ int8_t addStrip() {
         }
         strip->gain       = 1.0;
         strip->level      = 0.0;
-        strip->reqlevel   = dbToLevel(0.0f);
+        strip->reqlevel   = 1.0; // Unity gain, what setLevel(dbToLevel(0.0f)) stores: reqlevel holds a gain, not a fader position
         strip->balance    = 0.0;
         strip->reqbalance = 0.0;
         strip->mute       = 0;
