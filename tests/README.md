@@ -218,6 +218,8 @@ zyncoder / zynlibs (C/C++):
 30. zynmixer: `toggleSolo()` / `togglePFL()` read `mute` instead of `solo` / `pfl`.
 31. zynmixer: after any solo, `end()` (atexit) `free()`s JACK port buffers → the process crashes on exit. Proven in a
     child process (`test_exit.py`); the session fixture neutralises it so the suite itself exits cleanly.
+32. `zynmixer.py` calls `addOscClient`, `removeOscClient` and `getAllMono`, which the library does not have: an OSC
+    client cannot register for the mixer (the program only logs a warning) and `get_all_monos()` raises.
 
 ## Roadmap
 

@@ -555,7 +555,7 @@ class ZynMixer():
             Index of of the mixer strip
         """
 
-        self.lib_zynmixer.togglePfl(channel)
+        self.lib_zynmixer.togglePFL(channel)
 
     def clear_pfl(self):
         self.lib_zynmixer.clearPfl()

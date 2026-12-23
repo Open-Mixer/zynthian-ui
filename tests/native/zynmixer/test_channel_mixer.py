@@ -4,6 +4,8 @@ Input is DC: 0.5 on leg A, 0.25 on leg B unless stated. ``mix.out()`` returns th
 """
 
 import math
+import re
+from pathlib import Path
 
 import jack
 import pytest
@@ -375,3 +377,16 @@ def test_invalid_channel_is_harmless(zynmixer):
     zynmixer.setLevel(98, 0.5)
     zynmixer.setMute(200, 1)
     assert zynmixer.getLevel(98) == 0.0 and zynmixer.getMute(200) == 0
+
+
+# --- the Python wrapper -------------------------------------------------------------------------------------
+# Called by zynmixer.py and missing from the library: README, known defects, 32. Empty this list, never add to it.
+KNOWN_MISSING = ["addOscClient", "getAllMono", "removeOscClient"]
+MIXBUS_BUILD_ONLY = {"getPflLevel", "setPflLevel"}              # the library tested here is the channel build
+
+
+def test_python_wrapper_names_functions_the_library_has(mix):
+    source = (Path(__file__).resolve().parents[3] / "zynlibs/zynmixer/zynmixer.py").read_text()
+    names = set(re.findall(r"self\.lib_zynmixer\.(\w+)", source))
+    assert "togglePFL" in names
+    assert sorted(name for name in names - MIXBUS_BUILD_ONLY if not hasattr(mix.lib, name)) == KNOWN_MISSING
