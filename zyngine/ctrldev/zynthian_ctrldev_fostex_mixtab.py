@@ -157,7 +157,7 @@ class zynthian_ctrldev_fostex_mixtab(zynthian_ctrldev_zynmixer):
                     if val == 127:
                         self.refresh()
                     else:
-                        lib_zyncore.dev_send_ccontrol_change(self.idev_out, self.midi_chan, val, self.get_param(val))
+                        lib_zyncore.dev_send_ccontrol_change(self.idev_out, self.midi_chan, val, self.get_param(val, midi_chan))
                     return True
                 case 50:
                     # Scene store 0..99

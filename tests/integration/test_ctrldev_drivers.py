@@ -132,8 +132,6 @@ KNOWN_BROKEN = {
         "SS_SEQ_PLAY_STATE signal call with (phrase, chan): every refresh raises TypeError"),
     "zynthian_ctrldev_launchkey_mini_mk3": (AttributeError,
         "a Program Change calls self.zynseq.select_bank(), which zynseq no longer has (AttributeError)"),
-    "zynthian_ctrldev_fostex_mixtab": (TypeError,
-        "CC#49 (parameter dump request) calls self.get_param(val) without its midi_chan argument (TypeError)"),
     "zynthian_ctrldev_launchpad_pro_mk2": (UnboundLocalError,
         "update_pad(): for a disabled sequence (repeat 0 / mode 0) no colour is chosen, so `vel` is unbound when "
         "the LED is sent (UnboundLocalError)"),
