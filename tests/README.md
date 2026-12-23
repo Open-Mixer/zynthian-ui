@@ -196,9 +196,8 @@ Python:
     sequences; apc_40_mk2 crashes on a pad over a column without chain; mackiecontrol (pitch bend above channel 8)
     and nanokontrol2 (foreign SysEx) crash on unexpected input; both APC Key25 SooperLooper drivers leave
     self-rescheduling non-daemon `Timer`s running after `end()` (which also blocks process exit).
-    Handlers that refuse what their signal sends (`HANDLER_MISMATCH`, the error is only logged): akai_mpk_mini_mk3
-    (`update_mixer_strip()` without `mixbus`). Not covered: the pads of launchkey_mk4_37 start nothing,
-    `midi_event()` uses the removed `zynseq.col_in_bank` inside a bare `except`.
+    (fixed) `update_mixer_strip()` of akai_mpk_mini_mk3 refused `mixbus` (the error is only logged).
+    Not covered: the pads of launchkey_mk4_37 start nothing, `midi_event()` uses the removed `zynseq.col_in_bank` inside a bare `except`.
 17. `zynseq.py` appears to call `addPattern` with 6 arguments where the library takes 7 (not verified at runtime).
 
 zyncoder / zynlibs (C/C++):

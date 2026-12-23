@@ -200,15 +200,8 @@ SIGNAL_ARGS = {
     ("S_MIXER", "SS_ZYNMIXER_SET_VALUE"): ("chan", "symbol", "value", "mixbus"),
 }
 
-# Drivers with a handler that refuses its signal's arguments: module -> why
-HANDLER_MISMATCH = {
-    "zynthian_ctrldev_akai_mpk_mini_mk3": "update_mixer_strip() does not take mixbus",
-}
 
-
-@pytest.mark.parametrize("module_name", [
-    pytest.param(m, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=HANDLER_MISMATCH[m]))
-    if m in HANDLER_MISMATCH else m for m in MODULES])
+@pytest.mark.parametrize("module_name", MODULES)
 def test_driver_handlers_take_what_their_signals_send(driver_env, module_name):
     state_manager, zynsigman = driver_env
     threads_before = live_foreground_threads()
