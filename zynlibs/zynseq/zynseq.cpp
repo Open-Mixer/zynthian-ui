@@ -55,6 +55,7 @@
     fprintf(stderr, fmt, ##args)
 
 // Lock for the data shared by the audio thread and the others. Use it with std::lock_guard
+// Every function that adds or removes events, patterns, tracks, sequences or phrases takes it: the audio thread walks these lists
 // Recursive: a function that holds it can call another one that takes it
 // Priority inheritance: who holds it runs with the priority of the audio thread, as long as this waits for it
 class SeqLock {
@@ -1123,6 +1124,7 @@ bool checkBlock(FILE* pFile, uint32_t nActualSize, uint32_t nExpectedSize) {
 }
 
 void reset() {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_nPhrase = 0;
     g_nSequence = 0;
     g_seqMan.init();
@@ -1526,6 +1528,7 @@ static json patternToJson(Pattern* pPattern) {
 
 void setPattern(uint32_t id, const char* patn_state) {
     json jPattern = json::parse(patn_state);
+    std::lock_guard<SeqLock> guard(g_lock);
     patternFromJson(g_seqMan.getPattern(id), jPattern);
 }
 
@@ -1540,6 +1543,7 @@ const char* getPatternState(uint32_t id) {
 bool setState(const char* state) {
     try {
         json j = json::parse(state);
+        std::lock_guard<SeqLock> guard(g_lock);
         g_nPhrase = 0;
         g_nSequence = 0;
         uint8_t nLowestScene = 255;
@@ -1918,6 +1922,7 @@ const char* convertPattern(const char* filename) {
 }
 
 void savePatternSnapshot() {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern)
         g_pPattern->saveSnapshot();
 }
@@ -1928,24 +1933,28 @@ void resetPatternSnapshots() {
 }
 
 bool undoPattern() {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern)
         return g_pPattern->undo();
     return false;
 }
 
 bool redoPattern() {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern)
         return g_pPattern->redo();
     return false;
 }
 
 bool undoPatternAll() {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern)
         return g_pPattern->undoAll();
     return false;
 }
 
 bool redoPatternAll() {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern)
         return g_pPattern->redoAll();
     return false;
@@ -2009,7 +2018,10 @@ void sendMidiCommand(uint8_t status, uint8_t value1, uint8_t value2) {
 
 // ** Pattern management functions **
 
-uint32_t createPattern() { return g_seqMan.createPattern(); }
+uint32_t createPattern() {
+    std::lock_guard<SeqLock> guard(g_lock);
+    return g_seqMan.createPattern();
+}
 
 void toggleMute(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t track) {
     Track* pTrack = g_seqMan.getSequence(scene, phrase, sequence)->getTrack(track);
@@ -2029,11 +2041,13 @@ void enableMidiRecord(bool enable) { g_bMidiRecord = enable; }
 bool isMidiRecord() { return g_bMidiRecord; }
 
 void addLearnMapping(uint32_t learned_key, uint8_t automate_cc) {
+    std::lock_guard<SeqLock> guard(g_lock);
     uint16_t key = learned_key & 0xffff;
     g_amCCmap[key].insert(automate_cc);
 }
 
 void clearLearnMapping() {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_amCCmap.clear();
 }
 
@@ -2079,6 +2093,7 @@ uint32_t getBeatsInPattern(uint32_t pattern) {
 }
 
 void setBeatsInPattern(uint32_t pattern, uint32_t beats) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Pattern* pPattern = g_seqMan.getPattern(pattern);
     if (pPattern) {
         pPattern->setBeatsInPattern(beats);
@@ -2102,6 +2117,7 @@ uint32_t getStepsPerBeat() {
 }
 
 void setStepsPerBeat(uint32_t steps) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         g_pPattern->setStepsPerBeat(steps);
         setPatternModified(g_pPattern, true, true);
@@ -2180,6 +2196,7 @@ void setPlayChance(float chance) {
 }
 
 bool addNote(uint32_t step, uint8_t note, uint8_t velocity, float duration, float offset) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         if (g_pPattern->addNote(step, note, velocity, duration, offset)) {
             setPatternModified(g_pPattern, true, false);
@@ -2191,6 +2208,7 @@ bool addNote(uint32_t step, uint8_t note, uint8_t velocity, float duration, floa
 }
 
 void removeNote(uint32_t step, uint8_t note) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         setPatternModified(g_pPattern, true, false);
         g_pPattern->removeNote(step, note);
@@ -2199,6 +2217,7 @@ void removeNote(uint32_t step, uint8_t note) {
 }
 
 void clearNotes() {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         setPatternModified(g_pPattern, true, false);
         g_pPattern->clearNotes();
@@ -2207,6 +2226,7 @@ void clearNotes() {
 }
 
 int32_t getEventDataAt(uint32_t index, StepEvent* data){
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         StepEvent* ev = g_pPattern->getEventAt(index);
         if (ev) {
@@ -2245,6 +2265,7 @@ int32_t getNoteData(uint32_t step, uint8_t note, StepEvent* data, bool cp_buffer
 }
 
 int32_t setNoteData(uint32_t step, uint8_t note, StepEvent* data){
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         int32_t i = g_pPattern->setNoteData(step, note, data);
         if (i > 0) g_bDirty = true;
@@ -2288,6 +2309,7 @@ void setNoteOffset(uint32_t step, uint8_t note, float offset) {
 }
 
 bool addControl(uint32_t step, uint8_t control, uint8_t valueStart, uint8_t valueEnd, float duration, float offset) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         if (g_pPattern->addControl(step, control, valueStart, valueEnd, duration, offset)) {
             setPatternModified(g_pPattern, true, false);
@@ -2299,6 +2321,7 @@ bool addControl(uint32_t step, uint8_t control, uint8_t valueStart, uint8_t valu
 }
 
 void removeControl(uint32_t step, uint8_t control) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         setPatternModified(g_pPattern, true, false);
         g_pPattern->removeControl(step, control);
@@ -2307,6 +2330,7 @@ void removeControl(uint32_t step, uint8_t control) {
 }
 
 void clearControl(uint8_t control) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         setPatternModified(g_pPattern, true, false);
         g_pPattern->clearControl(control);
@@ -2473,6 +2497,7 @@ float getNoteDuration(uint32_t step, uint8_t note) {
 }
 
 bool addProgramChange(uint32_t step, uint8_t program) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         if (g_pPattern->addProgramChange(step, program)) {
             setPatternModified(g_pPattern, true, false);
@@ -2484,6 +2509,7 @@ bool addProgramChange(uint32_t step, uint8_t program) {
 }
 
 void removeProgramChange(uint32_t step) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         if (g_pPattern->removeProgramChange(step))
             return;
@@ -2499,6 +2525,7 @@ uint8_t getProgramChange(uint32_t step) {
 }
 
 void transpose(int8_t value) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (g_pPattern) {
         setPatternModified(g_pPattern, true, false);
         g_pPattern->transpose(value);
@@ -2566,6 +2593,7 @@ uint8_t getTonic() {
 }
 
 void clearPattern(uint32_t pattern) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Pattern* pPattern = g_seqMan.getPattern(pattern);
     if (pPattern) {
         setPatternModified(pPattern, true, false);
@@ -2576,11 +2604,13 @@ void clearPattern(uint32_t pattern) {
 }
 
 void copyPattern(uint32_t source, uint32_t destination) {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.copyPattern(source, destination);
     g_bDirty = true;
 }
 
 void pastePatternBuffer(uint32_t pattern, int32_t dstep, float doffset, int8_t dnote, bool truncate) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Pattern* pPattern = g_seqMan.getPattern(pattern);
     if (pPattern) {
         if (g_pPatternBuffer) {
@@ -2591,6 +2621,7 @@ void pastePatternBuffer(uint32_t pattern, int32_t dstep, float doffset, int8_t d
 }
 
 uint32_t copyPatternBuffer(uint32_t pattern, uint32_t step1, uint32_t step2, uint8_t note1, uint8_t note2, bool cut) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Pattern* pPattern = g_seqMan.getPattern(pattern);
     if (pPattern) {
         // Free last selection
@@ -2691,6 +2722,7 @@ void setPatternModified(Pattern* pPattern, bool bModified, bool bModifiedTracks)
 // ** Sequence management functions **
 
 bool addPattern(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t track, uint32_t position, uint32_t pattern, bool force) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     bool bUpdated = false;
     if (pSequence) {
@@ -2701,6 +2733,7 @@ bool addPattern(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t track,
 }
 
 void removePattern(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t track, uint32_t position) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     if (pSequence) {
         g_seqMan.removePattern(pSequence, track, position);
@@ -2815,6 +2848,7 @@ bool isEmpty(uint8_t scene, uint8_t phrase, uint8_t sequence) {
 }
 
 void setPlayState(uint8_t scene, uint8_t phrase, uint8_t sequence, uint8_t state) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     if (pSequence == nullptr)
         return;
@@ -2832,6 +2866,7 @@ void setPlayState(uint8_t scene, uint8_t phrase, uint8_t sequence, uint8_t state
 }
 
 void togglePlayState(uint8_t scene, uint8_t phrase, uint8_t sequence) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     if (!pSequence)
         return;
@@ -2875,6 +2910,7 @@ uint32_t getSequenceState(uint8_t scene, uint8_t phrase, uint8_t sequence) {
 }
 
 uint32_t getStateChange(uint32_t* states, uint32_t size) {
+    std::lock_guard<SeqLock> guard(g_lock);
     if (size == 0)
         return 0;
     uint32_t count = 0;
@@ -2906,6 +2942,7 @@ uint32_t getBeat() {
 }
 
 void stop() {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.stop();
     g_mSchedule.map.clear();
 }
@@ -2940,6 +2977,7 @@ void setSequenceLength(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t
 }
 
 void clearSequence(uint8_t scene, uint8_t phrase, uint8_t sequence) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     if (pSequence) {
         pSequence->clear();
@@ -2978,6 +3016,7 @@ bool hasSequenceChanged(uint8_t scene, uint8_t phrase, uint8_t sequence) {
 }
 
 uint32_t addTrackToSequence(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t track) {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_bDirty = true;
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     if (pSequence)
@@ -2986,6 +3025,7 @@ uint32_t addTrackToSequence(uint8_t scene, uint8_t phrase, uint8_t sequence, uin
 }
 
 void removeTrackFromSequence(uint8_t scene, uint8_t phrase, uint8_t sequence, uint32_t track) {
+    std::lock_guard<SeqLock> guard(g_lock);
     Sequence* pSequence = g_seqMan.getSequence(scene, phrase, sequence);
     if (pSequence) {
         if (!pSequence->removeTrack(track))
@@ -3120,6 +3160,7 @@ uint8_t getSequenceFollowRepeat(uint8_t scene, uint8_t phrase, uint8_t sequence)
 }
 
 void updateSequenceInfo() {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.updateAllSequenceLengths();
 }
 
@@ -3141,6 +3182,7 @@ uint8_t getNumScenes() {
 }
 
 void removeScene(uint8_t scene) {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.removeScene(scene);
 }
 
@@ -3364,6 +3406,7 @@ void tapTempo() {
 }
 
 void enableChannel(uint8_t channel, bool enable) {
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.enableChannel(channel, enable);
 }
 
