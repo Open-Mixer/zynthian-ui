@@ -112,7 +112,18 @@ class zynthian_ctrldev_korg_nanokontrol2(zynthian_ctrldev_zynmixer):
         self.sysex_answer_cb = self.cb_set_mode_led_external
         self.send_sysex("1F 10 00")
 
+    @staticmethod
+    def is_korg_answer(sysex, function):
+        """Whether a SysEx message is a nanoKONTROL2 answer: F0 42 4<channel> 00 01 13 00 <function> ... F7"""
+        head = bytes.fromhex("00 01 13 00") + function
+        return sysex[:2] == b"\xF0\x42" and sysex[3:3 + len(head)] == head
+
     def cb_set_mode_led_external(self, sysex_answer):
+        # Only a whole scene dump (388 data bytes) will do: what is decoded here is written back to the device.
+        # Anything else is another message; keep waiting for the dump.
+        if len(sysex_answer) != 13 + 388 + 1 or not self.is_korg_answer(sysex_answer, bytes.fromhex("7F 7F 02 03 05 40")):
+            logging.debug(f"Received SysEx (not a scene dump) => {sysex_answer.hex(' ')}")
+            return
         self.sysex_answer_cb = None
         # Toggle led mode in Scene data
         scene_data = self.korg_sysex_midi2data(sysex_answer[13:-1])
@@ -124,6 +135,9 @@ class zynthian_ctrldev_korg_nanokontrol2(zynthian_ctrldev_zynmixer):
         self.send_sysex(f"7F 7F 02 03 05 40 {midi_data.hex(' ')}")
 
     def cb_sysex_ack(self, sysex_answer):
+        if len(sysex_answer) < 10 or not self.is_korg_answer(sysex_answer, b"\x5F"):
+            logging.debug(f"Received SysEx (not an answer to the data load) => {sysex_answer.hex(' ')}")
+            return
         self.sysex_answer_cb = None
         if sysex_answer[8] == 0x23:
             logging.debug("Received SysEx ACK. Data Load operation success.")

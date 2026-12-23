@@ -141,8 +141,6 @@ KNOWN_BROKEN = {
         "pressing a launcher pad over a column without a chain dereferences None (`chain.midi_chan`)"),
     "zynthian_ctrldev_mackiecontrol": (IndexError,
         "pitch bend on a MIDI channel above 8 indexes fader_touch_active out of range (IndexError)"),
-    "zynthian_ctrldev_korg_nanokontrol2": (IndexError,
-        "a SysEx message that is not a nanoKONTROL2 dump makes the 7-bit decoder read past the end (IndexError)"),
     "zynthian_ctrldev_akai_apc_key25_mk2_sooperlooper": (AssertionError,
         "end() leaves the SooperLooper reconnection loop running: _try_connect_to_sooperlooper() keeps re-scheduling "
         "itself with non-daemon threading.Timer objects (every 1-2 s, forever), which also stops the process exiting"),
@@ -188,3 +186,36 @@ def test_driver_lifecycle(driver_env, zyncore, module_name):
     assert not leaked, f"end() left threads running: {sorted(t.name for t in leaked)}"
     targets = {args[0] for name, args in zyncore.log if name.startswith("dev_send")}
     assert targets <= {IDEV_OUT}, f"sent device feedback to {targets - {IDEV_OUT}}"
+
+
+NANOKONTROL2_DUMP_HEAD = bytes.fromhex("F0 42 40 00 01 13 00 7F 7F 02 03 05 40")
+
+
+def test_nanokontrol2_writes_back_only_a_real_scene_dump(driver_env, zyncore):
+    """init() asks for the scene, sets external LED mode in it and writes it back. Any other SysEx message that comes
+    first must not be taken for the scene: it would overwrite the one in the device."""
+    state_manager, _ = driver_env
+    driver = load_class("zynthian_ctrldev_korg_nanokontrol2")(state_manager, IDEV_IN, IDEV_OUT)
+
+    def sysex_sent():
+        return [bytes(args[1]) for name, args in zyncore.log if name == "dev_send_midi_event"]
+
+    driver.init()
+    try:
+        asked = sysex_sent()
+        dump = NANOKONTROL2_DUMP_HEAD + bytes([0, 1, 2, 0, 4, 5, 6, 7]) + bytes(380) + b"\xF7"
+        for other in (bytes.fromhex("F0 7E 00 06 02 47 29 00 19 F7"), bytes.fromhex("F0 F7"), dump[:200] + b"\xF7",
+                      b"\xF0\x43" + dump[2:]):
+            driver.midi_event(other)
+        assert sysex_sent() == asked, "wrote to the device after a message that is not a scene dump"
+
+        driver.midi_event(dump)
+        written = sysex_sent()[len(asked):]
+        assert written == [NANOKONTROL2_DUMP_HEAD + bytes([0, 1, 2, 1, 4, 5, 6, 7]) + bytes(380) + b"\xF7"]
+
+        driver.midi_event(bytes.fromhex("F0 F7"))               # not the acknowledgement
+        assert driver.sysex_answer_cb is not None
+        driver.midi_event(bytes.fromhex("F0 42 40 00 01 13 00 5F 23 00 F7"))
+        assert driver.sysex_answer_cb is None
+    finally:
+        driver.end()
