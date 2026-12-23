@@ -222,12 +222,11 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
     memcpy(pPflOutB, pPflInB, frames * sizeof(jack_default_audio_sample_t));
 
 #else
-    // Clear solo send buffers
+    // Clear solo buffers. Invariant: g_soloBufferA/B always point at the memory this library allocated, never at a
+    // JACK port buffer, so onJackBuffersize() and end() can free them. The trunk is filled from them below.
     if (g_solo) {
-        memset(pSoloA, 0.0, frames * sizeof(jack_default_audio_sample_t));
-        memset(pSoloB, 0.0, frames * sizeof(jack_default_audio_sample_t));
-        g_soloBufferA = pSoloA; // We will populate the trunk directly
-        g_soloBufferB = pSoloB;
+        memset(g_soloBufferA, 0.0, frames * sizeof(jack_default_audio_sample_t));
+        memset(g_soloBufferB, 0.0, frames * sizeof(jack_default_audio_sample_t));
     }
     // Clear PFL buffers
     memset(pPflOutA, 0.0, frames * sizeof(jack_default_audio_sample_t));
@@ -472,6 +471,11 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
     }
 
 #ifndef MIXBUS
+    // Push the solo mix to the trunk
+    if (g_solo) {
+        memcpy(pSoloA, g_soloBufferA, frames * sizeof(jack_default_audio_sample_t));
+        memcpy(pSoloB, g_soloBufferB, frames * sizeof(jack_default_audio_sample_t));
+    }
     g_xf_gain_A = g_reqxf_gain_A;
     g_xf_gain_B = g_reqxf_gain_B;
 #endif

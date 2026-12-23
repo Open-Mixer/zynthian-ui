@@ -48,6 +48,7 @@ typedef struct {
 int init() __attribute__((constructor));
 
 /** @brief  Destroy library
+ *   @note   Run at exit. It frees only what the library allocated, whatever was soloed, so the process exits cleanly
  */
 void end();
 

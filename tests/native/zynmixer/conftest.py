@@ -193,15 +193,7 @@ def zynmixer(jack_server):
     reason = missing_lib_reason("zynmixer")
     if reason:
         pytest.skip(reason)
-    lib = load("zynmixer")      # constructor connects to the session server (JACK_DEFAULT_SERVER)
-    yield lib
-    # Work around a known mixer.c bug so the test process can exit (see test_exit_after_solo_is_clean):
-    # once a strip is soloed, onJackProcess points g_soloBufferA/B at JACK port buffers, and the end() exit
-    # handler then free()s them -> crash at process exit. Stop soloing, then make those frees harmless.
-    lib.clearSolo()
-    time.sleep(0.05)
-    for name in ("g_soloBufferA", "g_soloBufferB"):
-        ctypes.c_void_p.in_dll(lib, name).value = None
+    return load("zynmixer")     # constructor connects to the session server (JACK_DEFAULT_SERVER)
 
 
 @pytest.fixture(scope="module")
