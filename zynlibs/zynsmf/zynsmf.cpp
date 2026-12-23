@@ -417,7 +417,10 @@ static int onJackProcess(jack_nframes_t nFrames, void* notused) {
                     continue;
                 }
                 if (pEvent->getType() == EVENT_TYPE_MIDI) {
-                    jack_nframes_t nOffset    = g_dPosition - nNow;
+                    // The event is due (g_dPosition - its time) ticks before the end of this period: place it on the nearest frame.
+                    // Invariant: the offset is inside this period; an event due before it (song start, tempo change) goes at its start.
+                    double dDue            = g_dPlayerTicksPerFrame > 0 ? nFrames - (g_dPosition - pEvent->getTime()) / g_dPlayerTicksPerFrame : 0;
+                    jack_nframes_t nOffset = dDue <= 0 ? 0 : (dDue >= nFrames - 1 ? nFrames - 1 : jack_nframes_t(dDue + 0.5));
                     jack_midi_data_t* pBuffer = jack_midi_event_reserve(pMidiBuffer, nOffset, pEvent->getSize() + 1);
                     if (!pBuffer)
                         break;

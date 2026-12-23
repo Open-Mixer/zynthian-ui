@@ -6,7 +6,6 @@ client is called ``zynsmf`` (the legacy tests looked for ``zynmidiplayer``), wit
 """
 
 import jack
-import platform
 
 import pytest
 
@@ -15,7 +14,7 @@ from tests.native.zynsmf.conftest import PLAYING, STARTING, STOPPED
 
 pytestmark = [pytest.mark.native, pytest.mark.jack]
 
-FRAME_TOL = 256      # one process cycle: events are placed on cycle boundaries
+FRAME_TOL = 1        # the player places an event on the nearest frame
 BEAT = 24000         # frames per beat at 120 BPM, 48 kHz
 
 
@@ -158,15 +157,8 @@ def test_start_without_player_attached_does_nothing(zynsmf_lib):
 
 
 # --- the MIDI that comes out ----------------------------------------------------------------------------------
-# The conversion of the negative double to the unsigned jack_nframes_t is undefined behaviour: x86-64 wraps it,
-# ARM64 (the Raspberry Pi) saturates it to 0, which happens to be a valid offset. So it only fails on x86.
-@pytest.mark.xfail(platform.machine() not in ("aarch64", "arm64"), strict=True,
-                   reason="zynsmf.cpp onJackProcess: the event offset is computed as "
-                          "`g_dPosition - nNow` (a position in ticks minus an absolute JACK frame "
-                          "time); the negative double converted to jack_nframes_t wraps to ~4e9 on x86-64, so "
-                          "jack_midi_event_reserve fails and EVERY event is dropped (JACK logs 'time parameter is "
-                          "out of range'). On ARM64 the conversion saturates to 0 and the notes come out by luck.")
 def test_playback_emits_the_song_on_time(player, rig):
+    """Each event comes out on the frame it is due, not on the boundary of the period that contains it."""
     lib = player.lib
     lib.startPlayback()
     rig.jack.transport_start()
