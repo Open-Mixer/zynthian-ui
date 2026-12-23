@@ -2425,6 +2425,12 @@ class zynthian_state_manager:
     # ---------------------------------------------------------------------------
 
     def get_new_capture_fpath(self, ext="mid"):
+        """Get the full path for a new recording, on an external storage if there is one
+
+        ext : File extension
+        After : The file name has no character that FAT or exFAT refuse
+        """
+
         exdirs = zynthian_gui_config.get_external_storage_dirs(ex_data_dir)
         path = None
         filename = None
@@ -2438,7 +2444,7 @@ class zynthian_state_manager:
             filename = datetime.now().strftime("%Y-%m-%d_%H%M%S")
         if self.last_snapshot_fpath and len(self.last_snapshot_fpath) > 4:
             filename += "_" + os.path.basename(self.last_snapshot_fpath[:-4])
-        filename = filename.replace("/", ";").replace(">", ";").replace(" ; ", ";")
+        filename = re.sub(r'[\\/:*?"<>|]', ";", filename).replace(" ; ", ";")
         return f"{path}/{filename}.{ext}"
 
     def check_mount_readonly(self, path):
