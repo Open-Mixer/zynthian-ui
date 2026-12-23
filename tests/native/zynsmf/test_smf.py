@@ -4,8 +4,13 @@ Ported from the legacy ``zynlibs/zynsmf/unit_tests.py`` (which needed a ``test.m
 input files are now built in the tests by ``midifile.py``, so each expectation can be read off the file contents.
 """
 
+import subprocess
+import sys
+import textwrap
+
 import pytest
 
+from tests.native.support import lib_path
 from tests.native.zynsmf import midifile as mf
 from tests.native.zynsmf.conftest import ALL_TRACKS, EVENT_TYPE_MIDI, EVENT_TYPE_META, NO_EVENT
 
@@ -86,8 +91,6 @@ def test_running_status_is_parsed(smf, tmp_path):
     assert notes == [(0, 60), (10, 62), (20, 64)]
 
 
-@pytest.mark.xfail(strict=True, reason="Smf::load returns true for anything it can open, even a file that is not "
-                                       "a Standard MIDI File (it just ends up with no tracks)")
 @pytest.mark.parametrize("data", [b"", b"not a midi file", b"MThd\x00\x00\x00\x06\x00\x01"],
                          ids=["empty", "text", "truncated header"])
 def test_load_rejects_invalid_files(smf, tmp_path, data):
@@ -97,9 +100,40 @@ def test_load_rejects_invalid_files(smf, tmp_path, data):
 @pytest.mark.parametrize("data", [b"", b"not a midi file", b"MThd\x00\x00\x00\x06\x00\x01"],
                          ids=["empty", "text", "truncated header"])
 def test_invalid_files_load_as_empty_songs(smf, tmp_path, data):
-    """Characterization of the above: whatever the verdict, no events are produced from garbage."""
+    """Whatever the verdict, no events are produced from garbage."""
     smf.load_bytes(tmp_path, data)
     assert smf.getTracks() == 0 and smf.getEvents(ALL_TRACKS) == 0
+
+
+def test_a_file_cut_short_is_rejected_at_any_length(zynsmf_lib, jack_server, tmp_path):
+    """In a child process with a timeout: a track without its last bytes used to be read for ever."""
+    (tmp_path / "song.mid").write_bytes(mf.SONG)
+    script = textwrap.dedent("""
+        import ctypes, sys
+        lib = ctypes.CDLL(sys.argv[1])
+        lib.addSmf.restype = ctypes.c_void_p
+        lib.load.restype, lib.load.argtypes = ctypes.c_bool, [ctypes.c_void_p, ctypes.c_char_p]
+        smf = lib.addSmf()
+        data = open(sys.argv[2], "rb").read()
+        loaded = []
+        for length in range(len(data) + 1):
+            with open(sys.argv[2], "wb") as f:
+                f.write(data[:length])
+            if lib.load(smf, sys.argv[2].encode()):
+                loaded.append(length)
+        print(loaded == [len(data)], loaded)
+    """)
+    result = subprocess.run([sys.executable, "-c", script, str(lib_path("zynsmf")), str(tmp_path / "song.mid")],
+                            env={"JACK_DEFAULT_SERVER": jack_server.name, "PATH": "/usr/bin:/bin"},
+                            capture_output=True, text=True, timeout=30)
+    assert result.stdout.startswith("True"), result.stdout + result.stderr
+
+
+def test_unknown_chunks_and_a_longer_header_are_still_accepted(smf, tmp_path):
+    data = mf.SONG
+    longer = data[:4] + b"\x00\x00\x00\x08" + data[8:14] + b"\x00\x00" + data[14:]
+    assert smf.load_bytes(tmp_path, longer + b"XTRA\x00\x00\x00\x02ab" + b"\x00\x00")
+    assert smf.getTracks() == 1 and smf.getEvents(ALL_TRACKS) == 6
 
 
 def test_load_missing_file_fails_and_empties_the_smf(song):

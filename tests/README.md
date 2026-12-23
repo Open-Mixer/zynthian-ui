@@ -205,7 +205,7 @@ zyncoder / zynlibs (C/C++):
     is undefined: on x86-64 it wraps, the offset is out of range and the player emits no MIDI at all; on ARM64 (Pi) it
     saturates to 0 and works by luck (the xfail applies on x86 only).
 20. zynsmf tempo lookup returns the next tempo change, so `getTempo()`/`getDuration()` are wrong for non-120 BPM files.
-21. zynsmf `load()` returns true for garbage.
+21. (fixed) zynsmf `load()` returns true for garbage, and reads a file that is cut short for ever.
 22. zynsmf `addTempo()` does not update the tempo map.
 23. zynsmf recorder: `case MIDI_NOTE_OFF` falls through into `MIDI_NOTE_ON`; spurious note-offs at stop.
 24. zynseq `setStepsPerBeat` never rescales events (shadowed `fScale`).

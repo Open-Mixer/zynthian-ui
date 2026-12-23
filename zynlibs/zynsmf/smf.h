@@ -46,6 +46,8 @@ class Smf {
     /** @brief  Load a SMF file
      *   @param  sFilename Full path and name of file to load
      *   @retval bool True on success
+     *   @post   On success there is at least one track and the event cursor is at the start
+     *   @post   On failure (cannot be opened, not a MIDI file, cut short) the song is empty, whatever was loaded before
      */
     bool load(char* sFilename);
 

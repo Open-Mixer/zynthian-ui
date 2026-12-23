@@ -185,7 +185,7 @@ bool Smf::load(char* sFilename) {
                 DPRINTF("Standard MIDI File - Format: %u, Tracks: %u, Ticks per quarter note: %u\n", m_nFormat, m_nTracks, m_nTicksPerQuarterNote);
             }
             DPRINTF("\n");
-            for (size_t i = 0; i < nBlockSize - 6; ++i)
+            for (size_t i = 6; i < nBlockSize && !feof(pFile); ++i)
                 fileRead8(pFile); // Eat any extra header bytes which might be added in later version of SMF standard
         } else if (memcmp(sHeader, "MTrk", 4) == 0) {
             // SMF track header
@@ -194,11 +194,13 @@ bool Smf::load(char* sFilename) {
             m_vTracks.push_back(pTrack);
             uint8_t nRunningStatus = 0;
             long nEnd              = ftell(pFile) + nBlockSize;
-            while (ftell(pFile) < nEnd) {
+            while (ftell(pFile) < nEnd && !feof(pFile)) {
                 uint32_t nDelta = fileReadVar(pFile);
                 nPosition += nDelta;
                 fPosition += double(getMicrosecondsPerQuarterNote(nPosition)) * nDelta / m_nTicksPerQuarterNote;
                 uint8_t nStatus = fileRead8(pFile);
+                if (feof(pFile))
+                    break; // The seek below would clear the end of file and read the same bytes for ever
                 DPRINTF("Abs: %u Delta: %u ", nPosition, nDelta);
                 if ((nStatus & 0x80) == 0) {
                     nStatus = nRunningStatus;
@@ -292,6 +294,12 @@ bool Smf::load(char* sFilename) {
             DPRINTF("Found unsupported %c%c%c%c block of size %u\n", sHeader[0], sHeader[1], sHeader[2], sHeader[3], nBlockSize);
             fseek(pFile, nBlockSize, SEEK_CUR);
         }
+        if (feof(pFile)) {
+            fprintf(stderr, "zynsmf: '%s' ends in the middle of its header or of a track\n", sFilename);
+            fclose(pFile);
+            unload();
+            return false;
+        }
         if (nPosition > m_nDurationInTicks)
             m_nDurationInTicks = nPosition;
         if (fPosition > m_fDuration * 1000000)
@@ -301,6 +309,10 @@ bool Smf::load(char* sFilename) {
     fclose(pFile);
     setPosition(0);
 
+    if (m_vTracks.empty()) {
+        fprintf(stderr, "zynsmf: '%s' is not a Standard MIDI File or has no tracks\n", sFilename);
+        return false;
+    }
     return true;
 }
 
