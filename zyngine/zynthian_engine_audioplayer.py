@@ -211,11 +211,20 @@ class zynthian_engine_audioplayer(zynthian_engine):
                 #preset[2] += f"{fparts[1]} ({fduration})"
                 preset.append([f"Format: {fparts[1][1:].upper()}\nLength: {fduration}", "file_audio.png"])
 
-    def preset_exists(self, bank_info, preset_name):
+    def get_save_dir(self, bank_info):
+        """Get the folder where the presets of a bank are saved
+
+        bank_info : Row of the bank list, or None for the recordings folder
+        After : Returns a folder, also for an audio file in a root folder (it's listed as a bank too)
+        """
         if not bank_info or bank_info[0] is None:
-            dpath = self.root_bank_dirs[0][1] + "/capture"
-        else:
-            dpath = bank_info[0]
+            return self.root_bank_dirs[0][1] + "/capture"
+        if os.path.isfile(bank_info[0]):
+            return os.path.dirname(bank_info[0])
+        return bank_info[0]
+
+    def preset_exists(self, bank_info, preset_name):
+        dpath = self.get_save_dir(bank_info)
         fpath = f"{dpath}/{preset_name}.wav"
         return glob(fpath) != []
 
@@ -342,10 +351,8 @@ class zynthian_engine_audioplayer(zynthian_engine):
 
         return True
 
-    def save_preset(self, bank_name, preset_name):
-        if bank_name is None:
-            bank_name = self.root_bank_dirs[0][1] + "/capture"
-        path = f"{bank_name}/{preset_name}.wav"
+    def save_preset(self, bank_info, preset_name):
+        path = f"{self.get_save_dir(bank_info)}/{preset_name}.wav"
         if zynaudioplayer.save(self.handle, path):
             return path
         return None
