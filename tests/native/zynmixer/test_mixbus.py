@@ -5,6 +5,7 @@ normalised to the main bus). Effect returns normalised to main are summed into s
 """
 
 import ctypes
+import math
 import time
 
 import pytest
@@ -116,3 +117,20 @@ def test_pfl_trunk_passes_through_at_the_pfl_level(clean):
     assert clean.getPflLevel() == 0.5
     settle(clean)
     assert clean.probe.level("pfl_a") == pytest.approx(0.25, abs=TOL)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_bad_sample_does_not_reach_the_main_output(clean, bad):
+    """Neither from the main input nor, normalised, from an aux bus: the rest of the mix is still heard."""
+    clean.src.levels["a"], clean.src.levels["b"] = 0.1, 0.1
+    clean.src.levels["aux_a"], clean.src.levels["aux_b"] = bad, 0.2
+    assert main_out(clean) == pytest.approx((0.1, 0.3), abs=TOL)
+    clean.src.levels["a"], clean.src.levels["aux_a"] = bad, 0.2
+    assert main_out(clean) == pytest.approx((0.0, 0.3), abs=TOL)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_bad_sample_does_not_pass_the_pfl_trunk(clean, bad):
+    clean.src.levels["pfl_a"], clean.src.levels["pfl_b"] = bad, 0.25
+    settle(clean)
+    assert (clean.probe.level("pfl_a"), clean.probe.level("pfl_b")) == pytest.approx((0.0, 0.25), abs=TOL)

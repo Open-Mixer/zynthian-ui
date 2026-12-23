@@ -23,7 +23,7 @@
  * ******************************************************************
  */
 
-#include <math.h>    //provides fabs isinf
+#include <math.h>    //provides fabs isfinite
 #include <stdio.h>   //provides printf
 #include <stdlib.h>  //provides exit
 #include <string.h>  // provides memset
@@ -183,6 +183,24 @@ static inline float logCurve(float x)
     return 1.0f - fmaxf(0.0f, fminf(1.0f, pos));
 }
 
+/** @brief  Silence a sample that is not a number
+    @param  x Audio sample, any value
+    @retval float x if it is finite, 0 if it is NaN or infinite
+    @note   Precondition: none. Postcondition: the result is finite.
+    @note   0 and not full scale: a source that has failed must not become the loudest sound in the mix.
+*/
+static inline float silenceBadSample(float x) {
+    return isfinite(x) ? x : 0.0f;
+}
+
+/** @brief  Process one period of audio (jack process callback)
+    @param  frames Quantity of frames in the period
+    @param  args Unused
+    @retval int Always 0
+    @note   Precondition: frames is the jack buffer size, which the solo and normalise buffers are allocated for.
+    @note   Postcondition: every sample written to an output, send, solo or PFL port is finite, whatever the inputs hold.
+            A bad sample of one leg is replaced by silence before it is mixed, so it does not reach the other leg.
+*/
 static int onJackProcess(jack_nframes_t frames, void* args) {
     if (!g_running)
         return 0;
@@ -352,6 +370,10 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 fSampleA = pInA[frame];
                 fSampleB = pInB[frame];
 #endif
+                // Drop bad samples here, before M+S or mono can spread them to the other leg
+                fSampleA = silenceBadSample(fSampleA);
+                fSampleB = silenceBadSample(fSampleB);
+
                 // Handle gain
                 fSampleA *= strip->gain;
                 fSampleB *= strip->gain;
@@ -379,15 +401,11 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 fSampleA *= curLevelA;
                 fSampleB *= curLevelB;
 
-                // Check for error
-                if (isinf(fSampleA))
-                    fSampleA = 1.0;
-                if (isinf(fSampleB))
-                    fSampleB = 1.0;
-                if (isinf(fpreFaderSampleA))
-                    fpreFaderSampleA = 1.0;
-                if (isinf(fpreFaderSampleB))
-                    fpreFaderSampleB = 1.0;
+                // Check for error, e.g. gain applied to a huge sample
+                fSampleA = silenceBadSample(fSampleA);
+                fSampleB = silenceBadSample(fSampleB);
+                fpreFaderSampleA = silenceBadSample(fpreFaderSampleA);
+                fpreFaderSampleB = silenceBadSample(fpreFaderSampleB);
 
                 // Write sample to output buffer
                 if (pChanOutA) {
@@ -410,8 +428,8 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                 }
                 // Set PFL output level
                 if (chan == 0) {
-                    pPflOutA[frame] *= g_pflLevel;
-                    pPflOutB[frame] *= g_pflLevel;
+                    pPflOutA[frame] = silenceBadSample(pPflOutA[frame] * g_pflLevel);
+                    pPflOutB[frame] = silenceBadSample(pPflOutB[frame] * g_pflLevel);
                 }
 #else
                 // Add fx send output frames only for input channels
@@ -424,10 +442,8 @@ static int onJackProcess(jack_nframes_t frames, void* args) {
                             g_fxSends[send]->bufferA[frame] += fpreFaderSampleA * strip->send[send] * g_fxSends[send]->level;
                             g_fxSends[send]->bufferB[frame] += fpreFaderSampleB * strip->send[send] * g_fxSends[send]->level;
                         }
-                        if(isinf(g_fxSends[send]->bufferA[frame]))
-                            g_fxSends[send]->bufferA[frame] = 1.0;
-                        if(isinf(g_fxSends[send]->bufferB[frame]))
-                            g_fxSends[send]->bufferB[frame] = 1.0;
+                        g_fxSends[send]->bufferA[frame] = silenceBadSample(g_fxSends[send]->bufferA[frame]);
+                        g_fxSends[send]->bufferB[frame] = silenceBadSample(g_fxSends[send]->bufferB[frame]);
                     }
                 }
 #endif

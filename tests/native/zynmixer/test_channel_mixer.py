@@ -196,6 +196,59 @@ def test_level_changes_are_ramped_over_one_period(mix):
     assert len(set(periods[ramp].round(6))) > 200                   # a smooth ramp, not a step
 
 
+# --- samples that are not a number --------------------------------------------------------------------------
+BAD = [math.nan, math.inf, -math.inf]
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_bad_sample_is_silenced_and_leaves_the_other_leg_alone(mix, bad):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.src.levels["a"] = bad
+    assert mix.out() == pytest.approx((0.0, 0.25), abs=TOL)
+    mix.src.levels["a"] = 0.5
+    assert mix.out() == pytest.approx((0.5, 0.25), abs=TOL)         # nothing of it is kept
+
+
+@pytest.mark.parametrize("bad", BAD)
+@pytest.mark.parametrize("setter,expected", [("setMono", (0.125, 0.125)), ("setMS", (0.25, -0.25))])
+def test_bad_sample_is_silenced_before_the_legs_are_mixed(mix, setter, expected, bad):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    getattr(mix.lib, setter)(chan, 1)
+    mix.src.levels["a"] = bad
+    assert mix.out() == pytest.approx(expected, abs=TOL)
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_bad_sample_of_a_muted_strip_is_silent(mix, bad):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.lib.setMute(chan, 1)
+    mix.src.levels["a"] = bad
+    assert mix.out() == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_bad_sample_does_not_reach_solo_or_pfl(mix, bad):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.lib.setSolo(chan, 1)
+    mix.lib.setPfl(chan, 1)
+    mix.src.levels["a"] = bad
+    mix.settle()
+    assert [mix.probe.level(t) for t in ("solo_a", "solo_b", "pfl_a", "pfl_b")] == \
+        pytest.approx([0.0, 0.25, 0.0, 0.25], abs=TOL)
+
+
+def test_sample_that_overflows_with_the_gain_is_silenced(mix):
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.lib.setGain(chan, 10.0)
+    mix.src.levels["a"] = 3e38                                       # finite, but not after a gain of 10
+    assert mix.out() == pytest.approx((0.0, 2.5), abs=TOL)
+
+
 # --- solo and PFL -------------------------------------------------------------------------------------------
 def test_solo_sends_the_strip_to_the_solo_trunk(mix):
     chan = mix.strip()
@@ -319,6 +372,29 @@ def test_pre_fader_send_ignores_the_fader(mix, send):
     mix.lib.setSendMode(chan, index, 1)
     assert mix.lib.getSendMode(chan, index) == 1
     assert (mix.tap("send_a"), mix.tap("send_b")) == pytest.approx((0.25, 0.125), abs=TOL)
+
+
+@pytest.mark.parametrize("bad", BAD)
+@pytest.mark.parametrize("mode", [0, 1])
+def test_bad_sample_does_not_reach_a_send(mix, send, mode, bad):
+    """Two strips share the send: the one with bad samples must not take the other one with it."""
+    _, index, _ = send
+    good, broken = mix.strip(0.5, 0.25), mix.strip(0.1, 0.1, inputs=("a2", "b2"), outputs=("a2", "b2"))
+    for chan in (good, broken):
+        mix.lib.reset(chan)
+        mix.lib.setSend(chan, index, 1.0)
+        mix.lib.setSendMode(chan, index, mode)
+    mix.src.levels["a2"] = bad
+    mix.settle()
+    assert (mix.probe.level("send_a"), mix.probe.level("send_b")) == pytest.approx((0.5, 0.35), abs=TOL)
+
+
+def test_send_level_that_is_not_a_number_is_silent(mix, send):
+    _, index, _ = send
+    chan = mix.strip()
+    mix.lib.reset(chan)
+    mix.lib.setSend(chan, index, math.nan)
+    assert mix.tap("send_a") == 0.0
 
 
 def test_send_count_and_removal(mix):

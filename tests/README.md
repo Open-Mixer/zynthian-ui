@@ -41,7 +41,7 @@ This is enforced, not just intended. A run on a device once **overwrote `/zynthi
 * `tests/integration/test_harness_isolation.py` checks all of it, including a fresh interpreter started with a
   fake device environment whose config files must stay byte-identical.
 
-Current state: **786 passed, 31 xfailed** (817 tests) in ~95 s on this machine. Every xfail is
+Current state: **815 passed, 31 xfailed** (846 tests) in ~95 s on this machine. Every xfail is
 `strict` and documents a known defect (see "Defects found", below); fixing one turns its test red until the marker
 is removed. Python line coverage of `zyngine`, `zynconf`, `zynautoconnect` and `zynlibs`: 39 % (C code is covered by
 the native tests, not measured).
@@ -68,7 +68,7 @@ Directories classify by *scope*, markers by *environment need* (`unit`, `integra
 | `tests/unit/` | One module in isolation: controller, MIDI filter, signal manager, zynconf, the fakes themselves | nothing | 146 |
 | `tests/integration/` | The real state manager / chain manager / legacy snapshot converter / ctrldev drivers on the fakes; import smoke tests; isolation of the harness itself | nothing | 335 |
 | `tests/architecture/` | Static rules: core must not import `zyngui`; dual-use library/CLI scripts stay runnable | nothing | 12 |
-| `tests/native/` | The **real** compiled libraries on a private `jackd -d dummy` | built libraries + `jackd` | 263 |
+| `tests/native/` | The **real** compiled libraries on a private `jackd -d dummy` | built libraries + `jackd` | 292 |
 | `tests/gui/` | Tk plumbing | a display (`xvfb-run`) | 2 |
 | `tests/hardware/` | Real Zynthian box (empty) | `ZYNTHIAN_TEST_HARDWARE=1` | 0 |
 
@@ -102,7 +102,7 @@ Directories classify by *scope*, markers by *environment need* (`unit`, `integra
 `zynconf` is a leaf. `test_cli_scripts.py`: dual-use scripts (`zynthian_lv2.py`) keep a Python shebang as first line,
 the exec bit on disk and as `100755` in git, and a `__main__` guard (never executed).
 
-### Native (263, `tests/native/`)
+### Native (292, `tests/native/`)
 The hermetic layer can only check *which calls* Python makes; these tests run the **real libraries** and check
 what they do with real MIDI / audio through JACK.
 
@@ -117,8 +117,8 @@ what they do with real MIDI / audio through JACK.
 | `zynsmf/test_smf.py` | 37 | `libzynsmf.so` | SMF parsing, event cursor, tempo/duration, editing, save/reload, mute, transpose |
 | `zynsmf/test_player.py` | 12 | `libzynsmf.so` | Player and recorder: ports, play states vs transport, loop, end of song, recording timing |
 | `zynaudioplayer/test_player.py` | 28 | `libzynaudioplayer.so` | Players, codecs, file info, play states, levels / gain / track routing, position, crop, loop, speed, notifications, save (real time) |
-| `zynmixer/test_channel_mixer.py` | 59 | `libzynmixer.so` | Strips and ports, fader law (dB ↔ position, unity at 0.75, headroom), gain, mute, balance, phase, mono, M/S, reset, summing, click-free level ramps, solo / PFL trunks, toggles, constant-power AB crossfader, pre/post-fader effect sends, peak meters, meter config |
-| `zynmixer/test_mixbus.py` | 8 | `libzynmixer_mixbus.so` | Main and aux buses, normalisation to main, fader order, PFL trunk level |
+| `zynmixer/test_channel_mixer.py` | 82 | `libzynmixer.so` | Strips and ports, fader law (dB ↔ position, unity at 0.75, headroom), gain, mute, balance, phase, mono, M/S, reset, summing, click-free level ramps, solo / PFL trunks, toggles, constant-power AB crossfader, pre/post-fader effect sends, peak meters, meter config, samples that are not a number (silent on every output) |
+| `zynmixer/test_mixbus.py` | 14 | `libzynmixer_mixbus.so` | Main and aux buses, normalisation to main, fader order, PFL trunk level, samples that are not a number |
 | `zynmixer/test_exit.py` | 2 | `libzynmixer.so` | A process using the mixer exits cleanly (a child process; see defect 31) |
 
 How it works:
