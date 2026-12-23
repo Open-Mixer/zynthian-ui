@@ -81,7 +81,7 @@ typedef struct {
 
     // Deferred swap at the end of cycle
     Clip* swap_new_clip;     // Pointer to the clip to swap at the end of jack cycle
-    int swap_clip_id;        // Index of clip to swap at the end of jack cycle
+    _Atomic int swap_clip_id; // Index of clip to swap at the end of jack cycle
 
     int unload_clip_id;      // Index of clip to unload at the end of jack cycle
 
@@ -310,7 +310,7 @@ static int process(jack_nframes_t frames, __attribute__((unused)) void* arg) {
         }
         // Execute pending unload clip operation
         if (player->unload_clip_id >= 0) {
-            if (player->current_clip_id == player->unload_clip_id) {
+            if (player->current_clip == player->clips[player->unload_clip_id]) {
                 player->current_clip = NULL;
                 player->current_clip_id = -1;
             }
@@ -455,13 +455,13 @@ const char* getJackname() {
 // Swap the clip atomically so the audio thread never sees a NULL or freed clip.
 void swapClipWait(Player* player, uint8_t id, Clip* new_clip) {
     Clip* old_clip = player->clips[id];
-    // Set pending swap clip at the end of jack cycle
-    player->swap_clip_id = id;
+    // Set pending swap clip at the end of jack cycle (the id last: it is what the jack process looks at)
     player->swap_new_clip = new_clip;
+    player->swap_clip_id = id;
     // Wait until jack process has swapped the clip
     while (player->swap_clip_id >= 0) usleep(1000);
     // Free old clip's memory
-    free(old_clip);
+    freeClip(old_clip);
 }
 
 // Swap the specified clip by a new one.
@@ -473,9 +473,10 @@ void swapClip(Player* player, uint8_t id, Clip* new_clip) {
     // Redirect any pending start that referred to the clip being replaced
     if (old_clip && player->starting_clip == old_clip)
         player->starting_clip = new_clip;
-    // Replace current clip if needed
-    if (id == player->current_clip_id) {
+    // Replace current clip if needed (its id may have changed: its phrase was moved)
+    if (old_clip && player->current_clip == old_clip) {
         player->current_clip = new_clip;
+        player->current_clip_id = id;
         // Ensure playing position is in-range
         if (player->play_pos >= new_clip->frames) {
             player->play_pos = 0;
