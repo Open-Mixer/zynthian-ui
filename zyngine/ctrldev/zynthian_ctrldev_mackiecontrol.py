@@ -574,6 +574,8 @@ class zynthian_ctrldev_mackiecontrol(zynthian_ctrldev_zynmixer):
         if evtype == 14:
             fader_channel = ev[0] - 0xE0
             #logging.debug(f'fader_channel {fader_channel}')
+            if fader_channel >= len(self.fader_touch_active):
+                return True  # Not a fader: a Mackie surface has 8 and the master (channels 0 to 8)
             if self.fader_touch_active[fader_channel]:
                 mackie_vol_level = (ev[2] * 128 + ev[1])
                 zyn_vol_level = mackie_vol_level / self.max_fader_value

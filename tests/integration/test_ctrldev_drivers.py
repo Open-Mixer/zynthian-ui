@@ -139,8 +139,6 @@ KNOWN_BROKEN = {
         "the LED is sent (UnboundLocalError)"),
     "zynthian_ctrldev_akai_apc_40_mk2": (AttributeError,
         "pressing a launcher pad over a column without a chain dereferences None (`chain.midi_chan`)"),
-    "zynthian_ctrldev_mackiecontrol": (IndexError,
-        "pitch bend on a MIDI channel above 8 indexes fader_touch_active out of range (IndexError)"),
     "zynthian_ctrldev_korg_nanokontrol2": (IndexError,
         "a SysEx message that is not a nanoKONTROL2 dump makes the 7-bit decoder read past the end (IndexError)"),
     "zynthian_ctrldev_akai_apc_key25_mk2_sooperlooper": (AssertionError,
