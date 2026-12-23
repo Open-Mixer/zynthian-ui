@@ -34,8 +34,10 @@
 
 #include <jack/jack.h>      // provides JACK interface
 #include <jack/midiport.h>  // provides JACK MIDI interface
+#include <pthread.h>        // provides mutex with priority inheritance
 #include <stdio.h>          // provides printf
 #include <stdlib.h>         // provides exit
+#include <mutex>            // provides lock_guard
 #include <thread>           // provides thread for timer
 #include <cmath>            // provides sqrt
 #include <nlohmann/json.hpp>// provides json
@@ -51,6 +53,27 @@
 #define DPRINTF(fmt, args...)                                                                                                                                  \
     if (g_bDebug)                                                                                                                                              \
     fprintf(stderr, fmt, ##args)
+
+// Lock for the data shared by the audio thread and the others. Use it with std::lock_guard
+// Recursive: a function that holds it can call another one that takes it
+// Priority inheritance: who holds it runs with the priority of the audio thread, as long as this waits for it
+class SeqLock {
+  public:
+    SeqLock() {
+        pthread_mutexattr_t attr;
+        pthread_mutexattr_init(&attr);
+        pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+        pthread_mutexattr_setprotocol(&attr, PTHREAD_PRIO_INHERIT);
+        pthread_mutex_init(&m_mutex, &attr);
+        pthread_mutexattr_destroy(&attr);
+    }
+    void lock() { pthread_mutex_lock(&m_mutex); }
+    void unlock() { pthread_mutex_unlock(&m_mutex); }
+
+  private:
+    pthread_mutex_t m_mutex;
+};
+static SeqLock g_lock;
 
 // Structure to capture live recorded MIDI events
 struct ev_start {
@@ -80,7 +103,6 @@ uint8_t g_nScene                    = 0;            // Index of currently select
 Pattern* g_pPattern                 = NULL;         // Pointer to currently edited pattern
 uint16_t g_nPhrase                  = 0;            // Index of currently edited phrase
 uint16_t g_nSequence                = 0;            // Index of currently edited sequence
-bool g_bMutex                       = false;        // Mutex lock for access to g_mSchedule
 bool g_bDebug                       = false;        // True to output debug info
 bool g_bPatternModified             = false;        // True if pattern has changed since last check
 bool g_bDirty                       = false;        // True if anything has been modified
@@ -401,9 +423,7 @@ int onJackProcess(jack_nframes_t nFrames, void* /*pArgs*/) {
     jack_midi_clear_buffer(pClippyBuffer);
 
     // Get mutex lock to protect access to MIDI output schedule
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::microseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
 
     // Process MIDI input
     jack_midi_event_t midiEvent;
@@ -853,7 +873,6 @@ int onJackProcess(jack_nframes_t nFrames, void* /*pArgs*/) {
         }
         g_mSchedule.map.erase(g_mSchedule.map.begin(), it);
     }
-    g_bMutex = false;
     return 0;
 }
 
@@ -1949,14 +1968,11 @@ int16_t getPatternZoom() {
 void sendMidiMsg(MIDI_MESSAGE& msg) {
     // Find first available time slot
     uint32_t tick = g_nBarStartTick + g_nTick;;
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     g_mSchedule.map.emplace(
         tick,
         SEQ_EVENT{tick, 0, msg}
     );
-    g_bMutex = false;
 }
 
 // Schedule a note off event after 'duration' ms
@@ -3110,11 +3126,8 @@ void updateSequenceInfo() {
 // ** Scene management **
 
 bool setScene(uint8_t scene) {
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     bool bCreated = g_seqMan.setScene(scene);
-    g_bMutex = false;
     g_nScene = scene;
     return bCreated;
 }
@@ -3366,49 +3379,34 @@ uint8_t getNumPhrases(uint8_t scene) {
 
 void insertPhrase(uint8_t scene, uint8_t phrase)
 {
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::microseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.insertPhrase(scene, phrase);
-    g_bMutex = false;
     g_bDirty = true;
 }
 
 void duplicatePhrase(uint8_t scene, uint8_t phrase)
 {
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::microseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.duplicatePhrase(scene, phrase);
-    g_bMutex = false;
     g_bDirty = true;
 }
 
 void removePhrase(uint8_t scene, uint8_t phrase) {
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::microseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     stop(); //!@todo Blunt stop everything to avoid pointers to events in deleted sequences segfault!
     g_seqMan.removePhrase(scene, phrase);
-    g_bMutex = false;
     g_bDirty = true;
 }
 
 void nudgePhrase(uint8_t scene, uint8_t phrase, bool forward) {
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::microseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.nudgePhrase(scene, phrase, forward);
-    g_bMutex = false;
     g_bDirty = true;
 }
 
 void setPhraseBPB(uint8_t scene, uint8_t phrase, uint8_t bpb) {
-    while (g_bMutex)
-        std::this_thread::sleep_for(std::chrono::microseconds(10));
-    g_bMutex = true;
+    std::lock_guard<SeqLock> guard(g_lock);
     g_seqMan.setPhraseTimeSig(scene, phrase, bpb);
-    g_bMutex = false;
     g_bDirty = true;
 }
 
