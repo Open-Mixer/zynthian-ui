@@ -24,12 +24,6 @@ def test_duration_in_seconds(song):
     assert song.getDuration() == pytest.approx(1.0)
 
 
-# Smf::getMicrosecondsPerQuarterNote(t) (smf.cpp) returns the FIRST tempo entry at or AFTER tick t, i.e. the next
-# change, and 120 BPM once past the last entry, instead of the tempo in effect at t. The tempo lookup is also what
-# getDuration() uses while parsing, so any file whose tempo is not 120 BPM reports a wrong duration.
-TEMPO_LOOKUP_BUG = "smf.cpp getMicrosecondsPerQuarterNote: returns the next tempo change, not the one in effect"
-
-
 def test_tempo_on_the_tick_of_a_tempo_event(smf, tmp_path):
     data = mf.smf([mf.track([(0, mf.tempo(120)), (480, mf.tempo(60)), (960, mf.note_off(0, 60))])])
     assert smf.load_bytes(tmp_path, data)
@@ -37,7 +31,6 @@ def test_tempo_on_the_tick_of_a_tempo_event(smf, tmp_path):
     assert smf.getTempo(480) == pytest.approx(60.0)
 
 
-@pytest.mark.xfail(strict=True, reason=TEMPO_LOOKUP_BUG)
 def test_tempo_in_effect_between_and_after_changes(smf, tmp_path):
     data = mf.smf([mf.track([(0, mf.tempo(120)), (480, mf.tempo(60)), (960, mf.note_off(0, 60))])])
     assert smf.load_bytes(tmp_path, data)
@@ -45,18 +38,42 @@ def test_tempo_in_effect_between_and_after_changes(smf, tmp_path):
     assert smf.getTempo(960) == pytest.approx(60.0)
 
 
-@pytest.mark.xfail(strict=True, reason=TEMPO_LOOKUP_BUG)
+def test_tempo_before_the_first_change_is_120(smf, tmp_path):
+    data = mf.smf([mf.track([(480, mf.tempo(60)), (960, mf.note_off(0, 60))])])
+    assert smf.load_bytes(tmp_path, data)
+    assert smf.getTempo(0) == pytest.approx(120.0)
+    assert smf.getTempo(479) == pytest.approx(120.0)
+    assert smf.getDuration() == pytest.approx(0.5 + 1.0)   # one beat at the default 120 BPM, then one at 60
+
+
 def test_duration_follows_a_constant_tempo(smf, tmp_path):
     slow = mf.smf([mf.track([(0, mf.tempo(60)), (0, mf.note_on(0, 60, 100)), (480, mf.note_off(0, 60))])])
     assert smf.load_bytes(tmp_path, slow)
-    assert smf.getDuration() == pytest.approx(1.0)  # one beat at 60 BPM (the library says 0.5: it assumes 120)
+    assert smf.getDuration() == pytest.approx(1.0)  # one beat at 60 BPM
 
 
-@pytest.mark.xfail(strict=True, reason=TEMPO_LOOKUP_BUG)
 def test_duration_follows_tempo_changes(smf, tmp_path):
     data = mf.smf([mf.track([(0, mf.tempo(120)), (480, mf.tempo(60)), (960, mf.note_off(0, 60))])])
     assert smf.load_bytes(tmp_path, data)
     assert smf.getDuration() == pytest.approx(0.5 + 1.0)   # one beat at 120 BPM + one at 60
+
+
+def test_duration_with_the_tempo_in_its_own_track(smf, tmp_path):
+    """Format 1 files (and this library's own recordings) keep the tempo in the first track, the notes in others."""
+    data = mf.smf([mf.track([(0, mf.tempo(120)), (480, mf.tempo(60)), (960, mf.tempo(240))]),
+                   mf.track([(0, mf.note_on(0, 60, 100)), (960, mf.note_off(0, 60))])])
+    assert smf.load_bytes(tmp_path, data)
+    assert smf.getDuration() == pytest.approx(0.5 + 1.0)   # the change on the last tick adds nothing
+    assert smf.getTempo(960) == pytest.approx(240.0)
+
+
+def test_loading_another_file_forgets_the_tempo_changes(smf, tmp_path):
+    slow = mf.smf([mf.track([(0, mf.tempo(60)), (480, mf.note_off(0, 60))])])
+    assert smf.load_bytes(tmp_path, slow)
+    plain = mf.smf([mf.track([(0, mf.note_on(0, 60, 100)), (480, mf.note_off(0, 60))])])   # no tempo event: 120 BPM
+    assert smf.load_bytes(tmp_path, plain, "plain.mid")
+    assert smf.getTempo(0) == pytest.approx(120.0)
+    assert smf.getDuration() == pytest.approx(0.5)
 
 
 def test_format_0_and_format_2_headers(smf, tmp_path):
@@ -176,11 +193,17 @@ def test_add_tempo_adds_a_tempo_meta_event(smf):
     assert (event["time"], event["type"], event["status"]) == (0, EVENT_TYPE_META, 0x51)
 
 
-@pytest.mark.xfail(strict=True, reason="addTempo adds the meta event but not the tempo map entry that getTempo() "
-                                       "reads, so getTempo still says 120")
 def test_add_tempo_is_reflected_by_get_tempo(smf):
     smf.addTempo(0, 100.0)
     assert smf.getTempo(0) == pytest.approx(100.0)
+
+
+def test_added_tempo_changes_take_effect_from_their_tick(smf):
+    smf.addTempo(0, 100.0)
+    smf.addTempo(960, 50.0)
+    assert smf.getTempo(959) == pytest.approx(100.0)
+    assert smf.getTempo(960) == pytest.approx(50.0)
+    assert smf.getTempo(5000) == pytest.approx(50.0)
 
 
 def test_set_end_of_track_adds_the_end_marker(smf):

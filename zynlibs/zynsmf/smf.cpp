@@ -126,12 +126,10 @@ size_t Smf::fileReadString(char* pString, size_t nSize, FILE* pFile) {
 }
 
 uint32_t Smf::getMicrosecondsPerQuarterNote(uint32_t nTime) {
-    for (auto it = m_mTempoMap.begin(); it != m_mTempoMap.end(); ++it) {
-        if (it->first < nTime)
-            continue;
-        return it->second;
-    }
-    return 500000; // Default value for 120bpm
+    auto it = m_mTempoMap.upper_bound(nTime); // First tempo change after nTime
+    if (it == m_mTempoMap.begin())
+        return 500000; // Default value for 120bpm, in force until the first tempo change
+    return (--it)->second;
 }
 
 void Smf::muteTrack(size_t nTrack, bool bMute) {
@@ -162,7 +160,6 @@ bool Smf::load(char* sFilename) {
     // Iterate each block within IFF file
     while (fread(sHeader, 4, 1, pFile) == 1) {
         uint32_t nPosition  = 0;
-        double fPosition    = 0.0;
         uint32_t nBlockSize = fileRead32(pFile);
         if (memcmp(sHeader, "MThd", 4) == 0) {
             // SMF file header
@@ -197,7 +194,6 @@ bool Smf::load(char* sFilename) {
             while (ftell(pFile) < nEnd) {
                 uint32_t nDelta = fileReadVar(pFile);
                 nPosition += nDelta;
-                fPosition += double(getMicrosecondsPerQuarterNote(nPosition)) * nDelta / m_nTicksPerQuarterNote;
                 uint8_t nStatus = fileRead8(pFile);
                 DPRINTF("Abs: %u Delta: %u ", nPosition, nDelta);
                 if ((nStatus & 0x80) == 0) {
@@ -294,12 +290,22 @@ bool Smf::load(char* sFilename) {
         }
         if (nPosition > m_nDurationInTicks)
             m_nDurationInTicks = nPosition;
-        if (fPosition > m_fDuration * 1000000)
-            m_fDuration = fPosition / 1000000;
     }
 
     fclose(pFile);
     setPosition(0);
+
+    // Duration in seconds: the tempo map applied to the length in ticks, 120bpm until the first tempo change
+    double fMicroseconds                 = 0.0;
+    uint32_t nTick                       = 0;
+    uint32_t nMicrosecondsPerQuarterNote = 500000;
+    for (auto it = m_mTempoMap.begin(); it != m_mTempoMap.end() && it->first < m_nDurationInTicks; ++it) {
+        fMicroseconds += double(nMicrosecondsPerQuarterNote) * (it->first - nTick) / m_nTicksPerQuarterNote;
+        nTick                       = it->first;
+        nMicrosecondsPerQuarterNote = it->second;
+    }
+    fMicroseconds += double(nMicrosecondsPerQuarterNote) * (m_nDurationInTicks - nTick) / m_nTicksPerQuarterNote;
+    m_fDuration = fMicroseconds / 1000000;
 
     return true;
 }
@@ -377,6 +383,7 @@ void Smf::unload() {
     for (auto it = m_vTracks.begin(); it != m_vTracks.end(); ++it)
         delete (*it);
     m_vTracks.clear();
+    m_mTempoMap.clear();
     m_bTimecodeBased       = false;
     m_nFormat              = 0;
     m_nTracks              = 0;
@@ -415,6 +422,8 @@ void Smf::addEvent(size_t nTrack, Event* pEvent) {
             addTrack();
     }
     m_vTracks[nTrack]->addEvent(pEvent);
+    if (pEvent->getType() == EVENT_TYPE_META && pEvent->getSubtype() == 0x51) // Tempo: into the map, as when read from a file
+        m_mTempoMap[pEvent->getTime()] = pEvent->getInt32();
     if (pEvent->getTime() > m_nDurationInTicks)
         m_nDurationInTicks = pEvent->getTime();
 }

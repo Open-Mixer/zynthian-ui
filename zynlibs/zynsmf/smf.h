@@ -46,6 +46,7 @@ class Smf {
     /** @brief  Load a SMF file
      *   @param  sFilename Full path and name of file to load
      *   @retval bool True on success
+     *   @post   getDuration() is the length of the longest track in seconds, following every tempo change of the file
      */
     bool load(char* sFilename);
 
@@ -56,6 +57,7 @@ class Smf {
     bool save(char* sFilename);
 
     /** @brief  Clear all song data
+     *   @post   No tracks and no tempo changes are left: the next file loads as into a new object
      */
     void unload();
 
@@ -76,7 +78,7 @@ class Smf {
     bool removeTrack(size_t nTrack);
 
     /** @brief  Get duration of longest track
-     *   @retval double Duration in milliseconds
+     *   @retval double Duration in seconds
      *   @todo   Should Smf class should return duration in ticks, microseconds and seconds?
      */
     double getDuration();
@@ -91,6 +93,7 @@ class Smf {
      *   @param  nTrack Index of track to add event to (new tracks created if required)
      *   @param  pEvent Pointer to an event object
      *   @note   Events are appended to end of track so must have appropriate time parameter
+     *   @post   A tempo meta event also enters the tempo map, like one read from a file, so getMicrosecondsPerQuarterNote() sees it
      */
     void addEvent(size_t nTrack, Event* pEvent);
 
@@ -125,6 +128,7 @@ class Smf {
     /** @brief  Get tempo in microseconds per quarter note at position in SMF
      *   @param  nTime Position in ticks at which to get tempo
      *   @retval uint32_t Quantity of microseconds in a quarter note
+     *   @post   The tempo of the last change at or before nTime; 500000 (120bpm) before the first change
      */
     uint32_t getMicrosecondsPerQuarterNote(uint32_t nTime);
 
