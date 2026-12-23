@@ -877,6 +877,9 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
     # Custom plugin info
     # ------------------------------------------------------------------------------
 
+    # The program that runs the plugins without a native GUI: jalv, or one with jalv's options, commands and output
+    host_program = os.environ.get('ZYNTHIAN_LV2_HOST') or "jalv"
+
     rbpi_version = os.environ.get('RBPI_VERSION', '')
     if "Raspberry Pi 4" in rbpi_version:
         rpi = "RPi4"
@@ -1064,7 +1067,7 @@ class zynthian_engine_jalv(zynthian_engine_jalv_base):
                             self.minimize_native_gui = True
                     self.command = [jalv_bin, "--jack-name", self.jackname, self.plugin_url]
             else:
-                self.command = ["jalv", "-n", self.jackname, self.plugin_url]
+                self.command = [self.host_program, "-n", self.jackname, self.plugin_url]
                 # Some plugins need a X11 display for running headless (QT5, QT6),
                 # but some others can't run headless if there is a valid DISPLAY defined
                 if not self.plugin_name.endswith("v1"):
